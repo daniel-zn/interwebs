@@ -77,9 +77,9 @@ are never treated as projects.
 ## Mounting another repo
 
 A project can also live in its own repository and Cloudflare Worker and still be
-served at `interwebs.danielzn.com/<folder>/` with a card on the home page. For
-example, `/infall/` is the `surprise-me` Worker (Infall), and `/kalumkari/` (unlisted,
-no card) is the `kalumkari-site` Worker. The site's `worker.js`
+served at `interwebs.danielzn.com/<folder>/`, with or without a card on the home
+page. For example, `/infall/` is the `surprise-me` Worker (Infall) and `/kalumkari/`
+is the `kalumkari-site` Worker, both unlisted (no card). The site's `worker.js`
 forwards that folder's requests to the Worker through a service binding. Only
 mounted paths run it (`assets.run_worker_first`); everything else is served as
 plain static assets.
