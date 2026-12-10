@@ -172,8 +172,12 @@ test('level restart and progression reset and advance cleanly', () => {
 
 // Guards that OSCAR_APPEARANCE supports all coat patterns and distinguishes Oscar as the exclusive harness + B-12 lead cat.
 test('Oscar appearance config supports all coat patterns and exclusive hero metadata', () => {
-  const patterns = ['tabby', 'tuxedo', 'calico', 'solid', 'bicolor', 'patches'];
+  const patterns = ['sealpoint', 'tabby', 'tuxedo', 'calico', 'solid', 'bicolor', 'patches'];
   const outputs = new Set();
+  for (const pose of Object.values(OSCAR_GRIDS)) {
+    const w = pose[0].length;
+    for (const row of pose) assert.equal(row.length, w, 'every row in an Oscar pose has uniform width');
+  }
   for (const pat of patterns) {
     const grid = applyCoatPattern(OSCAR_GRIDS.idle, pat);
     assert.equal(grid.length, OSCAR_GRIDS.idle.length);
@@ -181,6 +185,7 @@ test('Oscar appearance config supports all coat patterns and exclusive hero meta
     outputs.add(grid.join('\n'));
   }
   assert.equal(outputs.size, patterns.length, 'each coat pattern produces a distinct pixel marking grid');
+  assert.equal(OSCAR_APPEARANCE.coatPattern, 'sealpoint');
 
   const oscarPal = resolvePalette('oscar', OSCAR_APPEARANCE);
   assert.equal(oscarPal.o, OSCAR_APPEARANCE.palette.primary);

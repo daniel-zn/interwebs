@@ -12,23 +12,26 @@
 
 export const OSCAR_APPEARANCE = {
   name: 'OSCAR',
-  // Supported patterns: 'tabby' | 'tuxedo' | 'calico' | 'solid' | 'bicolor' | 'patches'
-  coatPattern: 'tabby',
+  // Supported patterns: 'sealpoint' | 'tabby' | 'tuxedo' | 'calico' | 'solid' | 'bicolor' | 'patches'
+  // Styled after the real Oscar: fluffy seal-point Balinese/Ragdoll with dark espresso mask,
+  // dark ears with pale inner fluff, cream ruff & toasted-fawn body, dark boots, bushy dark tail,
+  // and piercing icy sky-blue eyes.
+  coatPattern: 'sealpoint',
   palette: {
-    outline: '#07081a',    // k - crisp dark pixel outline
-    primary: '#f28c38',    // o - main fur color
-    secondary: '#ffba66',  // l - highlight / secondary patch color
-    stripe: '#b8541e',     // s - tabby stripes or dark patches
-    belly: '#fff0d4',      // w - chest/belly/bib fur
-    muzzle: '#fff4df',     // u - muzzle & chin fur
-    paws: '#fff4df',       // f - front & back paw mittens
-    earTips: '#c96224',    // t - ear tip shading
-    earInner: '#ff96a8',   // p - inner ear pink
-    nose: '#ff7b8a',       // n - nose pink
-    eyes: '#98ff66',       // e - eye color
-    tailTip: '#fff0d4',    // T - tail tip color
-    harness: '#4b5575',    // h - Oscar's signature Stray cyberpunk harness
-    harnessHi: '#8596c7',  // H - harness buckle & strap highlight
+    outline: '#09070d',    // k - crisp dark ink outline
+    primary: '#cbb292',    // o - warm latte-cream fluffy body fur
+    secondary: '#ecdcc2',  // l - bright cream cheek & chest ruff highlight
+    stripe: '#7a5e49',     // s - toasted-mocha back/flank & tail shading
+    belly: '#f2e4cc',      // w - lush pale cream ruff & belly fluff
+    muzzle: '#34241c',     // u - dark seal-brown face mask & muzzle
+    paws: '#261a14',       // f - dark espresso seal-point boots & paws
+    earTips: '#281b15',    // t - dark seal-brown ears
+    earInner: '#dfd5c7',   // p - pale cream-silver fluffy ear interior
+    nose: '#19110e',       // n - dark seal-brown nose
+    eyes: '#8be6ff',       // e - piercing icy sky-blue eyes
+    tailTip: '#33231b',    // T - bushy dark espresso tail plume
+    harness: '#3d4d6e',    // h - Oscar's signature Stray cyberpunk harness
+    harnessHi: '#8da4d6',  // H - harness buckle & strap highlight
     led: '#5cf2ff',        // c - B-12 / harness cyan LED pack
   },
 };
@@ -45,8 +48,8 @@ export const CAT_TYPES = {
     hasB12: true,
     ability: 'POUNCE DASH',
     hint: 'TAP MID-AIR: OSCAR NEON POUNCE DASH!',
-    accent: '#ff9b54',
-    trailColors: ['#ffd15c', '#5cf2ff'],
+    accent: '#8be6ff',
+    trailColors: ['#ffd15c', '#8be6ff'],
     radius: 7.5,
     mass: 1.2,
   },
@@ -152,33 +155,33 @@ export const CAT_TYPES = {
 export const OSCAR_GRIDS = {
   idle: [
     '.........kk...kk..',
-    '........ktpk.ktpk.',
-    '..kk....kolskolok.',
-    '.kTk....koolllook.',
-    '.kok....koekloeko.',
-    '..ksk...koolunook.',
-    '...kok..kkuuuuukk.',
+    '..kkk...ktpk.ktpk.',
+    '.kTTTk..kluuuluok.',
+    '.kTsTk..kluuuulok.',
+    '..kTTk..kueulueuk.',
+    '..kTsk..kluunuulk.',
+    '...ksk..kllwwwllk.',
     '...kskkkhhHccHhhk.',
-    '....kooshhhhhhhok.',
-    '....koosooHooowwk.',
+    '....kssshhhhhhhwk.',
+    '....ksssooHooowwk.',
     '.....ksooooooowwk.',
-    '.....kkoowwkkowwk.',
+    '.....kkffwwkkffwk.',
     '......kffkk..kffk.',
     '......kkkk...kkkk.',
   ],
   blink: [
     '.........kk...kk..',
-    '........ktpk.ktpk.',
-    '..kk....kolskolok.',
-    '.kTk....koolllook.',
-    '.kok....kokklokko.',
-    '..ksk...koolunook.',
-    '...kok..kkuuuuukk.',
+    '..kkk...ktpk.ktpk.',
+    '.kTTTk..kluuuluok.',
+    '.kTsTk..kluuuulok.',
+    '..kTTk..kukklukuk.',
+    '..kTsk..kluunuulk.',
+    '...ksk..kllwwwllk.',
     '...kskkkhhHccHhhk.',
-    '....kooshhhhhhhok.',
-    '....koosooHooowwk.',
+    '....kssshhhhhhhwk.',
+    '....ksssooHooowwk.',
     '.....ksooooooowwk.',
-    '.....kkoowwkkowwk.',
+    '.....kkffwwkkffwk.',
     '......kffkk..kffk.',
     '......kkkk...kkkk.',
   ],
@@ -186,13 +189,13 @@ export const OSCAR_GRIDS = {
     '..................',
     '..................',
     '........kk...kk...',
-    '.......ktpk.ktpk..',
-    '..kkk..ksolslook..',
-    '.kTkok.koolllook..',
-    '..kkskkkoeekoeeko.',
-    '....kskkhHccHhunk.',
-    '...kkooshhhhhhuuk.',
-    '...koosooooHooowk.',
+    '.kkk...ktpk.ktpk..',
+    'kTTTk..kluuuluok..',
+    'kTsTkk.kluuuulok..',
+    '.kkTskkkkueulueuk.',
+    '...kskkkhHccHuunk.',
+    '...kkssshhhhhwllk.',
+    '...ksssooooHooowk.',
     '...kffkoooooofffk.',
     '...kkkkwwwwwwkkkk.',
     '......kkkkkkkk....',
@@ -202,24 +205,24 @@ export const OSCAR_GRIDS = {
     '..................',
     '...........kk..kk.',
     '..........ktpkktpk',
-    '..........ksollook',
-    '.kkk......koolleek',
-    'kTkokkkk..kooolunk',
-    '.kkksooshhHccHuuuk',
-    '....kooshhhhhhhook',
-    '.....ksoooHoooook.',
-    '....kffkkkkkkooffk',
+    '.kkkk.....kluuulok',
+    'kTTTTkk...kluueeuk',
+    'kTsTTskk..kluuulnk',
+    '.kkkssoshhHccHwllk',
+    '....kssshhhhhhhwwk',
+    '.....ksoooHoooowk.',
+    '....kffkkkkkkofffk',
     '....kkkk....kkkkk.',
     '..................',
   ],
   icon: [
     '..kk....kk..',
     '.ktpk..ktpk.',
-    '.kolskkslok.',
-    'koollllloook',
-    'koekloolkeok',
-    'koollunllook',
-    '.kkuuuuuukk.',
+    '.kluukkulk..',
+    'kluuuuuuulok',
+    'klueuuuueulk',
+    'kluuunnuuulk',
+    '.kllwwwwllk.',
     '..khhccHhk..',
     '...kkkkkk...',
     '............',
@@ -319,16 +322,20 @@ const ALLY_GRIDS = {
 };
 
 /**
- * Applies a coat pattern transform ('tabby' | 'tuxedo' | 'calico' | 'solid' | 'bicolor' | 'patches')
+ * Applies a coat pattern transform ('sealpoint' | 'tabby' | 'tuxedo' | 'calico' | 'solid' | 'bicolor' | 'patches')
  * to a base pixel grid so Oscar's markings can be switched purely via OSCAR_APPEARANCE.coatPattern.
  */
-export function applyCoatPattern(rows, pattern = 'tabby') {
-  if (pattern === 'tabby') return rows;
+export function applyCoatPattern(rows, pattern = 'sealpoint') {
+  if (pattern === 'sealpoint') return rows;
   return rows.map((row, y) => {
     let out = '';
     for (let x = 0; x < row.length; x++) {
       let ch = row[x];
-      if (pattern === 'solid') {
+      if (pattern === 'tabby') {
+        // Classic striped tabby: convert seal mask to primary and stripe back/flanks
+        if (ch === 'u') ch = 'o';
+        else if (ch === 'o' && ((x + y) % 3 === 0)) ch = 's';
+      } else if (pattern === 'solid') {
         if (ch === 's' || ch === 'l' || ch === 'w' || ch === 'u' || ch === 'f' || ch === 't' || ch === 'T') {
           ch = 'o';
         }
