@@ -1,0 +1,11 @@
+{
+  "name": "alley-sling",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fling Oscar the cyberpunk alley cat across a rain-slicked neon walled city.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/sim.test.mjs",
+    "check": "npm test"
+  }
+}

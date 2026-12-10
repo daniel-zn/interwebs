@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Fling Oscar the cyberpunk alley cat across a rain-slicked neon walled city to smash structures, zap Zurks, and topple Sentinel drones.">
+  <meta name="interwebs:kind" content="Game">
+  <meta name="interwebs:accent" content="#ff9b54">
+  <title>Alley Sling</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Crect width='8' height='8' fill='%23070917'/%3E%3Crect x='1' y='1' width='2' height='2' fill='%23f28c38'/%3E%3Crect x='5' y='1' width='2' height='2' fill='%23f28c38'/%3E%3Crect x='1' y='3' width='6' height='4' fill='%23f28c38'/%3E%3Crect x='2' y='4' width='1' height='1' fill='%2398ff66'/%3E%3Crect x='5' y='4' width='1' height='1' fill='%2398ff66'/%3E%3Crect x='2' y='6' width='4' height='1' fill='%235cf2ff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <canvas id="game" tabindex="0" aria-describedby="controls-summary"
+      aria-label="Alley Sling: fling Oscar the cyberpunk alley cat through a rain-slicked neon walled city"></canvas>
+    <p id="controls-summary" class="sr-only">
+      Drag back on Oscar at the slingshot to aim and release to launch. Tap, click, or press Space mid-air to trigger the cat's special ability.
+      Use Arrow keys to aim and Space to fire on keyboard. Press M or tap Oscar to meow, R to restart, L for level select, and H for help.
+    </p>
+
+    <header class="hud">
+      <nav class="buttons" aria-label="Game menu">
+        <button id="btn-levels" class="icon-btn" type="button" aria-label="Levels (L)" title="Levels (L)">
+          <svg viewBox="0 0 10 10" aria-hidden="true" shape-rendering="crispEdges"><path d="M1 2h2v2H1zM4 2h2v2H4zM7 2h2v2H7zM1 6h2v2H1zM4 6h2v2H4zM7 6h2v2H7z" fill="currentColor"/></svg>
+        </button>
+        <button id="btn-restart" class="icon-btn" type="button" aria-label="Restart level (R)" title="Restart level (R)">
+          <svg viewBox="0 0 10 10" aria-hidden="true" shape-rendering="crispEdges"><path d="M3 2h4v1H3zM2 3h1v4H2zM3 7h4v1H3zM7 5h1v2H7zM6 1h1v1H6zM7 2h1v1H7zM6 3h1v1H6z" fill="currentColor"/></svg>
+        </button>
+        <button id="btn-sound" class="icon-btn" type="button" aria-pressed="true" aria-label="Sound" title="Toggle sound">
+          <svg viewBox="0 0 10 10" aria-hidden="true" shape-rendering="crispEdges"><path d="M1 4h2v2h-2zM3 3h1v4h-1zM4 2h1v6h-1z" fill="currentColor"/><path class="waves" d="M6 4h1v2h-1zM7 2h1v1h-1zM8 3h1v4h-1zM7 7h1v1h-1z" fill="currentColor"/><path class="cross" d="M6 3h1v1h-1zM7 4h1v2h-1zM8 3h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1z" fill="currentColor"/></svg>
+        </button>
+        <button id="btn-help" class="icon-btn" type="button" aria-label="Help and settings (H)" title="Help and settings (H)">
+          <svg viewBox="0 0 10 10" aria-hidden="true" shape-rendering="crispEdges"><path d="M3 1h4v1h1v2h-1v1h-1v2h-2v-2h1v-1h1v-2h-2v1h-2v-1h1zM4 8h2v1h-2z" fill="currentColor"/></svg>
+        </button>
+      </nav>
+    </header>
+
+    <p id="hint" class="hint empty" role="status" aria-live="polite"></p>
+    <div id="sr-alert" class="sr-only" role="alert" aria-live="assertive"></div>
+
+    <section id="result" class="result" hidden aria-labelledby="result-title">
+      <p id="result-kicker" class="kicker"></p>
+      <h2 id="result-title"></h2>
+      <p id="result-stars" class="stars" aria-label=""></p>
+      <p class="score"><span class="label">Score</span> <span id="result-score">0</span></p>
+      <p id="result-best" class="best"></p>
+      <div class="row">
+        <button id="btn-next" class="big-btn" type="button">Next level</button>
+        <button id="btn-retry" class="text-btn" type="button">Replay</button>
+        <button id="btn-res-levels" class="text-btn" type="button">Levels</button>
+      </div>
+    </section>
+
+    <dialog id="levels-dialog" aria-labelledby="levels-title">
+      <form method="dialog" class="panel">
+        <div class="panel-head">
+          <h2 id="levels-title">Walled City Districts</h2>
+          <button class="close" value="close" aria-label="Close level select">✕</button>
+        </div>
+        <p id="levels-stars" class="summary"></p>
+        <div id="levels-grid" class="levels-grid"></div>
+      </form>
+    </dialog>
+
+    <dialog id="help" aria-labelledby="help-title">
+      <form method="dialog" class="panel">
+        <div class="panel-head">
+          <h2 id="help-title">How to play Alley Sling</h2>
+          <button class="close" value="close" aria-label="Close help">✕</button>
+        </div>
+        <ol class="steps">
+          <li><strong>Drag back on Oscar</strong> at the slingshot to aim, then release to launch. Drag the background to scout the fortress.</li>
+          <li><strong>Tap, click, or press Space mid-air</strong> to trigger each cat's special ability.</li>
+          <li><strong>Clear all targets</strong> — Zurks, hovering Sentinels, and Corrupt Relay Nodes — before running out of cats.</li>
+        </ol>
+        <ul class="legend">
+          <li><b class="k-oscar">O</b> <strong>Oscar (Pounce Dash):</strong> neon burst forward that punches through wood and neon glass.</li>
+          <li><b class="k-emp">U</b> <strong>Defluxor (UV EMP):</strong> cyan shockwave ring that zaps Zurks/drones and blasts blocks outward.</li>
+          <li><b class="k-chonk">C</b> <strong>Chonker (Rooftop Slam):</strong> heavy downward dive-slam that crushes sheet metal and concrete.</li>
+          <li><b class="k-trio">3</b> <strong>Alley Trio (Zoomies Split):</strong> splits into three nimble kittens for wide coverage.</li>
+        </ul>
+        <dl class="keys">
+          <div><dt>Drag / Arrows + Space</dt><dd>Aim &amp; launch</dd></div>
+          <div><dt>Tap / Space mid-air</dt><dd>Cat special ability</dd></div>
+          <div><dt>M or tap Oscar</dt><dd>Meow + B-12 chirp</dd></div>
+          <div><dt>R · L · H</dt><dd>Restart · Levels · Help</dd></div>
+        </dl>
+        <fieldset class="options">
+          <legend>Settings</legend>
+          <label><input type="checkbox" id="opt-sound"> Sound</label>
+          <label><input type="checkbox" id="opt-motion"> Reduce motion <span class="note">(no rain, shake, or steam)</span></label>
+        </fieldset>
+      </form>
+    </dialog>
+  </main>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
