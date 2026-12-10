@@ -267,7 +267,7 @@ export const LEVELS = [
     district: 'CONTROL ROOM',
     name: 'MAINFRAME CORE',
     palette: 'control',
-    cats: ['defluxor', 'chonker', 'trio', 'oscar'],
+    cats: ['oscar', 'defluxor', 'chonker', 'trio'],
     stars: [3600, 5400, 6800],
     tip: 'SHUT DOWN ALL CORRUPT RELAYS TO FREE THE CITY!',
     blocks: [
