@@ -143,11 +143,43 @@ export class SoundEngine {
   }
 
   // --- Cat & Companion SFX ---------------------------------------------------
-  meow(pitch = 1) {
-    // Expressive chiptune cat meow: rising inflection then warm fall
-    this.tone(540 * pitch, { type: 'triangle', vol: 0.12, dur: 0.11, attack: 0.015, slideTo: 820 * pitch, lp: 2400 });
-    this.tone(820 * pitch, { type: 'triangle', vol: 0.11, dur: 0.18, attack: 0.01, delay: 0.1, slideTo: 480 * pitch, lp: 2200 });
-    this.tone(1080 * pitch, { type: 'sine', vol: 0.04, dur: 0.22, delay: 0.04, slideTo: 720 * pitch });
+  meow(variant = 'classic', pitch = 1) {
+    if (!this.canPlay()) return;
+    // Expressive Balinese/Siamese-inspired chiptune cat vocalizations with
+    // dual-formant timbre (nasal fundamental + vowel harmonic) and gentle vibrato.
+    const jitter = 0.96 + Math.random() * 0.1;
+    const p = pitch * jitter;
+
+    if (variant === 'chirp') {
+      // Inquisitive upward "mrrrow?"
+      this.tone(490 * p, { type: 'sawtooth', vol: 0.08, dur: 0.09, attack: 0.012, slideTo: 780 * p, lp: 1900 });
+      this.tone(760 * p, { type: 'triangle', vol: 0.11, dur: 0.15, attack: 0.01, delay: 0.07, slideTo: 1020 * p, lp: 2600 });
+      this.tone(1420 * p, { type: 'sine', vol: 0.04, dur: 0.16, delay: 0.05, slideTo: 1840 * p });
+    } else if (variant === 'trill') {
+      // Bubbly "prrrt!" purr-trill with rapid stepped pulses
+      for (let i = 0; i < 4; i++) {
+        this.tone((420 + i * 75) * p, {
+          type: 'triangle', vol: 0.095, dur: 0.055, attack: 0.008, delay: i * 0.042, slideTo: (510 + i * 85) * p, lp: 2000,
+        });
+      }
+      this.tone(760 * p, { type: 'sine', vol: 0.06, dur: 0.11, delay: 0.15, slideTo: 940 * p });
+    } else if (variant === 'yowl') {
+      // Dramatic high-energy "MEEEOW!!" for launches & pounce dashes
+      this.tone(560 * p, { type: 'sawtooth', vol: 0.09, dur: 0.12, attack: 0.01, slideTo: 980 * p, lp: 2400 });
+      this.tone(980 * p, { type: 'triangle', vol: 0.13, dur: 0.24, attack: 0.01, delay: 0.1, slideTo: 520 * p, lp: 2500 });
+      this.tone(1520 * p, { type: 'sine', vol: 0.05, dur: 0.22, delay: 0.06, slideTo: 860 * p });
+    } else if (variant === 'happy') {
+      // Double celebratory "mew-mrow!"
+      this.tone(620 * p, { type: 'triangle', vol: 0.11, dur: 0.11, attack: 0.01, slideTo: 890 * p, lp: 2400 });
+      this.tone(680 * p, { type: 'sawtooth', vol: 0.07, dur: 0.11, attack: 0.01, delay: 0.14, slideTo: 1040 * p, lp: 2200 });
+      this.tone(1040 * p, { type: 'triangle', vol: 0.11, dur: 0.19, attack: 0.01, delay: 0.23, slideTo: 660 * p, lp: 2400 });
+    } else {
+      // Classic chatty Siamese "meee-ow"
+      this.tone(520 * p, { type: 'sawtooth', vol: 0.075, dur: 0.13, attack: 0.015, slideTo: 860 * p, lp: 2100 });
+      this.tone(540 * p, { type: 'triangle', vol: 0.11, dur: 0.13, attack: 0.015, slideTo: 880 * p, lp: 2400 });
+      this.tone(860 * p, { type: 'triangle', vol: 0.11, dur: 0.21, attack: 0.01, delay: 0.11, slideTo: 460 * p, lp: 2100 });
+      this.tone(1320 * p, { type: 'sine', vol: 0.045, dur: 0.24, delay: 0.05, slideTo: 740 * p });
+    }
   }
 
   b12Chirp() {
@@ -162,7 +194,6 @@ export class SoundEngine {
   launch() {
     this.tone(190, { type: 'sawtooth', vol: 0.09, dur: 0.16, slideTo: 520, lp: 1500 });
     this.noise({ dur: 0.18, vol: 0.1, type: 'bandpass', freq: 500, sweepTo: 1800, q: 1.4 });
-    this.meow(1.12);
   }
 
   // --- Abilities -------------------------------------------------------------

@@ -37,6 +37,7 @@ audio.setMuted(store.settings.muted);
 const renderer = new Renderer(seed);
 
 // UI elements
+const btnMeow = document.getElementById('btn-meow');
 const btnLevels = document.getElementById('btn-levels');
 const btnRestart = document.getElementById('btn-restart');
 const btnSound = document.getElementById('btn-sound');
@@ -244,6 +245,10 @@ canvas.addEventListener('pointermove', (e) => {
       lastStretchSfx = now;
       audio.stretch(power);
     }
+    if (power > 0.58 && !sim.pullMeowed && sim.queue[0] === 'oscar') {
+      sim.pullMeowed = true;
+      triggerMeow(sim, { mood: 'pull', withB12: false });
+    }
   } else if (dragMode === 'pan') {
     const dx = dragStart.cx - p.cx;
     if (Math.abs(dx) > 5) dragMoved = true;
@@ -262,6 +267,7 @@ function endPointer(e) {
       sim.aim.dragging = false;
       sim.aim.x = SLING_X;
       sim.aim.y = SLING_Y;
+      sim.pullMeowed = false;
       if (!dragMoved) triggerMeow(sim);
     } else {
       const launched = launchFromPull(sim, p.wx, p.wy);
@@ -371,6 +377,11 @@ function applyKeyboardAimPreview() {
 }
 
 // ------------------------------------------------------------------ buttons
+btnMeow.addEventListener('click', () => {
+  audio.unlock();
+  triggerMeow(sim, { mood: 'chat', withB12: true });
+  drainEvents();
+});
 btnLevels.addEventListener('click', () => {
   audio.click();
   renderLevelsGrid();
@@ -426,8 +437,8 @@ function drainEvents() {
   while (sim.events.length > 0) {
     const ev = sim.events.shift();
     if (ev.type === 'meow') {
-      audio.meow();
-      audio.b12Chirp();
+      audio.meow(ev.variant || 'classic');
+      if (ev.withB12 !== false) audio.b12Chirp();
     } else if (ev.type === 'launch') {
       audio.launch();
     } else if (ev.type === 'ability') {
@@ -463,6 +474,22 @@ function frame(now) {
       sim.blinking = !sim.blinking;
       sim.blinkTimer = sim.blinking ? 0.14 : 2.3;
     }
+    if (sim.meowBubble) {
+      sim.meowBubble.timer -= dt;
+      if (sim.meowBubble.timer <= 0) sim.meowBubble = null;
+    }
+    if (sim.b12Bubble) {
+      if (sim.b12Bubble.delay > 0) sim.b12Bubble.delay -= dt;
+      else {
+        sim.b12Bubble.timer -= dt;
+        if (sim.b12Bubble.timer <= 0) sim.b12Bubble = null;
+      }
+    }
+    sim.chatterTimer -= dt;
+    if (sim.chatterTimer <= 0) {
+      triggerMeow(sim, { mood: 'chat', withB12: sim.meowIndex % 2 === 0 });
+    }
+    drainEvents();
   } else if (!levelsDialog.open && !helpDialog.open) {
     stepSimulation(sim, dt, canvas.width);
     drainEvents();

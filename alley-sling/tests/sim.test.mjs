@@ -150,7 +150,24 @@ test('meow easter egg sets Oscar and B-12 bubbles and emits meow event', () => {
   triggerMeow(state);
   assert.ok(state.meowBubble && state.meowBubble.text.length > 0);
   assert.ok(state.b12Bubble && state.b12Bubble.text.length > 0);
-  assert.ok(state.events.some((e) => e.type === 'meow'));
+  assert.ok(state.events.some((e) => e.type === 'meow' && e.variant));
+});
+
+// Guards that Oscar spontaneously chatters while waiting on the perch and meows on launch and dash.
+test('chatty Oscar autonomously meows on perch, on launch, and on pounce dash', () => {
+  const state = createLevelState(0);
+  state.events.length = 0;
+  advance(state, 1.5);
+  assert.ok(state.events.some((e) => e.type === 'meow' && e.mood === 'chat'), 'Oscar greets/chatters while idling on perch');
+
+  state.events.length = 0;
+  assert.equal(launchCat(state, 220, -140), true);
+  assert.ok(state.events.some((e) => e.type === 'meow' && e.mood === 'launch'), 'Oscar meows when launched');
+  assert.ok(state.meowBubble, 'launch sets a mid-air speech bubble');
+
+  state.events.length = 0;
+  assert.equal(triggerAbility(state), true);
+  assert.ok(state.events.some((e) => e.type === 'meow' && e.mood === 'dash'), 'Oscar meows on Pounce Dash');
 });
 
 // Guards that restarting a level resets state cleanly and advancing to later districts loads distinct levels.

@@ -452,11 +452,18 @@ export class Renderer {
         spr = set.crouch;
       }
       if (spr) {
-        ctx.drawImage(spr, Math.round(cx - spr.width / 2), Math.round(cy - spr.height / 2 - 1));
+        const dx = Math.round(cx - spr.width / 2);
+        const dy = Math.round(cy - spr.height / 2 - 1);
+        ctx.drawImage(spr, dx, dy);
+        // Cute open-mouth pink blep while Oscar is meowing!
+        if (activeType === 'oscar' && state.meowBubble) {
+          ctx.fillStyle = '#ff8fab';
+          ctx.fillRect(dx + (state.aim.dragging && mode !== 'title' ? 14 : 13), dy + (state.aim.dragging && mode !== 'title' ? 8 : 6), 2, 1);
+        }
       }
-      // Speech bubble for Oscar's meow Easter egg
+      // Speech bubble for Oscar's meows on the perch
       if (state.meowBubble) {
-        this.drawSpeechBubble(ctx, cx + 2, cy - 16, state.meowBubble.text, '#fff0d4', '#ff9b54');
+        this.drawSpeechBubble(ctx, cx + 2, cy - 16, state.meowBubble.text, '#fff0d4', '#8be6ff');
       }
     }
 
@@ -698,7 +705,14 @@ export class Renderer {
         ctx.globalAlpha = 1;
       }
       ctx.drawImage(spr, -Math.round(spr.width / 2), -Math.round(spr.height / 2));
+      if (cat.typeId === 'oscar' && state.meowBubble) {
+        ctx.fillStyle = '#ff8fab';
+        ctx.fillRect(Math.round(spr.width / 2) - 3, 0, 2, 1);
+      }
       ctx.restore();
+      if (cat.typeId === 'oscar' && state.meowBubble) {
+        this.drawSpeechBubble(ctx, cat.x + 2, cat.y - 14, state.meowBubble.text, '#fff0d4', '#8be6ff');
+      }
     }
   }
 

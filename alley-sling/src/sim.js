@@ -24,7 +24,31 @@ const TARGET_SPECS = {
 };
 
 const DAMAGE_SPEED_THRESHOLD = 36;
-const MEOW_LINES = ['MEOW!', 'MRROW!', 'PRRRT!', 'OSCAR!'];
+const MEOW_CHAT = [
+  { text: 'MEOW!', variant: 'classic' },
+  { text: 'MRROW?', variant: 'chirp' },
+  { text: 'PRRRT!', variant: 'trill' },
+  { text: 'MAOW!', variant: 'classic' },
+  { text: 'MEW~', variant: 'chirp' },
+  { text: 'MROW!', variant: 'trill' },
+];
+const MEOW_PULL = [
+  { text: 'PRRRT!', variant: 'trill' },
+  { text: 'MRRR!', variant: 'chirp' },
+];
+const MEOW_LAUNCH = [
+  { text: 'MEEEOW!', variant: 'yowl' },
+  { text: 'MROW!!', variant: 'yowl' },
+  { text: 'NYAA!', variant: 'chirp' },
+];
+const MEOW_DASH = [
+  { text: 'YEOW!!', variant: 'yowl' },
+  { text: 'MRROW!!', variant: 'yowl' },
+];
+const MEOW_WIN = [
+  { text: 'PURR-MEOW!', variant: 'happy' },
+  { text: 'MEOW!!', variant: 'happy' },
+];
 const B12_LINES = ['*BEEP!*', '*CHIRP*', 'GO OSCAR!', '01001!'];
 
 function clamp(v, lo, hi) {
@@ -152,6 +176,8 @@ export function createLevelState(levelIndex = 0) {
     meowBubble: null,
     b12Bubble: null,
     meowIndex: 0,
+    chatterTimer: 1.15,
+    pullMeowed: false,
     blinkTimer: 2.2,
     blinking: false,
     accum: 0,
@@ -162,13 +188,21 @@ export function emitEvent(state, type, data = {}) {
   state.events.push({ type, ...data });
 }
 
-export function triggerMeow(state) {
-  const line = MEOW_LINES[state.meowIndex % MEOW_LINES.length];
+export function triggerMeow(state, { mood = 'chat', withB12 = true } = {}) {
+  const pool = mood === 'pull' ? MEOW_PULL
+    : mood === 'launch' ? MEOW_LAUNCH
+    : mood === 'dash' ? MEOW_DASH
+    : mood === 'win' ? MEOW_WIN
+    : MEOW_CHAT;
+  const pick = pool[state.meowIndex % pool.length];
   const b12Line = B12_LINES[state.meowIndex % B12_LINES.length];
   state.meowIndex++;
-  state.meowBubble = { text: line, timer: 1.35 };
-  state.b12Bubble = { text: b12Line, timer: 1.45, delay: 0.22 };
-  emitEvent(state, 'meow');
+  state.meowBubble = { text: pick.text, timer: mood === 'launch' || mood === 'dash' ? 1.1 : 1.35, mood };
+  if (withB12) {
+    state.b12Bubble = { text: b12Line, timer: 1.45, delay: 0.22 };
+  }
+  state.chatterTimer = 3.6 + Math.random() * 2.4;
+  emitEvent(state, 'meow', { variant: pick.variant, mood, withB12 });
 }
 
 export function getLaunchVelocity(pullX, pullY) {
@@ -214,7 +248,13 @@ export function launchCat(state, vx, vy) {
   state.camera.introTimer = 0;
   state.camera.manualX = null;
   state.settleTimer = 0;
+  state.pullMeowed = false;
   emitEvent(state, 'launch', { typeId });
+  if (typeId === 'oscar') {
+    triggerMeow(state, { mood: 'launch', withB12: false });
+  } else {
+    emitEvent(state, 'meow', { variant: 'chirp', mood: 'launch', withB12: false });
+  }
   return true;
 }
 
@@ -255,6 +295,7 @@ export function triggerAbility(state) {
     state.rings.push({ x: primary.x, y: primary.y, r: 4, maxR: 26, color: '#ff9b54', alpha: 1 });
     spawnParticles(state, primary.x, primary.y, '#ffba66', 14, 120);
     emitEvent(state, 'ability', { ability: 'dash' });
+    triggerMeow(state, { mood: 'dash', withB12: false });
     return true;
   }
 
@@ -949,6 +990,14 @@ export function stepSimulation(state, dt, viewW = 400) {
     state.blinkTimer = state.blinking ? 0.14 : 2.1 + Math.random() * 2.4;
   }
 
+  // Autonomous chatty Oscar: spontaneously meows while waiting on the perch
+  if (state.phase === 'aim' && state.queue[0] === 'oscar' && !state.aim.dragging) {
+    state.chatterTimer -= clampedDt;
+    if (state.chatterTimer <= 0) {
+      triggerMeow(state, { mood: 'chat', withB12: state.meowIndex % 2 === 0 });
+    }
+  }
+
   // Speech bubbles
   if (state.meowBubble) {
     state.meowBubble.timer -= clampedDt;
@@ -1011,6 +1060,7 @@ export function stepSimulation(state, dt, viewW = 400) {
         const [s1, s2, s3] = state.level.stars;
         state.stars = state.score >= s3 ? 3 : state.score >= s2 ? 2 : 1;
         state.phase = 'won';
+        triggerMeow(state, { mood: 'win', withB12: true });
         emitEvent(state, 'won', { stars: state.stars, score: state.score });
       }
     } else if (catsDone) {
