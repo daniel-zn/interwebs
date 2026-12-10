@@ -1,222 +1,382 @@
 // Dedicated cat sprite, coat palette, and markings module.
 //
-// CUSTOMIZING OSCAR'S LOOK:
-// Edit OSCAR_COAT colors or the pixel rows in OSCAR_GRIDS below to match
-// reference photos of Oscar (coat base, stripes/patches, belly, muzzle, paws,
-// eye color, and ear tips). Every sprite pose and HUD icon is built directly
-// from this palette + grid data, so changes propagate everywhere automatically.
+// ============================================================================
+// CUSTOMIZING OSCAR'S APPEARANCE (NO GAMEPLAY CODE CHANGES NEEDED)
+// ============================================================================
+// Once reference photos of Oscar arrive, edit OSCAR_APPEARANCE below:
+//   - coatPattern: 'tabby' | 'tuxedo' | 'calico' | 'solid' | 'bicolor' | 'patches'
+//   - palette: adjust primary/secondary fur, stripes/patches, belly/bib, muzzle,
+//     paws, earTips, earInner, nose, eyes, tailTip, and Stray harness/LED colors.
+// Every sprite pose (idle, blink, crouch, fly) and HUD icon is generated
+// directly from OSCAR_APPEARANCE so changes propagate everywhere automatically.
 
-export const OSCAR_COAT = {
-  outline: '#07081a',   // k - crisp dark pixel outline
-  primary: '#f28c38',   // o - main tabby orange fur
-  light: '#ffba66',     // l - sunlit orange highlight / forehead
-  stripe: '#b8541e',    // s - darker tabby mackerel stripes & tail rings
-  belly: '#fff0d4',     // w - cream chest, belly, muzzle, paw tips
-  earInner: '#ff96a8',  // p - inner ear pink
-  nose: '#ff7b8a',      // n - nose pink
-  eyes: '#98ff66',      // e - bright green cat eyes
-  harness: '#4b5575',   // h - Stray-style cyberpunk harness straps
-  harnessHi: '#7e8bb3', // H - harness buckle highlight
-  led: '#5cf2ff',       // c - B-12 / harness cyan LED
-  glow: '#ff52c8',      // m - neon magenta accent (ability / trio)
-  amber: '#ffd15c',     // a - warm amber accent (chonker)
+export const OSCAR_APPEARANCE = {
+  name: 'OSCAR',
+  // Supported patterns: 'tabby' | 'tuxedo' | 'calico' | 'solid' | 'bicolor' | 'patches'
+  coatPattern: 'tabby',
+  palette: {
+    outline: '#07081a',    // k - crisp dark pixel outline
+    primary: '#f28c38',    // o - main fur color
+    secondary: '#ffba66',  // l - highlight / secondary patch color
+    stripe: '#b8541e',     // s - tabby stripes or dark patches
+    belly: '#fff0d4',      // w - chest/belly/bib fur
+    muzzle: '#fff4df',     // u - muzzle & chin fur
+    paws: '#fff4df',       // f - front & back paw mittens
+    earTips: '#c96224',    // t - ear tip shading
+    earInner: '#ff96a8',   // p - inner ear pink
+    nose: '#ff7b8a',       // n - nose pink
+    eyes: '#98ff66',       // e - eye color
+    tailTip: '#fff0d4',    // T - tail tip color
+    harness: '#4b5575',    // h - Oscar's signature Stray cyberpunk harness
+    harnessHi: '#8596c7',  // H - harness buckle & strap highlight
+    led: '#5cf2ff',        // c - B-12 / harness cyan LED pack
+  },
 };
+
+// Backwards-compatible alias for direct palette lookups
+export const OSCAR_COAT = OSCAR_APPEARANCE.palette;
 
 export const CAT_TYPES = {
   oscar: {
     id: 'oscar',
     name: 'OSCAR',
+    isHero: true,
+    hasHarness: true,
+    hasB12: true,
     ability: 'POUNCE DASH',
-    hint: 'TAP MID-AIR: NEON POUNCE DASH',
+    hint: 'TAP MID-AIR: OSCAR NEON POUNCE DASH!',
     accent: '#ff9b54',
+    trailColors: ['#ffd15c', '#5cf2ff'],
     radius: 7.5,
-    mass: 1.15,
-    coatOverrides: {},
+    mass: 1.2,
   },
   defluxor: {
     id: 'defluxor',
     name: 'DEFLUXOR',
+    isHero: false,
+    hasHarness: false,
+    hasB12: false,
     ability: 'UV EMP PULSE',
     hint: 'TAP MID-AIR: UV SHOCKWAVE BLAST',
     accent: '#5cf2ff',
+    trailColors: ['#5cf2ff', '#aafaff'],
     radius: 7.5,
     mass: 1.1,
-    coatOverrides: {
-      harness: '#264466',
-      harnessHi: '#5cf2ff',
-      led: '#aafaff',
+    palette: {
+      outline: '#07081a',
+      primary: '#667594',
+      secondary: '#93a3c4',
+      stripe: '#3f4a66',
+      belly: '#d6e1f5',
+      muzzle: '#e2ebfa',
+      paws: '#d6e1f5',
+      earTips: '#3f4a66',
+      earInner: '#d48aa8',
+      nose: '#ff8da8',
+      eyes: '#5cf2ff',
+      tailTip: '#d6e1f5',
+      collar: '#224566',
+      collarHi: '#5cf2ff',
     },
   },
   chonker: {
     id: 'chonker',
     name: 'CHONKER',
+    isHero: false,
+    hasHarness: false,
+    hasB12: false,
     ability: 'ROOFTOP SLAM',
     hint: 'TAP MID-AIR: HEAVY DIVE SLAM',
     accent: '#ffd15c',
+    trailColors: ['#ffd15c', '#ff9b54'],
     radius: 9.2,
     mass: 2.05,
-    coatOverrides: {
-      primary: '#e07b39',
-      light: '#f5a962',
-      stripe: '#8f3f1d',
-      harness: '#5e4c2e',
-      led: '#ffd15c',
+    palette: {
+      outline: '#07081a',
+      primary: '#8a6c56',
+      secondary: '#b39278',
+      stripe: '#543e30',
+      belly: '#ede0d1',
+      muzzle: '#f5ece1',
+      paws: '#ede0d1',
+      earTips: '#543e30',
+      earInner: '#e08d99',
+      nose: '#d97380',
+      eyes: '#ffd15c',
+      tailTip: '#543e30',
+      collar: '#694e26',
+      collarHi: '#ffd15c',
     },
   },
   trio: {
     id: 'trio',
     name: 'ALLEY TRIO',
+    isHero: false,
+    hasHarness: false,
+    hasB12: false,
     ability: 'ZOOMIES SPLIT',
     hint: 'TAP MID-AIR: SPLIT INTO 3 KITTENS',
     accent: '#ff6ad5',
+    trailColors: ['#ff6ad5', '#ffd0f0'],
     radius: 6.4,
     mass: 0.88,
-    coatOverrides: {
-      primary: '#f59c42',
-      light: '#ffd080',
-      stripe: '#c45b22',
-      harness: '#543063',
-      led: '#ff6ad5',
+    palette: {
+      outline: '#07081a',
+      primary: '#453c59',
+      secondary: '#6b5e87',
+      stripe: '#292238',
+      belly: '#f0e6ff',
+      muzzle: '#f7f0ff',
+      paws: '#f0e6ff',
+      earTips: '#292238',
+      earInner: '#ff85c0',
+      nose: '#ff70b8',
+      eyes: '#ff80e5',
+      tailTip: '#f0e6ff',
+      collar: '#6e2760',
+      collarHi: '#ff6ad5',
     },
   },
 };
 
-function paletteFor(typeId) {
-  const cfg = CAT_TYPES[typeId] || CAT_TYPES.oscar;
-  const c = { ...OSCAR_COAT, ...(cfg.coatOverrides || {}) };
-  return {
-    k: c.outline,
-    o: c.primary,
-    l: c.light,
-    s: c.stripe,
-    w: c.belly,
-    p: c.earInner,
-    n: c.nose,
-    e: c.eyes,
-    h: c.harness,
-    H: c.harnessHi,
-    c: c.led,
-    m: c.glow,
-    a: c.amber,
-  };
-}
-
-// 18x14 pixel grids for Oscar (facing right).
-// Legend: '.' transparent, 'k' outline, 'o' primary fur, 'l' highlight,
-// 's' tabby stripe, 'w' cream belly/muzzle/paws, 'p' ear pink, 'n' nose,
-// 'e' eye, 'h'/'H' harness, 'c' cyan LED.
+// Base 18x14 pixel grids for Oscar (facing right) with Stray harness/LED (`h`, `H`, `c`).
+// Tokens: '.' transparent, 'k' outline, 'o' primary, 'l' secondary/highlight,
+// 's' stripe/patch, 'w' belly/bib, 'u' muzzle, 'f' paws, 't' ear tips,
+// 'p' ear inner, 'n' nose, 'e' eye, 'T' tail tip, 'h'/'H'/'c' Stray harness + LED.
 export const OSCAR_GRIDS = {
   idle: [
     '.........kk...kk..',
-    '........kpok.kpok.',
+    '........ktpk.ktpk.',
     '..kk....kolskolok.',
-    '.ksk....koolllook.',
+    '.kTk....koolllook.',
     '.kok....koekloeko.',
-    '..ksk...koolwnook.',
-    '...kok..kkwwwwwkk.',
+    '..ksk...koolunook.',
+    '...kok..kkuuuuukk.',
     '...kskkkhhHccHhhk.',
     '....kooshhhhhhhok.',
     '....koosooHooowwk.',
     '.....ksooooooowwk.',
     '.....kkoowwkkowwk.',
-    '......kwwkk..kwwk.',
+    '......kffkk..kffk.',
     '......kkkk...kkkk.',
   ],
   blink: [
     '.........kk...kk..',
-    '........kpok.kpok.',
+    '........ktpk.ktpk.',
     '..kk....kolskolok.',
-    '.ksk....koolllook.',
+    '.kTk....koolllook.',
     '.kok....kokklokko.',
-    '..ksk...koolwnook.',
-    '...kok..kkwwwwwkk.',
+    '..ksk...koolunook.',
+    '...kok..kkuuuuukk.',
     '...kskkkhhHccHhhk.',
     '....kooshhhhhhhok.',
     '....koosooHooowwk.',
     '.....ksooooooowwk.',
     '.....kkoowwkkowwk.',
-    '......kwwkk..kwwk.',
+    '......kffkk..kffk.',
     '......kkkk...kkkk.',
   ],
-  // Ears pinned back, crouched low while pulling the slingshot
   crouch: [
     '..................',
     '..................',
     '........kk...kk...',
-    '.......kpok.kpok..',
+    '.......ktpk.ktpk..',
     '..kkk..ksolslook..',
-    '.kskok.koolllook..',
+    '.kTkok.koolllook..',
     '..kkskkkoeekoeeko.',
-    '....kskkhHccHhwnk.',
-    '...kkooshhhhhhwwk.',
+    '....kskkhHccHhunk.',
+    '...kkooshhhhhhuuk.',
     '...koosooooHooowk.',
-    '...kwwkoooooowwwk.',
+    '...kffkoooooofffk.',
     '...kkkkwwwwwwkkkk.',
     '......kkkkkkkk....',
     '..................',
   ],
-  // Stretched mid-air pounce pose
   fly: [
     '..................',
     '...........kk..kk.',
-    '..........kpokkpok',
+    '..........ktpkktpk',
     '..........ksollook',
     '.kkk......koolleek',
-    'kskokkkk..kooolwnk',
-    '.kkksooshhHccHwwwk',
+    'kTkokkkk..kooolunk',
+    '.kkksooshhHccHuuuk',
     '....kooshhhhhhhook',
     '.....ksoooHoooook.',
-    '....kwwkkkkkkoowwk',
+    '....kffkkkkkkooffk',
     '....kkkk....kkkkk.',
     '..................',
   ],
-  // Heavy chonker pose (wider 18x14)
-  chonkerIdle: [
-    '........kk...kk...',
-    '.......kpok.kpok..',
-    '..kk...kolskolok..',
-    '.ksk..koolllloook.',
-    '.kok..koeekloeeko.',
-    '..ksk.koollwnlook.',
-    '...kokkkwwwwwwwkk.',
-    '..kkskkhhHccHhhok.',
-    '.kkoosshhhhhhhook.',
-    '.koosooooHoooowwk.',
-    '.koosooooooooowwk.',
-    '..kkoooowwwwoowwk.',
-    '...kkwwkkkkkkwwkk.',
-    '....kkkk....kkkk..',
-  ],
-  chonkerFly: [
-    '..................',
-    '.........kk...kk..',
-    '........kpok.kpok.',
-    '..kk...ksolslolok.',
-    '.kskkk.koollleeko.',
-    '..kkskkhHccHhhwnk.',
-    '...kooshhhhhhhwwk.',
-    '..kkoosooHoooowwk.',
-    '..koosoooooooowwk.',
-    '...kkwwkkkkkkwwkk.',
-    '....kkkk....kkkk..',
-    '..................',
-  ],
-  // Compact HUD portrait icon (12x10)
   icon: [
     '..kk....kk..',
-    '.kpok..kpok.',
+    '.ktpk..ktpk.',
     '.kolskkslok.',
     'koollllloook',
     'koekloolkeok',
-    'koollwnllook',
-    '.kwwwwwwwwk.',
+    'koollunllook',
+    '.kkuuuuuukk.',
     '..khhccHhk..',
     '...kkkkkk...',
     '............',
   ],
 };
 
-// B-12 hovering companion drone (9x8)
+// Supporting alley-cat grids (NO Stray harness — only a simple collar `r`/`R`).
+const ALLY_GRIDS = {
+  idle: [
+    '.........kk...kk..',
+    '........ktpk.ktpk.',
+    '..kk....kolskolok.',
+    '.kTk....koolllook.',
+    '.kok....koekloeko.',
+    '..ksk...koolunook.',
+    '...kok..kkuuuuukk.',
+    '...kskkkrrRrrRrrk.',
+    '....koosooooooook.',
+    '....koosoooooowwk.',
+    '.....ksooooooowwk.',
+    '.....kkoowwkkowwk.',
+    '......kffkk..kffk.',
+    '......kkkk...kkkk.',
+  ],
+  crouch: [
+    '..................',
+    '..................',
+    '........kk...kk...',
+    '.......ktpk.ktpk..',
+    '..kkk..ksolslook..',
+    '.kTkok.koolllook..',
+    '..kkskkkoeekoeeko.',
+    '....kskkrrRrrrunk.',
+    '...kkoosoooooouuk.',
+    '...koosoooooooowk.',
+    '...kffkoooooofffk.',
+    '...kkkkwwwwwwkkkk.',
+    '......kkkkkkkk....',
+    '..................',
+  ],
+  fly: [
+    '..................',
+    '...........kk..kk.',
+    '..........ktpkktpk',
+    '..........ksollook',
+    '.kkk......koolleek',
+    'kTkokkkk..kooolunk',
+    '.kkksoosrrRrrRuuuk',
+    '....koosooooooook.',
+    '.....ksoooooooook.',
+    '....kffkkkkkkooffk',
+    '....kkkk....kkkkk.',
+    '..................',
+  ],
+  chonkerIdle: [
+    '........kk...kk...',
+    '.......ktpk.ktpk..',
+    '..kk...kolskolok..',
+    '.kTk..koolllloook.',
+    '.kok..koeekloeeko.',
+    '..ksk.koollunlook.',
+    '...kokkkuuuuuuukk.',
+    '..kkskkrrRrrRrrrk.',
+    '.kkoossoooooooook.',
+    '.koosooooooooowwk.',
+    '.koosooooooooowwk.',
+    '..kkoooowwwwoowwk.',
+    '...kkffkkkkkkffkk.',
+    '....kkkk....kkkk..',
+  ],
+  chonkerFly: [
+    '..................',
+    '.........kk...kk..',
+    '........ktpk.ktpk.',
+    '..kk...ksolslolok.',
+    '.kTkkk.koollleeko.',
+    '..kkskkrrRrrrrunk.',
+    '...koosooooooouuk.',
+    '..kkoosooooooowwk.',
+    '..koosoooooooowwk.',
+    '...kkffkkkkkkffkk.',
+    '....kkkk....kkkk..',
+    '..................',
+  ],
+  icon: [
+    '..kk....kk..',
+    '.ktpk..ktpk.',
+    '.kolskkslok.',
+    'koollllloook',
+    'koekloolkeok',
+    'koollunllook',
+    '.kkuuuuuukk.',
+    '..krrRRrrk..',
+    '...kkkkkk...',
+    '............',
+  ],
+};
+
+/**
+ * Applies a coat pattern transform ('tabby' | 'tuxedo' | 'calico' | 'solid' | 'bicolor' | 'patches')
+ * to a base pixel grid so Oscar's markings can be switched purely via OSCAR_APPEARANCE.coatPattern.
+ */
+export function applyCoatPattern(rows, pattern = 'tabby') {
+  if (pattern === 'tabby') return rows;
+  return rows.map((row, y) => {
+    let out = '';
+    for (let x = 0; x < row.length; x++) {
+      let ch = row[x];
+      if (pattern === 'solid') {
+        if (ch === 's' || ch === 'l' || ch === 'w' || ch === 'u' || ch === 'f' || ch === 't' || ch === 'T') {
+          ch = 'o';
+        }
+      } else if (pattern === 'tuxedo') {
+        // Dark primary coat, crisp white bib/muzzle/paws, no tabby stripes
+        if (ch === 's' || ch === 'l' || ch === 't') ch = 'o';
+      } else if (pattern === 'bicolor') {
+        // Half primary, half white lower/chest + mask
+        if (ch === 's') ch = 'o';
+        else if (ch === 'o' && y >= 9) ch = 'w';
+        else if (ch === 'l' && x >= 11) ch = 'w';
+      } else if (pattern === 'calico') {
+        // Tri-color patches: white base with primary + stripe patches
+        if (ch === 'o') {
+          const patch = ((x + y * 2) % 7);
+          ch = patch < 2 ? 'w' : patch < 5 ? 'o' : 's';
+        } else if (ch === 'l') {
+          ch = (x + y) % 2 === 0 ? 'w' : 'l';
+        }
+      } else if (pattern === 'patches') {
+        // Bold organic spots/patches of secondary & stripe over primary
+        if (ch === 'o' && ((x * 3 + y * 5) % 11 < 3)) ch = 's';
+        else if (ch === 's' && ((x + y) % 2 === 0)) ch = 'l';
+      }
+      out += ch;
+    }
+    return out;
+  });
+}
+
+export function resolvePalette(typeId, appearance = OSCAR_APPEARANCE) {
+  const p = typeId === 'oscar' ? appearance.palette : (CAT_TYPES[typeId]?.palette || appearance.palette);
+  return {
+    k: p.outline,
+    o: p.primary,
+    l: p.secondary,
+    s: p.stripe,
+    w: p.belly,
+    u: p.muzzle,
+    f: p.paws,
+    t: p.earTips,
+    p: p.earInner,
+    n: p.nose,
+    e: p.eyes,
+    T: p.tailTip,
+    h: p.harness || p.collar || '#4b5575',
+    H: p.harnessHi || p.collarHi || '#7e8bb3',
+    c: p.led || p.collarHi || '#5cf2ff',
+    r: p.collar || '#4b5575',
+    R: p.collarHi || '#7e8bb3',
+  };
+}
+
+// B-12 hovering companion drone (9x8) — exclusively shadows Oscar
 const B12_PAL = {
   k: '#07081a',
   w: '#d8e4f2',
@@ -255,18 +415,29 @@ function makeCanvas(rows, pal) {
   return c;
 }
 
-export function buildCatSprites() {
+export function buildCatSprites(appearance = OSCAR_APPEARANCE) {
   const sprites = {};
   for (const id of Object.keys(CAT_TYPES)) {
-    const pal = paletteFor(id);
-    const isChonker = id === 'chonker';
-    sprites[id] = {
-      idle: makeCanvas(isChonker ? OSCAR_GRIDS.chonkerIdle : OSCAR_GRIDS.idle, pal),
-      blink: makeCanvas(isChonker ? OSCAR_GRIDS.chonkerIdle : OSCAR_GRIDS.blink, pal),
-      crouch: makeCanvas(OSCAR_GRIDS.crouch, pal),
-      fly: makeCanvas(isChonker ? OSCAR_GRIDS.chonkerFly : OSCAR_GRIDS.fly, pal),
-      icon: makeCanvas(OSCAR_GRIDS.icon, pal),
-    };
+    const pal = resolvePalette(id, appearance);
+    if (id === 'oscar') {
+      const pat = appearance.coatPattern || 'tabby';
+      sprites.oscar = {
+        idle: makeCanvas(applyCoatPattern(OSCAR_GRIDS.idle, pat), pal),
+        blink: makeCanvas(applyCoatPattern(OSCAR_GRIDS.blink, pat), pal),
+        crouch: makeCanvas(applyCoatPattern(OSCAR_GRIDS.crouch, pat), pal),
+        fly: makeCanvas(applyCoatPattern(OSCAR_GRIDS.fly, pat), pal),
+        icon: makeCanvas(applyCoatPattern(OSCAR_GRIDS.icon, pat), pal),
+      };
+    } else {
+      const isChonker = id === 'chonker';
+      sprites[id] = {
+        idle: makeCanvas(isChonker ? ALLY_GRIDS.chonkerIdle : ALLY_GRIDS.idle, pal),
+        blink: makeCanvas(isChonker ? ALLY_GRIDS.chonkerIdle : ALLY_GRIDS.idle, pal),
+        crouch: makeCanvas(ALLY_GRIDS.crouch, pal),
+        fly: makeCanvas(isChonker ? ALLY_GRIDS.chonkerFly : ALLY_GRIDS.fly, pal),
+        icon: makeCanvas(ALLY_GRIDS.icon, pal),
+      };
+    }
   }
   sprites.b12 = makeCanvas(B12_GRID, B12_PAL);
   return sprites;

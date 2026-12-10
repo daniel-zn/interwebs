@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { applyCoatPattern, CAT_TYPES, OSCAR_APPEARANCE, OSCAR_GRIDS, resolvePalette } from '../src/catSprites.js';
 import { LEVELS, SLING_X, SLING_Y } from '../src/levels.js';
 import {
   computeTrajectory,
@@ -167,4 +168,30 @@ test('level restart and progression reset and advance cleanly', () => {
   const later = createLevelState(LEVELS.length - 1);
   assert.equal(later.level.district, 'CONTROL ROOM');
   assert.equal(later.level.number, LEVELS.length);
+});
+
+// Guards that OSCAR_APPEARANCE supports all coat patterns and distinguishes Oscar as the exclusive harness + B-12 lead cat.
+test('Oscar appearance config supports all coat patterns and exclusive hero metadata', () => {
+  const patterns = ['tabby', 'tuxedo', 'calico', 'solid', 'bicolor', 'patches'];
+  const outputs = new Set();
+  for (const pat of patterns) {
+    const grid = applyCoatPattern(OSCAR_GRIDS.idle, pat);
+    assert.equal(grid.length, OSCAR_GRIDS.idle.length);
+    assert.equal(grid[0].length, OSCAR_GRIDS.idle[0].length);
+    outputs.add(grid.join('\n'));
+  }
+  assert.equal(outputs.size, patterns.length, 'each coat pattern produces a distinct pixel marking grid');
+
+  const oscarPal = resolvePalette('oscar', OSCAR_APPEARANCE);
+  assert.equal(oscarPal.o, OSCAR_APPEARANCE.palette.primary);
+  assert.equal(oscarPal.c, OSCAR_APPEARANCE.palette.led);
+
+  assert.equal(CAT_TYPES.oscar.isHero, true);
+  assert.equal(CAT_TYPES.oscar.hasHarness, true);
+  assert.equal(CAT_TYPES.oscar.hasB12, true);
+  for (const ally of ['defluxor', 'chonker', 'trio']) {
+    assert.equal(CAT_TYPES[ally].isHero, false);
+    assert.equal(CAT_TYPES[ally].hasHarness, false);
+    assert.equal(CAT_TYPES[ally].hasB12, false);
+  }
 });

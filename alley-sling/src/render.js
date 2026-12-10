@@ -460,18 +460,38 @@ export class Renderer {
       }
     }
 
-    // Hovering B-12 companion drone near Oscar
+    // Hovering B-12 companion drone — exclusively shadows Oscar!
     const b12 = this.catSprites.b12;
     if (b12) {
-      const bx = SLING_X - 20 + Math.sin(state.time * 1.7) * 2.5;
-      const by = SLING_Y - 22 + Math.cos(state.time * 2.6) * 2.5;
-      ctx.fillStyle = '#5cf2ff';
-      ctx.globalAlpha = 0.22;
-      ctx.fillRect(Math.round(bx - 6), Math.round(by - 5), 12, 10);
-      ctx.globalAlpha = 1;
-      ctx.drawImage(b12, Math.round(bx - b12.width / 2), Math.round(by - b12.height / 2));
-      if (state.b12Bubble && state.b12Bubble.delay <= 0) {
-        this.drawSpeechBubble(ctx, bx, by - 11, state.b12Bubble.text, '#aafaff', '#5cf2ff');
+      const flyingOscar = state.activeCats.find((c) => c.alive && c.typeId === 'oscar');
+      const oscarQueueIdx = state.queue.indexOf('oscar');
+      let bx = null;
+      let by = null;
+      if (flyingOscar) {
+        bx = flyingOscar.x - 14;
+        by = flyingOscar.y - 10 + Math.sin(state.time * 8) * 1.5;
+      } else if ((state.phase === 'aim' || mode === 'title') && activeType === 'oscar') {
+        const baseCx = state.aim.dragging && mode !== 'title'
+          ? getLaunchVelocity(state.aim.x, state.aim.y).pullX
+          : SLING_X;
+        const baseCy = state.aim.dragging && mode !== 'title'
+          ? getLaunchVelocity(state.aim.x, state.aim.y).pullY
+          : SLING_Y;
+        bx = baseCx - 19 + Math.sin(state.time * 1.7) * 2.5;
+        by = baseCy - 20 + Math.cos(state.time * 2.6) * 2.5;
+      } else if (oscarQueueIdx > 0) {
+        bx = SLING_X - 24 - (oscarQueueIdx - 1) * 20;
+        by = GROUND_Y - 24 + Math.cos(state.time * 2.6) * 2;
+      }
+      if (bx !== null) {
+        ctx.fillStyle = '#5cf2ff';
+        ctx.globalAlpha = 0.24;
+        ctx.fillRect(Math.round(bx - 6), Math.round(by - 5), 12, 10);
+        ctx.globalAlpha = 1;
+        ctx.drawImage(b12, Math.round(bx - b12.width / 2), Math.round(by - b12.height / 2));
+        if (state.b12Bubble && state.b12Bubble.delay <= 0) {
+          this.drawSpeechBubble(ctx, bx, by - 11, state.b12Bubble.text, '#aafaff', '#5cf2ff');
+        }
       }
     }
   }
@@ -647,13 +667,16 @@ export class Renderer {
   drawActiveCats(ctx, state) {
     for (const cat of state.activeCats) {
       if (!cat.alive) continue;
-      const accent = CAT_TYPES[cat.typeId]?.accent || '#ff9b54';
-      // Dotted flight trail
+      const cfg = CAT_TYPES[cat.typeId] || CAT_TYPES.oscar;
+      const accent = cfg.accent || '#ff9b54';
+      const trailCols = cfg.trailColors || [accent, '#fff0d4'];
+      // Dotted flight trail (Oscar gets a signature golden/cyan neon trail!)
       for (let i = 0; i < cat.trail.length; i++) {
         const pt = cat.trail[i];
-        ctx.fillStyle = i % 3 === 0 ? accent : '#fff0d4';
-        ctx.globalAlpha = 0.25 + (i / cat.trail.length) * 0.55;
-        ctx.fillRect(Math.round(pt.x), Math.round(pt.y), 2, 2);
+        ctx.fillStyle = trailCols[i % trailCols.length];
+        ctx.globalAlpha = 0.28 + (i / cat.trail.length) * 0.65;
+        const sz = cat.typeId === 'oscar' && i % 2 === 0 ? 3 : 2;
+        ctx.fillRect(Math.round(pt.x), Math.round(pt.y), sz, sz);
       }
       ctx.globalAlpha = 1;
 
@@ -666,9 +689,12 @@ export class Renderer {
       ctx.rotate(tilt);
       if (cat.isMini) ctx.scale(0.8, 0.8);
       if (cat.dashTimer > 0 || cat.slamming) {
+        ctx.fillStyle = cat.typeId === 'oscar' ? '#5cf2ff' : accent;
+        ctx.globalAlpha = 0.38;
+        ctx.fillRect(-12, -8, 24, 16);
         ctx.fillStyle = accent;
-        ctx.globalAlpha = 0.35;
-        ctx.fillRect(-11, -7, 22, 14);
+        ctx.globalAlpha = 0.32;
+        ctx.fillRect(-10, -6, 20, 12);
         ctx.globalAlpha = 1;
       }
       ctx.drawImage(spr, -Math.round(spr.width / 2), -Math.round(spr.height / 2));
@@ -771,21 +797,37 @@ export class Renderer {
       : state.queue[0];
     if (currentId) {
       const cfg = CAT_TYPES[currentId] || CAT_TYPES.oscar;
-      const badge = `${cfg.name}: ${cfg.ability}`;
+      const isOscar = cfg.isHero;
+      const badge = isOscar ? `* ${cfg.name}: ${cfg.ability} *` : `${cfg.name}: ${cfg.ability}`;
       const bw = Math.min(measureText(badge, 1) + 10, W - 16);
-      ctx.fillStyle = 'rgba(7, 9, 23, 0.72)';
+      ctx.fillStyle = isOscar ? 'rgba(20, 16, 40, 0.88)' : 'rgba(7, 9, 23, 0.72)';
       ctx.fillRect(6, 34, bw, 11);
-      drawText(ctx, badge, 10, 37, cfg.accent, 1);
+      if (isOscar) {
+        ctx.strokeStyle = '#ffd15c';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(6.5, 34.5, bw - 1, 10);
+      }
+      drawText(ctx, badge, 10, 37, isOscar ? '#ffd15c' : cfg.accent, 1);
     }
 
-    // Remaining cats icons
+    // Remaining cats icons (Oscar gets a signature gold/cyan hero star frame)
     if (state.queue.length > 0) {
       let ix = 8;
       for (let i = 0; i < state.queue.length; i++) {
-        const icon = this.catSprites[state.queue[i]]?.icon;
+        const catId = state.queue[i];
+        const icon = this.catSprites[catId]?.icon;
+        if (catId === 'oscar') {
+          ctx.fillStyle = 'rgba(7, 9, 23, 0.8)';
+          ctx.fillRect(ix - 1, 47, 14, 12);
+          ctx.strokeStyle = '#ffd15c';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(ix - 0.5, 47.5, 13, 11);
+          ctx.fillStyle = '#5cf2ff';
+          ctx.fillRect(ix - 1, 47, 2, 2);
+        }
         if (icon) {
           ctx.drawImage(icon, ix, 48);
-          ix += 14;
+          ix += 16;
         }
       }
     }
