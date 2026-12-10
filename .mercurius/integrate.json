@@ -71,6 +71,14 @@
         "supernova-pinball/**"
       ],
       "timeout": 15
+    },
+    {
+      "name": "npm-test-alley-sling",
+      "run": "cd alley-sling && npm test",
+      "inputs": [
+        "alley-sling/**"
+      ],
+      "timeout": 15
     }
   ],
   "release": {
