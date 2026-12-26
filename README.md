@@ -12,8 +12,8 @@ You can choose with the mouse, touch, arrow keys and Enter, or a gamepad (d-pad 
 
 ## Adding a project
 
-1. Create a folder with an `index.html` and push to `main`. It shows up on the
-   home page automatically.
+1. Create a folder with an `index.html`. When the site is built, it gets a card
+   on the home page automatically.
 2. Use relative asset paths (`style.css`, `src/main.js`), not root paths
    (`/style.css`), because each project lives under its own subdirectory. The
    build warns if it finds root paths.
@@ -109,20 +109,40 @@ would otherwise watch as site files).
 
 - `build.mjs` copies each project into `dist/` and generates the home page, a 404
   page, and placeholder covers. The home page's style and script live in `_site/`.
-- `wrangler.jsonc` deploys `dist/` as a Cloudflare Worker with static assets, bound
-  to `interwebs.danielzn.com`. Its `worker.js` only runs for mounted projects
-  (see "Mounting another repo"). `scripts/deploy.sh` deploys it from the Mac
-  (`mercurius-agent integrate` runs it after a push to `main`); Cloudflare doesn't
-  build the repository.
+- `wrangler.jsonc` configures a Cloudflare Worker with static assets from `dist/`,
+  bound to `interwebs.danielzn.com`. Its `worker.js` only runs for mounted
+  projects (see "Mounting another repo").
+
+## Local development and checks
+
+Requires **Node.js 22.12+** (required by Wrangler 4).
 
 ```sh
-npm install
-npm run build     # build dist/
-npm run check     # build, then test the site in headless Chromium
-npm run covers    # capture missing cover.png files
-npm run preview   # serve with wrangler at http://localhost:8787 (builds first)
+npm ci
+npx playwright-core install --only-shell chromium   # once, for check and covers
+npm run build                  # build dist/
+npm run check                  # build, then test the site in headless Chromium
+npm run covers                 # capture missing cover.png files
+npm run preview                # serve with wrangler at http://localhost:8787 (builds first)
+npx wrangler deploy --dry-run  # verify Worker packaging without deploying
 ```
 
-`check` and `covers` use `playwright-core`, which needs a Chromium. After installing the dependencies, run
-`npx playwright-core install --only-shell chromium` to install the pinned browser for checks. Set
-`CHROMIUM_PATH=/path/to/chromium` if Playwright's browsers aren't installed.
+Use `npm ci` at the root so the locked `playwright-core` version (`1.63.0`) stays
+in sync with its Chromium build. `check` and `covers` also accept
+`CHROMIUM_PATH=/path/to/chromium` if Playwright's own browsers aren't installed.
+
+Most projects are standalone packages with their own `package.json`: run
+`cd <project> && npm install && npm run check` to run a project's own checks (or
+`npm ci` in projects that include a `package-lock.json`, and `npm start` to serve
+locally where provided). Projects with browser checks pin the same Playwright
+version (`1.63.0`), so the Chromium install above covers them as well.
+`crater-crane/` is plain static files with no `package.json`.
+
+## Deploying
+
+Cloudflare does not build this repository automatically from Git pushes; pushing
+to `main` alone does not update the live site. Deploying to
+`interwebs.danielzn.com` is owner-only and runs `npm run deploy`
+(`npx wrangler deploy`) with Cloudflare credentials (`CLOUDFLARE_API_TOKEN` or a
+logged-in `wrangler` session) for the account that owns the domain and mounted
+Workers.
