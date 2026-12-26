@@ -144,7 +144,8 @@ async function clock() {
   await done();
 }
 
-await Promise.all([desktop(), ending(), phone(), clock()]);
+await Promise.all([desktop(), ending(), phone()]);
+await clock();
 await browser.close();
 server.close();
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll play checks passed');
