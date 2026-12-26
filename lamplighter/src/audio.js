@@ -235,12 +235,22 @@ export class Sound {
   }
 
   reset() {
+    this.queue = null;
+    clearTimeout(this.keeperTimer);
+    this.started = false;
     if (!this.ctx) return;
     this.voices.forEach((_, i) => this.sing(i, 0, 3));
     const t = this.ctx.currentTime;
-    this.drone.gain.setTargetAtTime(0, t, 1);
-    this.rumble.gain.setTargetAtTime(0, t, 1);
-    this.started = false;
+    for (const [p, k] of [
+      [this.drone.gain, 1],
+      [this.rumble.gain, 1],
+      [this.wind.g.gain, 0.5],
+      [this.whistle.g.gain, 0.5],
+      [this.rush.g.gain, 0.3],
+    ]) {
+      p.cancelScheduledValues(t);
+      p.setTargetAtTime(0, t, k);
+    }
   }
 
   frame({ time, dt, mood, fall, nave, over, follow, phase }) {
@@ -390,7 +400,10 @@ export class Sound {
     if (!this.ready) return;
     this.bell(1.2);
     NOTES.forEach((_, i) => this.sing(i, i === 0 || i === 5 ? 0.12 : 0.03, 3));
-    this.voices.forEach((_, i) => setTimeout(() => this.ctx && this.sing(i, 0.1, 4), 4200));
+    clearTimeout(this.keeperTimer);
+    this.keeperTimer = setTimeout(() => {
+      if (this.ctx && this.started) this.voices.forEach((_, i) => this.sing(i, 0.1, 4));
+    }, 4200);
   }
 
   // ---------------------------------------------------------------- switches
