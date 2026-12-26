@@ -31,7 +31,7 @@ export function guessTier(gl) {
 
 export async function createRenderer(gl, canvas, world, tierName) {
   const building = compilePrograms(gl, SOURCES);
-  let tier = TIERS[tierName];
+  let tier = TIERS[tierName] || TIERS[guessTier(gl)];
   const fmt = pickFormat(gl);
 
   // ---------------------------------------------------------------- geometry
@@ -123,7 +123,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
 
   const noise = texture(gl, 256, 256, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, noisePixels(256, 9), { wrap: gl.REPEAT, mips: true });
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
-  if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+  if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
   const emptyVao = gl.createVertexArray();
   const programs = await building.finish();
 
