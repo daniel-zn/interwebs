@@ -65,7 +65,7 @@ background, so its own background runs behind the bars as you scroll. `npm run c
 
 Dev-only files and folders at the top of a project are not published:
 `node_modules`, `tests`, `test-results`, `scripts`, `tools`, `package.json`,
-`package-lock.json`, `eslint.config.js` and `README.md`; nor are dotfiles,
+`package-lock.json`, `eslint.config.js`, `README.md` and `AGENTS.md`; nor are dotfiles,
 anywhere. The list is in `build.mjs`.
 
 `_archive/` holds things kept for reference but never published (for example

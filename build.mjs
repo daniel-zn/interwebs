@@ -29,7 +29,7 @@ const SITE = 'interwebs.danielzn.com';
 // Dotfiles are skipped everywhere.
 const EXCLUDE = new Set([
   'node_modules', 'tests', 'test-results', 'scripts', 'tools',
-  'package.json', 'package-lock.json', 'eslint.config.js', 'README.md',
+  'package.json', 'package-lock.json', 'eslint.config.js', 'README.md', 'AGENTS.md',
 ]);
 const publish = (dir) => (src) => {
   const rel = relative(dir, src);
