@@ -131,6 +131,43 @@ async function phone() {
   await done();
 }
 
+/** Listens to the walk through an offline audio context: noise with a top end sounds like static. */
+async function sound() {
+  const { page, done } = await open('sound', { viewport: { width: 320, height: 180 } });
+  const heard = await page.evaluate(async () => {
+    const seconds = 14, rate = 48000, ctx = new OfflineAudioContext(2, rate * seconds, rate), resume = ctx.resume.bind(ctx);
+    ctx.resume = async () => {}; // the game would resume it too
+    window.AudioContext = function () { return ctx; };
+    const L = lamplighter, g = L.game;
+    g.sound.unlock();
+    g.begin();
+    for (let t = 0; t < seconds - 0.1; t += 1 / 30) ctx.suspend(t).then(() => { L.step(1 / 30); resume(); });
+    const walk = await ctx.startRendering();
+    // How loud the last six seconds, standing still, are above some frequency (or altogether).
+    const level = async (above) => {
+      const c = new OfflineAudioContext(1, rate * 6, rate), s = c.createBufferSource();
+      s.buffer = walk;
+      let node = s;
+      for (let i = 0; above && i < 3; i++) {
+        const f = c.createBiquadFilter();
+        f.type = 'highpass';
+        f.frequency.value = above;
+        node = node.connect(f);
+      }
+      node.connect(c.destination);
+      s.start(0, 8);
+      const d = (await c.startRendering()).getChannelData(0);
+      return 10 * Math.log10(d.reduce((sum, v) => sum + v * v, 0) / d.length + 1e-12);
+    };
+    const peak = Math.max(...[0, 1].map((ch) => walk.getChannelData(ch).reduce((m, v) => Math.max(m, Math.abs(v)), 0)));
+    return { all: await level(0), hiss: await level(2000), peak };
+  });
+  check(heard.all > -35, 'sound: the bridge can be heard', `${heard.all.toFixed(0)} dB`);
+  check(heard.hiss < heard.all - 45, 'sound: without static', `${heard.hiss.toFixed(0)} dB above 2 kHz`);
+  check(heard.peak < 1, 'sound: or clipping', heard.peak.toFixed(2));
+  await done();
+}
+
 /** The one part that runs on the real clock: the loop has to move by itself. */
 async function clock() {
   const { page, get, done } = await open('clock', { viewport: { width: 320, height: 180 } }, '');
@@ -144,7 +181,7 @@ async function clock() {
   await done();
 }
 
-await Promise.all([desktop(), ending(), phone()]);
+await Promise.all([desktop(), ending(), phone(), sound()]);
 await clock();
 await browser.close();
 server.close();

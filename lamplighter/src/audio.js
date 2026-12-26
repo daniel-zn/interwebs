@@ -24,7 +24,8 @@ export class Sound {
       try {
         if (navigator.audioSession) navigator.audioSession.type = 'playback';
       } catch { /* not supported */ }
-      this.ctx = new Context();
+      // Nothing here needs instant response, and a longer buffer rides out busy frames without crackling.
+      this.ctx = new Context({ latencyHint: 'balanced' });
       this.build();
     }
     if (this.ctx.state !== 'running' && !this.hushed) this.ctx.resume().catch(() => {});
@@ -83,12 +84,16 @@ export class Sound {
     lp.frequency.value = 170;
     lp.Q.value = 2;
     this.droneFilter = lp;
-    for (const [f, g, type] of [[36.71, 0.5, 'sawtooth'], [36.94, 0.5, 'sawtooth'], [55.1, 0.22, 'sawtooth'], [73.42, 0.3, 'sine'], [36.71, 0.5, 'sine']]) {
+    for (const [f, g, type] of [
+      [36.71, 0.4, 'sawtooth'], [36.94, 0.4, 'sawtooth'], [55.1, 0.22, 'sawtooth'], [73.42, 0.3, 'sine'], [36.71, 0.3, 'sine'],
+      // The same chord higher up, beating slowly, for speakers too small to play the rest.
+      [110, 0.17], [110.31, 0.17], [146.83, 0.11], [147.24, 0.11], [220.2, 0.045], [219.7, 0.045],
+    ]) {
       const o = c.createOscillator(), a = c.createGain();
-      o.type = type;
+      o.type = type ?? 'sine';
       o.frequency.value = f;
       a.gain.value = g;
-      o.connect(a).connect(lp);
+      o.connect(a).connect(type ? lp : this.drone);
       o.start(t);
     }
     lp.connect(this.drone);
@@ -97,29 +102,26 @@ export class Sound {
     send.gain.value = 0.12;
     this.drone.connect(send).connect(this.space);
 
-    // Wind: two bands that wander on their own.
-    const wind = (type, freq, q, level) => {
-      const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-      s.buffer = this.white;
+    // Wind: bands that wander on their own. Noise turns to static if its top end gets through, so
+    // each layer starts from the dark noise and is filtered twice.
+    const air = (from, type, freq, q) => {
+      const s = c.createBufferSource(), f = c.createBiquadFilter(), f2 = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = from;
       s.loop = true;
-      f.type = type;
-      f.frequency.value = freq;
-      f.Q.value = q;
+      for (const x of [f, f2]) {
+        x.type = type;
+        x.frequency.value = freq;
+        x.Q.value = q;
+      }
       g.gain.value = 0;
-      s.connect(f).connect(g).connect(this.dry);
+      s.connect(f).connect(f2).connect(g).connect(this.dry);
       s.start(t, Math.random() * 3);
-      return { f, g, level };
+      return { g, tune: [f.frequency, f2.frequency] };
     };
-    this.wind = wind('bandpass', 380, 0.8, 0.055);
-    this.whistle = wind('bandpass', 900, 9, 0.03);
-    this.rush = wind('lowpass', 700, 0.5, 0);
-    const rumble = c.createBufferSource();
-    rumble.buffer = this.brown;
-    rumble.loop = true;
-    this.rumble = c.createGain();
-    this.rumble.gain.value = 0;
-    rumble.connect(this.rumble).connect(this.dry);
-    rumble.start(t);
+    this.wind = air(this.brown, 'bandpass', 260, 1.3);
+    this.whistle = air(this.brown, 'bandpass', 520, 9);
+    this.rush = air(this.brown, 'lowpass', 300, 0.6);
+    this.rumble = air(this.brown, 'lowpass', 85, 0.6).g;
 
     this.voices = NOTES.map((f) => this.voice(f));
     this.queue?.();
@@ -174,17 +176,20 @@ export class Sound {
   /** A burst of filtered noise. */
   puff({ from = this.white, type = 'bandpass', f0, f1 = f0, q = 1, level, attack = 0.005, length, pan = 0, wet = 0, delay = 0 }) {
     const c = this.ctx, t = c.currentTime + delay;
-    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), p = c.createStereoPanner();
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), f2 = c.createBiquadFilter(), g = c.createGain(), p = c.createStereoPanner();
     s.buffer = from;
-    f.type = type;
-    f.Q.value = q;
-    f.frequency.setValueAtTime(f0, t);
-    f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + length);
+    s.loop = true; // some puffs outlast it
+    for (const x of [f, f2]) { // twice, for soft edges instead of hiss
+      x.type = type;
+      x.Q.value = q * 0.7;
+      x.frequency.setValueAtTime(f0, t);
+      x.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + length);
+    }
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(level, t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + length);
     p.pan.value = pan;
-    s.connect(f).connect(g).connect(p);
+    s.connect(f).connect(f2).connect(g).connect(p);
     p.connect(this.dry);
     if (wet) this.send(p, wet);
     s.start(t, Math.random() * 3);
@@ -225,8 +230,8 @@ export class Sound {
     const go = () => {
       const t = this.ctx.currentTime;
       this.drone.gain.setTargetAtTime(0.17, t, 2.5);
-      this.rumble.gain.setTargetAtTime(0.10, t, 2);
-      this.puff({ type: 'bandpass', f0: 240, f1: 900, q: 0.7, level: 0.12, attack: 3.2, length: 6.5, wet: 0.3 });
+      this.rumble.gain.setTargetAtTime(0.2, t, 2);
+      this.puff({ from: this.brown, f0: 170, f1: 480, q: 1.2, level: 0.5, attack: 3.2, length: 6.5, wet: 0.3 });
       this.bell(0.8);
       this.started = true;
     };
@@ -258,12 +263,13 @@ export class Sound {
     const t = this.ctx.currentTime, set = (p, v, k = 0.25) => p.setTargetAtTime(v, t, k);
     const gust = 0.5 + 0.5 * Math.sin(time * 0.23) * Math.sin(time * 0.091 + 1);
     const shelter = 1 - 0.75 * nave;
-    set(this.wind.g.gain, this.wind.level * (0.45 + 0.9 * gust) * shelter * (1 + 0.7 * (1 - Math.min(1, mood))));
-    set(this.wind.f.frequency, 300 + 260 * gust);
-    set(this.whistle.g.gain, this.whistle.level * gust ** 3 * shelter);
-    set(this.whistle.f.frequency, 760 + 420 * Math.sin(time * 0.17) * gust);
-    set(this.rush.g.gain, 0.5 * fall * fall, 0.12);
-    set(this.rush.f.frequency, 300 + 2600 * fall, 0.12);
+    const tune = (layer, f, k) => layer.tune.forEach((p) => set(p, f, k));
+    set(this.wind.g.gain, 0.3 * (0.35 + 0.9 * gust) * shelter * (1 + 0.6 * (1 - Math.min(1, mood))));
+    tune(this.wind, 190 + 200 * gust);
+    set(this.whistle.g.gain, 0.85 * gust ** 2 * shelter);
+    tune(this.whistle, 470 + 190 * Math.sin(time * 0.17) * gust);
+    set(this.rush.g.gain, 0.8 * fall * fall, 0.12);
+    tune(this.rush, 160 + 640 * fall, 0.12);
     set(this.droneFilter.frequency, 150 + 45 * Math.sin(time * 0.11) + 90 * over + 60 * nave);
     set(this.wet.gain, 1.5 + 0.9 * nave, 0.6);
     // A heart, only when it needs to be heard.
@@ -271,8 +277,8 @@ export class Sound {
     if (this.beat <= 0) {
       this.beat = 1;
       if (follow > 0.15 && phase === 'walk') {
-        this.tone({ f0: 58, f1: 38, level: 0.34 * follow, length: 0.2 });
-        this.tone({ f0: 52, f1: 34, level: 0.24 * follow, length: 0.22, delay: 0.24 });
+        this.tone({ f0: 58, f1: 38, level: 0.36 * follow, attack: 0.02, length: 0.22 });
+        this.tone({ f0: 52, f1: 34, level: 0.26 * follow, attack: 0.02, length: 0.24, delay: 0.24 });
       }
     }
   }
@@ -280,8 +286,8 @@ export class Sound {
   step(speed, side) {
     if (!this.ready) return;
     const k = 0.7 + Math.random() * 0.5, pan = side ? 0.14 : -0.14;
-    this.puff({ f0: 2300 * k, f1: 900, q: 0.8, level: 0.036 * (0.7 + 0.4 * speed), attack: 0.018, length: 0.16, pan });
-    this.puff({ f0: 4200 * k, f1: 2500, q: 1.2, level: 0.014, attack: 0.03, length: 0.22, pan, delay: 0.05 });
+    this.puff({ f0: 1500 * k, f1: 650, q: 0.9, level: 0.034 * (0.7 + 0.4 * speed), attack: 0.018, length: 0.16, pan });
+    this.puff({ f0: 2700 * k, f1: 1600, q: 1.2, level: 0.009, attack: 0.03, length: 0.22, pan, delay: 0.05 });
     this.puff({ from: this.brown, type: 'lowpass', f0: 170, f1: 60, level: 0.30 * (0.6 + 0.4 * speed), length: 0.13, pan, wet: 0.05 });
   }
 
@@ -294,13 +300,13 @@ export class Sound {
   /** The lantern leans towards a lamp. */
   reach() {
     if (!this.ready) return;
-    this.puff({ f0: 500, f1: 3200, q: 1.4, level: 0.05, attack: 1.3, length: 1.7, wet: 0.4 });
+    this.puff({ f0: 300, f1: 1300, q: 1.8, level: 0.05, attack: 1.3, length: 1.7, wet: 0.4 });
   }
 
   lamp(i) {
     if (!this.ready) return;
     const f = NOTES[i] * (NOTES[i] < 200 ? 4 : 2);
-    this.puff({ f0: 2600, f1: 380, q: 0.6, level: 0.22, attack: 0.02, length: 0.8, wet: 0.5 });
+    this.puff({ f0: 1500, f1: 240, q: 0.9, level: 0.2, attack: 0.03, length: 0.8, wet: 0.3 });
     this.puff({ from: this.brown, type: 'lowpass', f0: 260, f1: 40, level: 0.7, length: 1.0, wet: 0.4 });
     for (const [k, a, l] of [[1, 0.10, 5], [2.76, 0.045, 3.2], [5.4, 0.022, 1.8], [0.5, 0.05, 6]]) this.tone({ f0: f * k, level: a, length: l, wet: 0.7, dry: 0.5 });
     this.sing(i, 0.085, 7);
@@ -310,7 +316,7 @@ export class Sound {
     if (!this.ready) return;
     const near = 1 / (1 + far * 1.4);
     this.sing(i, 0, 2.2);
-    this.puff({ f0: 1500, f1: 180, q: 0.7, level: 0.24 * near, attack: 0.02, length: 0.7, wet: 0.8 });
+    this.puff({ f0: 1100, f1: 160, q: 0.9, level: 0.24 * near, attack: 0.02, length: 0.7, wet: 0.5 });
     this.tone({ f0: 41, f1: 27, level: 0.5 * near + 0.12, attack: 0.02, length: 2.4, wet: 0.5 });
   }
 
@@ -369,7 +375,7 @@ export class Sound {
     for (let i = 0; i < 7; i++) {
       this.puff({ f0: 1700 + Math.random() * 2600, f1: 1200 + Math.random() * 2600, q: 5, level: 0.07 - i * 0.007, attack: 0.05, length: 0.16 + Math.random() * 0.16, delay: i * 0.13 + Math.random() * 0.05, pan, wet: 0.7 });
     }
-    this.puff({ f0: 900, f1: 5200, q: 0.6, level: 0.045, attack: 0.5, length: 2.4, pan, wet: 0.7 });
+    this.puff({ f0: 700, f1: 2400, q: 1, level: 0.045, attack: 0.5, length: 2.4, pan, wet: 0.7 });
   }
 
   slip() {
@@ -381,7 +387,7 @@ export class Sound {
   land() {
     if (!this.ready) return;
     this.puff({ from: this.brown, type: 'lowpass', f0: 300, f1: 50, level: 1.2, length: 0.5, wet: 0.3 });
-    this.puff({ f0: 2600, f1: 700, q: 0.6, level: 0.16, attack: 0.01, length: 0.6, wet: 0.2 });
+    this.puff({ f0: 1700, f1: 450, q: 0.8, level: 0.16, attack: 0.01, length: 0.6, wet: 0.2 });
   }
 
   /** Every lamp there is. */
