@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="A first-person walk along endless bridges in a red fog. You have the only lantern. You are not the only one walking.">
+  <meta name="interwebs:kind" content="Walk">
+  <meta name="interwebs:accent" content="#ff3b3b">
+  <title>The Lamplighter</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23d2040c'/%3E%3Cpath d='M0 11h16v5h-2.500a2.500 2.500 0 0 0-5 0h-1a2.500 2.500 0 0 0-5 0H0z' fill='%23140808'/%3E%3Cpath d='M9 5h2v6H9zM8.500 4h3v1h-3zM9 2h2v2H9z' fill='%23140808'/%3E%3Ccircle cx='7' cy='8' r='1.300' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/im-fell-sc.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="loading">
+  <main class="app">
+    <canvas id="game" tabindex="0" aria-describedby="about"
+      aria-label="The Lamplighter: a small figure with a lantern on a grassy viaduct, with more viaducts behind it in red fog"></canvas>
+    <p id="about" class="sr-only">
+      Walk with W A S D or the arrow keys and look with the mouse. Hold the mouse button or Space to raise the lantern.
+      Shift hurries. Lamps light when you come close. M turns the sound off and on, and Escape pauses.
+      On a touch screen, drag on the left to walk, on the right to look, and hold the lantern to raise it.
+    </p>
+
+    <section id="title" class="title">
+      <h1>The Lamplighter</h1>
+      <button id="begin" type="button">Walk</button>
+    </section>
+
+    <p id="line" class="line" role="status" aria-live="polite"></p>
+    <p id="hint" class="hint" aria-hidden="true"></p>
+    <ol id="lamps" class="lamps" aria-label="Lamps lit" hidden></ol>
+
+    <section id="pause" class="pause" hidden aria-labelledby="pause-title">
+      <h2 id="pause-title">The bridge waits</h2>
+      <dl>
+        <div class="fine"><dt>W A S D</dt><dd>walk</dd></div>
+        <div class="fine"><dt>Mouse</dt><dd>look</dd></div>
+        <div class="fine"><dt>Hold click or Space</dt><dd>raise the lantern</dd></div>
+        <div class="fine"><dt>Shift</dt><dd>hurry</dd></div>
+        <div class="coarse"><dt>Drag on the left</dt><dd>walk; pull further to hurry</dd></div>
+        <div class="coarse"><dt>Drag on the right</dt><dd>look</dd></div>
+        <div class="coarse"><dt>Hold the lantern</dt><dd>raise it</dd></div>
+      </dl>
+      <div class="row">
+        <button id="resume" type="button">Walk on</button>
+        <button id="mute" class="quiet" type="button" aria-pressed="false">Sound on</button>
+        <button id="restart" class="quiet" type="button">Start again</button>
+      </div>
+    </section>
+
+    <section id="ending" class="title ending" hidden>
+      <h2>The Lamplighter</h2>
+      <button id="again" type="button">Walk again</button>
+    </section>
+    <button id="menu" class="menu" type="button" aria-label="Pause" hidden>
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.500 2v8M8.500 2v8" stroke="currentColor" stroke-width="1.200" stroke-linecap="round"/></svg>
+    </button>
+
+    <p id="sorry" class="sorry" hidden></p>
+  </main>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

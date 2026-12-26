@@ -1,0 +1,16 @@
+{
+  "name": "lamplighter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A first-person walk along endless viaducts in red fog, with the only lantern.",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs 8080",
+    "test": "node --test tests/*.test.mjs",
+    "play": "node tests/play.mjs",
+    "check": "npm test && npm run play"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1"
+  }
+}

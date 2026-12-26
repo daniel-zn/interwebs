@@ -79,6 +79,14 @@
         "alley-sling/**"
       ],
       "timeout": 15
+    },
+    {
+      "name": "npm-test-lamplighter",
+      "run": "cd lamplighter && npm test",
+      "inputs": [
+        "lamplighter/**"
+      ],
+      "timeout": 15
     }
   ],
   "release": {

@@ -1,0 +1,151 @@
+// Plays the real page in headless Chromium with real input: node tests/play.mjs
+// The clock is stepped by hand, so a slow software renderer can't change the result.
+import { chromium } from 'playwright-core';
+import { serve } from '../tools/serve.mjs';
+
+const { server, url } = await serve();
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+let failed = 0;
+const check = (ok, label, extra = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${extra !== '' ? `  (${extra})` : ''}`);
+  if (!ok) failed++;
+};
+
+async function open(name, options, query = '&manual') {
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await page.goto(`${url}?quality=low${query}`);
+  await page.waitForFunction(() => window.lamplighter && !document.body.classList.contains('loading'), null, { timeout: 30000 });
+  const get = (js) => page.evaluate(`(() => { const L = lamplighter, g = L.game; return ${js}; })()`);
+  // Let some seconds pass, with whatever keys and fingers are down, and draw where that leads.
+  const pass = (seconds, js = '') => page.evaluate(`(() => { const L = lamplighter, g = L.game; ${js}; L.step(${seconds}); L.draw(); })()`);
+  const done = async () => {
+    check(!errors.length, `${name}: no errors`, errors.join(' | '));
+    check((await get('L.error()')) === 0, `${name}: no WebGL errors`);
+    await context.close();
+  };
+  return { page, get, pass, done };
+}
+
+async function desktop() {
+  const { page, get, pass, done } = await open('desktop', { viewport: { width: 640, height: 360 } });
+  await pass(4);
+  const [r, g, b] = await page.evaluate(() => {
+    lamplighter.draw();
+    const c = new OffscreenCanvas(1, 1).getContext('2d'), game = document.getElementById('game');
+    c.drawImage(game, 0, 0, game.width, game.height / 2, 0, 0, 1, 1);
+    return [...c.getImageData(0, 0, 1, 1).data];
+  });
+  check(r > 110 && g < 60 && b < 60, 'desktop: the title picture is red', `${r},${g},${b}`);
+
+  await page.click('#begin');
+  check((await get('g.phase')) === 'dive', 'desktop: Walk starts the dive');
+  await pass(8);
+  check((await get('g.phase')) === 'walk', 'desktop: and ends behind the eyes');
+  const s0 = await get('g.s');
+  await page.keyboard.down('KeyW');
+  await pass(2);
+  await page.keyboard.up('KeyW');
+  const s1 = await get('g.s');
+  check(s1 > s0 + 1.5, 'desktop: W walks forward', `${(s1 - s0).toFixed(1)} m`);
+  await pass(1);
+  const s2 = await get('g.s');
+  await pass(1);
+  check(Math.abs((await get('g.s')) - s2) < 0.05, 'desktop: and letting go stops');
+  const yaw = await get('g.yaw');
+  await page.mouse.move(400, 200);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i++) await page.mouse.move(400 + i * 20, 200);
+  await page.mouse.up();
+  await pass(0.5);
+  check(Math.abs((await get('g.yaw')) - yaw) > 0.05, 'desktop: the mouse looks around');
+  await page.keyboard.down('Space');
+  await pass(1.5);
+  check((await get('g.raise')) > 0.5, 'desktop: Space raises the lantern');
+  await page.keyboard.up('Space');
+  await page.keyboard.press('KeyP');
+  check(await page.isVisible('#pause'), 'desktop: P pauses');
+  await page.click('#mute');
+  check((await page.textContent('#mute')) === 'Sound off', 'desktop: sound can be turned off');
+  await page.click('#resume');
+  check(!(await page.isVisible('#pause')), 'desktop: and walks on');
+  await done();
+}
+
+async function ending() {
+  const { page, get, pass, done } = await open('ending', { viewport: { width: 640, height: 360 } });
+  await page.click('#begin');
+  await pass(8);
+  await pass(3, 'g.skipTo(140.5)');
+  check((await get('g.lamps[1].on')) === true, 'ending: lamps light');
+  await pass(24, 'g.skipTo(732); g.count = 7');
+  check((await get('g.phase')) === 'outro', 'ending: the end comes');
+  check((await get('g.closing')) && await page.isVisible('#again'), 'ending: and offers another walk');
+  await page.waitForFunction(() => !document.pointerLockElement, null, { timeout: 3000 }).then(() => true, () => false)
+    .then((free) => check(free, 'ending: the mouse is let go'));
+  await page.waitForFunction(() => !document.getElementById('ending').classList.contains('faint'));
+  await page.click('#again');
+  check((await get('g.phase')) === 'title', 'ending: which goes back to the picture');
+  await page.waitForFunction(() => Number(getComputedStyle(document.getElementById('title')).opacity) > 0.9);
+  await page.click('#begin');
+  check((await get('g.phase')) === 'dive', 'ending: ready to start again');
+  await done();
+}
+
+async function phone() {
+  const { page, get, pass, done } = await open('phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  const fits = await page.evaluate(() => {
+    const h = document.querySelector('#title h1').getBoundingClientRect(), b = document.querySelector('#begin').getBoundingClientRect();
+    return h.left >= 0 && h.right <= innerWidth && b.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth;
+  });
+  check(fits, 'phone: the title fits');
+  await page.touchscreen.tap(195, 300);
+  check((await get('g.phase')) === 'dive', 'phone: a tap anywhere starts');
+  await pass(8);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([id, x, y]) => ({ id, x, y })) });
+  const s0 = await get('g.s'), y0 = await get('g.yaw');
+  await touch('touchStart', [1, 80, 600]);
+  await touch('touchMove', [1, 80, 540]);
+  await pass(2);
+  await touch('touchEnd');
+  const walked = (await get('g.s')) - s0;
+  check(walked > 1.2, 'phone: dragging on the left walks', `${walked.toFixed(1)} m`);
+  await touch('touchStart', [2, 300, 250]);
+  await touch('touchMove', [2, 240, 250]);
+  await pass(0.5);
+  await touch('touchEnd');
+  check(Math.abs((await get('g.yaw')) - y0) > 0.1, 'phone: dragging on the right looks');
+  await pass(1);
+  const at = await get('L.input.lantern && [L.input.lantern[0] * innerWidth, L.input.lantern[1] * innerHeight]');
+  check(at && at[0] > 0 && at[0] < 390 && at[1] > 0 && at[1] < 844, 'phone: the lantern is on screen', at?.map(Math.round));
+  await touch('touchStart', [3, ...at]);
+  await pass(1.5);
+  check((await get('g.raise')) > 0.5, 'phone: holding it raises it');
+  await touch('touchEnd');
+  await page.tap('#menu');
+  check(await page.isVisible('#pause'), 'phone: the pause button works');
+  await done();
+}
+
+/** The one part that runs on the real clock: the loop has to move by itself. */
+async function clock() {
+  const { page, get, done } = await open('clock', { viewport: { width: 320, height: 180 } }, '');
+  await page.click('#begin');
+  const moved = await page.waitForFunction(() => lamplighter.game.phase === 'dive' && lamplighter.game.clock > 0.3, null, { timeout: 15000 }).then(() => true, () => false);
+  check(moved, 'clock: time passes by itself');
+  await page.keyboard.press('Escape');
+  const at = await get('g.clock');
+  await page.waitForTimeout(700);
+  check((await get('g.clock')) === at, 'clock: and stops while paused');
+  await done();
+}
+
+await Promise.all([desktop(), ending(), phone(), clock()]);
+await browser.close();
+server.close();
+console.log(failed ? `\n${failed} check(s) failed` : '\nAll play checks passed');
+process.exit(failed ? 1 : 0);

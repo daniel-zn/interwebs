@@ -1,0 +1,157 @@
+// Thin WebGL2 layer: programs with typed uniform setters, vertex arrays, render targets.
+
+export function createGL(canvas) {
+  const gl = canvas.getContext('webgl2', {
+    alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance',
+  });
+  if (!gl) return null;
+  // On wide-gamut screens the red gets the full Display P3 red.
+  try {
+    if ('drawingBufferColorSpace' in gl && matchMedia('(color-gamut: p3)').matches) gl.drawingBufferColorSpace = 'display-p3';
+  } catch { /* stays sRGB */ }
+  return gl;
+}
+
+const SETTERS = {
+  0x1406: (gl, l, v) => (v.length === undefined ? gl.uniform1f(l, v) : gl.uniform1fv(l, v)),
+  0x8b50: (gl, l, v) => gl.uniform2fv(l, v),
+  0x8b51: (gl, l, v) => gl.uniform3fv(l, v),
+  0x8b52: (gl, l, v) => gl.uniform4fv(l, v),
+  0x1404: (gl, l, v) => gl.uniform1i(l, v),
+  0x8b5e: (gl, l, v) => gl.uniform1i(l, v),
+  0x8b5c: (gl, l, v) => gl.uniformMatrix4fv(l, false, v),
+};
+
+/** Starts compiling every program at once; `finish` waits for them without blocking the page. */
+export function compilePrograms(gl, sources) {
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  const building = Object.entries(sources).map(([name, [vs, fs]]) => {
+    const p = gl.createProgram();
+    const shaders = [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].map(([type, src]) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, `#version 300 es\n${src}`);
+      gl.compileShader(s);
+      gl.attachShader(p, s);
+      return s;
+    });
+    gl.linkProgram(p);
+    return { name, p, shaders };
+  });
+  const finishOne = ({ name, p, shaders }) => {
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      const log = shaders.map((s) => gl.getShaderInfoLog(s)).join('\n') + gl.getProgramInfoLog(p);
+      throw new Error(`shader "${name}": ${log}`);
+    }
+    const uniforms = {};
+    const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < n; i++) {
+      const info = gl.getActiveUniform(p, i);
+      const key = info.name.replace('[0]', '');
+      uniforms[key] = { loc: gl.getUniformLocation(p, info.name), set: SETTERS[info.type] };
+    }
+    return {
+      name, p,
+      use(...sets) {
+        gl.useProgram(p);
+        for (const values of sets) this.set(values);
+        return this;
+      },
+      set(values) {
+        for (const k in values) {
+          const u = uniforms[k];
+          if (u) u.set(gl, u.loc, values[k]);
+        }
+        return this;
+      },
+    };
+  };
+  return {
+    async finish() {
+      if (parallel) {
+        while (building.some((b) => !gl.getProgramParameter(b.p, parallel.COMPLETION_STATUS_KHR))) {
+          await new Promise((ok) => setTimeout(ok, 12));
+        }
+      }
+      return Object.fromEntries(building.map((b) => [b.name, finishOne(b)]));
+    },
+  };
+}
+
+export function buffer(gl, data, usage = gl.STATIC_DRAW, target = gl.ARRAY_BUFFER) {
+  const b = gl.createBuffer();
+  gl.bindVertexArray(null);
+  gl.bindBuffer(target, b);
+  gl.bufferData(target, data, usage);
+  return b;
+}
+
+/**
+ * Vertex array from interleaved float buffers.
+ * layouts: [{ buffer, sizes: [3, 3, 1], first: location, divisor }]
+ */
+export function vertexArray(gl, layouts, indexBuffer = null) {
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  for (const { buffer: b, sizes, first, divisor = 0 } of layouts) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    const stride = sizes.reduce((a, c) => a + c, 0) * 4;
+    let offset = 0;
+    sizes.forEach((size, i) => {
+      gl.enableVertexAttribArray(first + i);
+      gl.vertexAttribPointer(first + i, size, gl.FLOAT, false, stride, offset);
+      if (divisor) gl.vertexAttribDivisor(first + i, divisor);
+      offset += size * 4;
+    });
+  }
+  if (indexBuffer) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+  gl.bindVertexArray(null);
+  return vao;
+}
+
+export function texture(gl, w, h, internal, format, type, data = null, { filter = gl.LINEAR, wrap = gl.CLAMP_TO_EDGE, mips = false } = {}) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, data);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+  if (mips) gl.generateMipmap(gl.TEXTURE_2D);
+  return t;
+}
+
+/** A colour render target without depth, for post-processing. */
+export function target(gl, w, h, fmt) {
+  const tex = texture(gl, w, h, fmt.internal, fmt.format, fmt.type);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fb, w, h, free() { gl.deleteTexture(tex); gl.deleteFramebuffer(fb); } };
+}
+
+/** The multisampled scene target with depth. */
+export function sceneTarget(gl, w, h, fmt, samples) {
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  const color = gl.createRenderbuffer(), depth = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, color);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, fmt.internal, w, h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, w, h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+  const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  return { fb, w, h, ok, free() { gl.deleteRenderbuffer(color); gl.deleteRenderbuffer(depth); gl.deleteFramebuffer(fb); } };
+}
+
+/** Best colour format this GPU can render to with multisampling. */
+export function pickFormat(gl) {
+  const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+  const fmt = float
+    ? { internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT, hdr: true }
+    : { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, hdr: false };
+  gl.getExtension('OES_texture_float_linear');
+  const samples = gl.getInternalformatParameter(gl.RENDERBUFFER, fmt.internal, gl.SAMPLES) || [];
+  fmt.maxSamples = samples.length ? Math.max(...samples) : 0;
+  return fmt;
+}
