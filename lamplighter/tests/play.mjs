@@ -2,6 +2,7 @@
 // The clock is stepped by hand, so a slow software renderer can't change the result.
 import { chromium } from 'playwright-core';
 import { serve } from '../tools/serve.mjs';
+import { LAMPS, PIER } from '../src/world.js';
 
 const { server, url } = await serve();
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
@@ -79,11 +80,12 @@ async function ending() {
   const { page, get, pass, done } = await open('ending', { viewport: { width: 640, height: 360 } });
   await page.click('#begin');
   await pass(8);
-  await pass(3, 'g.skipTo(140.5)');
+  await pass(3, `g.skipTo(${LAMPS[1].s - 2})`);
   check((await get('g.lamps[1].on')) === true, 'ending: lamps light');
-  await pass(24, 'g.skipTo(732); g.count = 7');
+  await pass(24, `g.skipTo(${PIER.end - 2.8}); g.count = 7; g.curios.seen.add('cat')`);
   check((await get('g.phase')) === 'outro', 'ending: the end comes');
   check((await get('g.closing')) && await page.isVisible('#again'), 'ending: and offers another walk');
+  check(/1 of 18/.test(await page.textContent('#ending .count')), 'ending: and says what you noticed');
   await page.waitForFunction(() => !document.pointerLockElement, null, { timeout: 3000 }).then(() => true, () => false)
     .then((free) => check(free, 'ending: the mouse is let go'));
   await page.waitForFunction(() => !document.getElementById('ending').classList.contains('faint'));
@@ -131,6 +133,39 @@ async function phone() {
   await done();
 }
 
+/** One frame of everything that is drawn in its own way. */
+async function sights() {
+  const { page, get, pass, done } = await open('sights', { viewport: { width: 400, height: 225 } });
+  // The colour of the sky, as an average over the top of the picture.
+  const sky = () => page.evaluate(() => {
+    lamplighter.draw();
+    const c = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true }), game = document.getElementById('game');
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(game, 0, 0, game.width, game.height * 0.3, 0, 0, 1, 1);
+    return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  });
+  const inset = 'g.frame(16 / 9).inset?.kind';
+  await page.click('#begin');
+  await pass(1, 'g.skipTo(101)');
+  check((await get(inset)) === 'paint', 'sights: the painter is painting');
+  await pass(3, 'g.skipTo(177)');
+  check((await get(inset)) === 'mirror', 'sights: the mirror has something in it');
+  await pass(1, 'g.skipTo(238); g.raise = 1');
+  await pass(4, 'g.skipTo(312)');
+  const white = await sky();
+  check(Math.max(...white) - Math.min(...white) < 24 && white[0] > 50, 'sights: it is white on the other side of the door', white);
+  await pass(6, 'g.skipTo(448)');
+  check((await get(inset)) === 'water', 'sights: the water reflects');
+  const red = await sky();
+  check(red[0] > 60 && red[1] < 40, 'sights: and it is red again', red);
+  await pass(9, 'g.skipTo(505)');
+  check((await get('g.curios.under')) === 1 && (await get('g.curios.whale.u')) > 0, 'sights: something passes over, under water');
+  await pass(3, 'g.skipTo(585)');
+  await pass(2, 'g.skipTo(770)');
+  await pass(2, 'g.skipTo(1000)');
+  await done();
+}
+
 /** Listens to the walk through an offline audio context: noise with a top end sounds like static. */
 async function sound() {
   const { page, done } = await open('sound', { viewport: { width: 320, height: 180 } });
@@ -156,7 +191,8 @@ async function sound() {
       }
       node.connect(c.destination);
       s.start(0, 8);
-      const d = (await c.startRendering()).getChannelData(0);
+      // Cutting in halfway through a wave clicks, so the first half second doesn't count.
+      const d = (await c.startRendering()).getChannelData(0).subarray(rate / 2);
       return 10 * Math.log10(d.reduce((sum, v) => sum + v * v, 0) / d.length + 1e-12);
     };
     const peak = Math.max(...[0, 1].map((ch) => walk.getChannelData(ch).reduce((m, v) => Math.max(m, Math.abs(v)), 0)));
@@ -182,7 +218,7 @@ async function clock() {
 }
 
 await Promise.all([desktop(), ending(), phone(), sound()]);
-await clock();
+await Promise.all([sights(), clock()]);
 await browser.close();
 server.close();
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll play checks passed');

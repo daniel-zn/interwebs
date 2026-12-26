@@ -1,8 +1,12 @@
 // All sound is made here, live. A low drone and wind run underneath; every lamp you light adds a voice
 // to a choir. Phones only let audio start inside a finished tap or a key press, so `unlock` listens for those.
 
+import { TUNE } from './curios.js';
+
 const NOTES = [146.83, 220.0, 174.61, 329.63, 261.63, 110.0, 440.0]; // D minor, opening out to a ninth
 const VOWEL = [[500, 9, 1], [920, 10, 0.55], [2500, 12, 0.16]]; // formants: frequency, Q, level
+
+const clampPan = (x) => Math.max(-1, Math.min(1, x));
 
 export class Sound {
   constructor() {
@@ -72,9 +76,15 @@ export class Sound {
     this.space.buffer = ir;
     this.wet = c.createGain();
     this.wet.gain.value = 1.5;
-    this.space.connect(this.wet).connect(this.master);
+    // Everything passes through a veil that closes under water, and a little on the other side of the door.
+    this.veil = c.createBiquadFilter();
+    this.veil.type = 'lowpass';
+    this.veil.frequency.value = 18000;
+    this.veil.Q.value = 0.4;
+    this.veil.connect(this.master);
+    this.space.connect(this.wet).connect(this.veil);
     this.dry = c.createGain();
-    this.dry.connect(this.master);
+    this.dry.connect(this.veil);
 
     // Drone: two slow-beating low strings and a sub.
     this.drone = c.createGain();
@@ -122,6 +132,7 @@ export class Sound {
     this.whistle = air(this.brown, 'bandpass', 520, 9);
     this.rush = air(this.brown, 'lowpass', 300, 0.6);
     this.rumble = air(this.brown, 'lowpass', 85, 0.6).g;
+    this.water = air(this.brown, 'bandpass', 300, 0.5);
 
     this.voices = NOTES.map((f) => this.voice(f));
     this.queue?.();
@@ -252,18 +263,24 @@ export class Sound {
       [this.wind.g.gain, 0.5],
       [this.whistle.g.gain, 0.5],
       [this.rush.g.gain, 0.3],
+      [this.water.g.gain, 0.5],
     ]) {
       p.cancelScheduledValues(t);
       p.setTargetAtTime(0, t, k);
     }
   }
 
-  frame({ time, dt, mood, fall, nave, over, follow, phase }) {
+  frame({ time, dt, mood, fall, nave, over, follow, phase, pale, under, water }) {
     if (!this.ready || !this.started) return;
     const t = this.ctx.currentTime, set = (p, v, k = 0.25) => p.setTargetAtTime(v, t, k);
-    const gust = 0.5 + 0.5 * Math.sin(time * 0.23) * Math.sin(time * 0.091 + 1);
-    const shelter = 1 - 0.75 * nave;
     const tune = (layer, f, k) => layer.tune.forEach((p) => set(p, f, k));
+    const gust = 0.5 + 0.5 * Math.sin(time * 0.23) * Math.sin(time * 0.091 + 1);
+    const shelter = (1 - 0.75 * nave) * (1 - 0.7 * pale) * (1 - 0.85 * under);
+    set(this.veil.frequency, 18000 * (620 / 18000) ** under * (3200 / 18000) ** (pale * (1 - under)), 0.12);
+    // Water, lapping louder as it nears your feet.
+    const lap = Math.exp(-(((water - 0.3) / (water > 0.3 ? 1.6 : 9)) ** 2));
+    set(this.water.g.gain, lap * (0.5 + 0.35 * Math.sin(time * 1.7) * Math.sin(time * 0.61)) * 0.5 + 0.12 * under);
+    tune(this.water, 300 + 140 * Math.sin(time * 1.3) - 170 * under);
     set(this.wind.g.gain, 0.3 * (0.35 + 0.9 * gust) * shelter * (1 + 0.6 * (1 - Math.min(1, mood))));
     tune(this.wind, 190 + 200 * gust);
     set(this.whistle.g.gain, 0.85 * gust ** 2 * shelter);
@@ -326,6 +343,273 @@ export class Sound {
     for (const [k, a, l] of [[1, 0.5, 9], [2, 0.42, 7], [2.38, 0.36, 5.5], [3, 0.2, 4], [4.02, 0.22, 3.2], [5.35, 0.1, 2.2], [6.7, 0.06, 1.6]]) {
       this.tone({ f0: f * k, level: a * 0.085 * gain, attack: 0.012, length: l, pan, wet: 1.1, dry: 0.12 });
     }
+  }
+
+  // ---------------------------------------------------------------- what you come across
+  /** Speech with the words taken out: a buzzing throat behind two moving formants. */
+  say({ f, syllables, pace = 0.2, level, pan = 0, wet = 0.2, delay = 0, tinny = false }) {
+    const c = this.ctx, t = c.currentTime + delay, long = syllables * pace + 0.3;
+    const o = c.createOscillator(), a = c.createBiquadFilter(), b = c.createBiquadFilter(), g = c.createGain(), k = c.createGain(), p = c.createStereoPanner();
+    o.type = 'sawtooth';
+    a.type = b.type = 'bandpass';
+    a.Q.value = 5;
+    b.Q.value = 7;
+    k.gain.value = 0.5;
+    g.gain.setValueAtTime(0, t);
+    for (let i = 0; i < syllables; i++) {
+      const at = t + i * pace * (0.9 + Math.random() * 0.2), up = Math.sin((i / syllables) * Math.PI);
+      o.frequency.setTargetAtTime(f * (0.92 + 0.16 * up + Math.random() * 0.1), at, 0.05);
+      a.frequency.setTargetAtTime((tinny ? 520 : 320) + Math.random() * 420, at, 0.04);
+      b.frequency.setTargetAtTime(1050 + Math.random() * 1000, at, 0.04);
+      g.gain.setTargetAtTime(level * (0.6 + Math.random() * 0.5), at, 0.025);
+      g.gain.setTargetAtTime(level * 0.08, at + pace * 0.62, 0.03);
+    }
+    g.gain.setTargetAtTime(0, t + syllables * pace, 0.05);
+    p.pan.value = pan;
+    o.connect(a).connect(g);
+    o.connect(b).connect(k).connect(g);
+    g.connect(p).connect(this.dry);
+    if (wet) this.send(p, wet);
+    o.start(t);
+    o.stop(t + long);
+  }
+
+  crows(pan) {
+    if (!this.ready) return;
+    for (const [delay, f, l] of [[0, 520, 1], [0.34, 470, 0.8], [0.95, 560, 0.55], [1.3, 500, 0.5], [2.6, 480, 0.25]]) {
+      const c = this.ctx, t = c.currentTime + delay;
+      const o = c.createOscillator(), rough = c.createOscillator(), depth = c.createGain(), v = c.createBiquadFilter(), g = c.createGain(), p = c.createStereoPanner();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f * 1.12, t);
+      o.frequency.exponentialRampToValueAtTime(f * 0.8, t + 0.26);
+      rough.frequency.value = 68;
+      depth.gain.value = 95;
+      rough.connect(depth).connect(o.frequency);
+      v.type = 'bandpass';
+      v.frequency.value = 1350;
+      v.Q.value = 2.2;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.2 * l, t + 0.03);
+      g.gain.setTargetAtTime(0, t + 0.17, 0.035);
+      p.pan.value = clampPan(pan + (Math.random() - 0.5));
+      o.connect(v).connect(g).connect(p).connect(this.dry);
+      this.send(p, 0.7);
+      for (const x of [o, rough]) {
+        x.start(t);
+        x.stop(t + 0.5);
+      }
+    }
+  }
+
+  flap(pan, d) {
+    if (!this.ready) return;
+    for (let i = 0; i < 7; i++) this.puff({ from: this.brown, type: 'bandpass', f0: 420, f1: 210, q: 0.7, level: (1.1 * (1 - i / 8)) / (1 + d * 0.12), attack: 0.03, length: 0.1, delay: i * 0.085 + Math.random() * 0.02, pan });
+  }
+
+  purr() {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), beat = c.createGain(), o = c.createOscillator(), deep = c.createGain(), g = c.createGain();
+    s.buffer = this.brown;
+    s.loop = true;
+    f.type = 'lowpass';
+    f.frequency.value = 260;
+    beat.gain.value = 0.5;
+    o.frequency.value = 25;
+    deep.gain.value = 0.5;
+    o.connect(deep).connect(beat.gain);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.36, t + 0.5);
+    g.gain.setValueAtTime(0.36, t + 1.0);
+    g.gain.linearRampToValueAtTime(0.18, t + 1.25);
+    g.gain.linearRampToValueAtTime(0.32, t + 1.6);
+    g.gain.linearRampToValueAtTime(0, t + 2.6);
+    s.connect(f).connect(beat).connect(g).connect(this.dry);
+    for (const x of [s, o]) {
+      x.start(t);
+      x.stop(t + 2.7);
+    }
+  }
+
+  meow(pan, d = 4) {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(), p = c.createStereoPanner(), k = 0.95 + Math.random() * 0.12;
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(480 * k, t);
+    o.frequency.linearRampToValueAtTime(690 * k, t + 0.16);
+    o.frequency.linearRampToValueAtTime(610 * k, t + 0.34);
+    o.frequency.linearRampToValueAtTime(400 * k, t + 0.62);
+    f.type = 'bandpass';
+    f.Q.value = 3;
+    f.frequency.setValueAtTime(700, t);
+    f.frequency.linearRampToValueAtTime(1700, t + 0.2);
+    f.frequency.linearRampToValueAtTime(750, t + 0.6);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.18 / (1 + d * 0.06), t + 0.07);
+    g.gain.setTargetAtTime(0, t + 0.42, 0.07);
+    p.pan.value = pan;
+    o.connect(f).connect(g).connect(p).connect(this.dry);
+    this.send(p, 0.5);
+    o.start(t);
+    o.stop(t + 0.95);
+  }
+
+  breath(pan) {
+    if (!this.ready) return;
+    this.puff({ f0: 520, f1: 1150, q: 1.6, level: 0.11, attack: 0.55, length: 0.8, pan, wet: 0.25 });
+  }
+
+  tick(odd, d, pan) {
+    if (!this.ready) return;
+    const near = 1 / (1 + (d / 7) ** 1.7), f = odd ? 1150 : 900;
+    this.tone({ f0: f, f1: f * 0.7, type: 'triangle', level: 0.11 * near, attack: 0.001, length: 0.035, pan, wet: 0.35 });
+    this.tone({ f0: odd ? 210 : 170, f1: 120, level: 0.16 * near, attack: 0.002, length: 0.06, pan, wet: 0.2 });
+  }
+
+  /** Several people, quietly, all at once. */
+  murmur(pan) {
+    if (!this.ready) return;
+    for (let i = 0; i < 6; i++) this.say({ f: 92 + i * 17, syllables: 8 + (i % 3) * 3, pace: 0.19 + 0.02 * i, level: 0.11, pan: clampPan(pan + (i - 2.5) * 0.25), wet: 0.6, delay: i * 0.23 });
+  }
+
+  /** One note of the music box: semitones above D. */
+  box(n, d, pan) {
+    if (!this.ready) return;
+    const f = 587.33 * 2 ** (n / 12) * (1 + (Math.random() - 0.5) * 0.004), l = 0.085 / (1 + (d / 9) ** 1.4);
+    this.tone({ f0: f, level: l, attack: 0.002, length: 1.5, pan, wet: 0.6 });
+    this.tone({ f0: f * 3.01, level: l * 0.22, attack: 0.001, length: 0.35, pan, wet: 0.4 });
+    this.tone({ f0: 2100, f1: 1500, type: 'triangle', level: l * 0.12, attack: 0.001, length: 0.02, pan });
+  }
+
+  chime(n, pan) {
+    if (!this.ready) return;
+    const f = 587.33 * 2 ** (n / 12);
+    for (const [k, a, l] of [[1, 0.055, 3.4], [2.76, 0.014, 1.6], [5.4, 0.004, 0.7], [0.5, 0.03, 4]]) this.tone({ f0: f * k, level: a, attack: 0.004, length: l, pan, wet: 1, dry: 0.45 });
+  }
+
+  door() {
+    if (!this.ready) return;
+    this.tone({ f0: 160, f1: 90, type: 'triangle', level: 0.3, attack: 0.002, length: 0.07, wet: 0.3 });
+    let at = 0.15, f = 300;
+    for (let i = 0; i < 34; i++) {
+      this.tone({ f0: f * (1 + Math.random() * 0.05), f1: f * 0.9, type: 'sawtooth', level: 0.02 + 0.018 * Math.sin((i / 34) * Math.PI), attack: 0.002, length: 0.03, delay: at, wet: 0.5, dry: 0.5 });
+      at += 0.028 + 0.05 * Math.abs(Math.sin(i * 0.5)) * Math.random();
+      f = 270 + 130 * Math.sin(i * 0.17) + i * 4;
+    }
+  }
+
+  through(beyond) {
+    if (!this.ready) return;
+    this.tone({ f0: 90, f1: 27, level: 0.6, attack: 0.02, length: 2.6, wet: 0.7 });
+    this.puff({ from: this.brown, f0: beyond ? 700 : 260, f1: beyond ? 220 : 620, q: 0.8, level: 0.9, attack: 0.25, length: 2.4, wet: 0.7 });
+    for (const [f, l] of beyond ? [[587.33, 7], [880, 8], [1318.5, 9]] : [[146.83, 6], [220, 7], [293.66, 7]]) this.tone({ f0: f, level: 0.035, attack: 1.4, length: l, wet: 1.2, dry: 0.3 });
+  }
+
+  balloon(pan) {
+    if (!this.ready) return;
+    this.tone({ f0: 760, f1: 1080, type: 'triangle', level: 0.03, attack: 0.02, length: 0.12, pan });
+    this.tone({ f0: 293.66, f1: 587.33, level: 0.05, attack: 0.5, length: 3.4, pan, wet: 1 });
+  }
+
+  ring(d, pan) {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime, near = 0.16 / (1 + (d / 9) ** 1.35);
+    const g = c.createGain(), hammer = c.createGain(), o = c.createOscillator(), deep = c.createGain(), p = c.createStereoPanner();
+    hammer.gain.value = 0.55;
+    o.type = 'triangle';
+    o.frequency.value = 21;
+    deep.gain.value = 0.45;
+    o.connect(deep).connect(hammer.gain);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(near, t + 0.02);
+    g.gain.setValueAtTime(near, t + 1.5);
+    g.gain.exponentialRampToValueAtTime(near * 0.001, t + 2.6);
+    const parts = [[1174, 0.5], [1480, 0.42], [2790, 0.12], [3520, 0.07]].map(([f, a]) => {
+      const q = c.createOscillator(), k = c.createGain();
+      q.frequency.value = f;
+      k.gain.value = a;
+      q.connect(k).connect(hammer);
+      return q;
+    });
+    p.pan.value = pan;
+    hammer.connect(g).connect(p).connect(this.dry);
+    this.send(p, 0.55);
+    for (const x of [o, ...parts]) {
+      x.start(t);
+      x.stop(t + 2.7);
+    }
+  }
+
+  answer(second) {
+    if (!this.ready) return;
+    this.tone({ f0: 1500, f1: 700, type: 'triangle', level: 0.14, attack: 0.001, length: 0.03 });
+    this.tone({ f0: 420, f1: 260, type: 'triangle', level: 0.16, attack: 0.001, length: 0.05, delay: 0.09 });
+    if (second) {
+      for (let i = 0; i < 3; i++) this.puff({ f0: i % 2 ? 900 : 620, f1: i % 2 ? 560 : 1050, q: 2, level: 0.10, attack: 0.5, length: 0.95, delay: 0.5 + i * 1.05, pan: -0.1 });
+      this.say({ f: 78, syllables: 3, pace: 0.3, level: 0.34, wet: 0.1, delay: 1.5, tinny: true });
+    } else this.say({ f: 118, syllables: 9, pace: 0.2, level: 0.3, wet: 0.08, delay: 0.7, tinny: true });
+  }
+
+  oar(d, pan, under) {
+    if (!this.ready) return;
+    const near = 1 / (1 + (d / 12) ** 1.5);
+    this.tone({ f0: 230, f1: 130, type: 'triangle', level: 0.2 * near, attack: 0.002, length: 0.07, pan, wet: 0.5 });
+    this.tone({ f0: 300, f1: 170, type: 'triangle', level: 0.12 * near, attack: 0.002, length: 0.06, pan, wet: 0.5, delay: 0.16 });
+    if (under > 0.5) this.puff({ from: this.brown, f0: 500, f1: 170, q: 0.7, level: 1.4 * near, attack: 0.12, length: 0.7, pan, wet: 0.4, delay: 0.1 });
+  }
+
+  bubbles(count, over, level = 0.05) {
+    for (let i = 0; i < count; i++) {
+      const f = 170 + Math.random() * 420;
+      this.tone({ f0: f, f1: f * (1.5 + Math.random()), level: level * (0.4 + Math.random()), attack: 0.008, length: 0.06 + Math.random() * 0.09, delay: Math.random() ** 1.6 * over, pan: Math.random() * 1.4 - 0.7, wet: 0.3 });
+    }
+  }
+
+  /** Your ears going under, or coming out. */
+  surface(under) {
+    if (!this.ready) return;
+    this.puff({ from: this.brown, type: 'lowpass', f0: under ? 900 : 400, f1: under ? 120 : 1000, level: 1.3, attack: 0.03, length: 0.9, wet: 0.3 });
+    this.bubbles(under ? 26 : 9, under ? 3.2 : 0.8, under ? 0.09 : 0.05);
+  }
+
+  drain() {
+    if (!this.ready) return;
+    this.puff({ from: this.brown, f0: 190, f1: 480, q: 0.6, level: 1.1, attack: 2.6, length: 9, wet: 0.35, delay: 1.1 });
+    this.puff({ from: this.brown, type: 'lowpass', f0: 90, f1: 150, level: 0.9, attack: 2, length: 8, wet: 0.2, delay: 1.1 });
+    for (let i = 0; i < 26; i++) {
+      const f = 760 + Math.random() * 900;
+      this.tone({ f0: f, f1: f * 1.35, level: 0.022 * Math.random() + 0.006, attack: 0.002, length: 0.07, delay: 9 + Math.random() ** 1.4 * 13, pan: Math.random() * 1.6 - 0.8, wet: 0.9, dry: 0.5 });
+    }
+  }
+
+  whale(pan) {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime;
+    const cry = (shape, type, level, delay) => {
+      const o = c.createOscillator(), wob = c.createOscillator(), deep = c.createGain(), f = c.createBiquadFilter(), g = c.createGain(), p = c.createStereoPanner();
+      const from = t + delay, long = shape[shape.length - 1][0];
+      o.type = type;
+      shape.forEach(([at, hz], i) => (i ? o.frequency.exponentialRampToValueAtTime(hz, from + at) : o.frequency.setValueAtTime(hz, from)));
+      wob.frequency.value = 5.3;
+      deep.gain.value = shape[0][1] * 0.012;
+      wob.connect(deep).connect(o.frequency);
+      f.type = 'lowpass';
+      f.frequency.value = 900;
+      g.gain.setValueAtTime(0, from);
+      g.gain.linearRampToValueAtTime(level, from + long * 0.3);
+      g.gain.linearRampToValueAtTime(level * 0.7, from + long * 0.7);
+      g.gain.linearRampToValueAtTime(0, from + long);
+      p.pan.value = pan;
+      o.connect(f).connect(g).connect(p).connect(this.dry);
+      this.send(p, 1.3);
+      for (const x of [o, wob]) {
+        x.start(from);
+        x.stop(from + long + 0.05);
+      }
+    };
+    cry([[0, 98], [1.6, 176], [3.2, 147], [4.6, 73]], 'triangle', 0.19, 0);
+    cry([[0, 294], [1.2, 466], [2.0, 440], [3.4, 220]], 'sine', 0.08, 1.4);
+    cry([[0, 55], [2.4, 41]], 'sine', 0.2, 3.4);
+    cry([[0, 392], [0.8, 587], [2.4, 262]], 'sine', 0.06, 5.2);
   }
 
   /** A foot the size of a house. */
@@ -396,7 +680,13 @@ export class Sound {
     NOTES.forEach((_, i) => this.sing(i, 0.12, 5 + i));
     const t = this.ctx.currentTime;
     this.drone.gain.setTargetAtTime(0.26, t, 3);
-    for (let i = 0; i < 34; i++) {
+    // The music box's tune, on all of them.
+    TUNE.forEach((n, i) => {
+      if (n === null) return;
+      const f = 293.66 * 2 ** (n / 12);
+      for (const [k, a, l] of [[1, 0.06, 3.4], [2, 0.035, 2.6], [2.76, 0.012, 1.4], [0.5, 0.05, 3.6]]) this.tone({ f0: f * k, level: a, length: l, attack: 0.008, delay: 2.4 + i * 0.44, pan: Math.sin(i) * 0.5, wet: 0.9, dry: 0.4 });
+    });
+    for (let i = 0; i < 22; i++) {
       const f = NOTES[Math.floor(Math.random() * NOTES.length)] * (Math.random() < 0.5 ? 4 : 8);
       this.tone({ f0: f, level: 0.02 * (1 - i / 50), length: 2.8, attack: 0.01, delay: 0.3 + i * 0.27 + Math.random() * 0.25, pan: Math.random() * 1.8 - 0.9, wet: 0.9, dry: 0.3 });
     }

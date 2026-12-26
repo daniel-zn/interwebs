@@ -33,7 +33,7 @@ test('walking to the end lights every lamp and finishes', () => {
     if (Math.round(seconds / DT) % 45 === 0) {
       const f = game.frame(16 / 9);
       assert.ok(finite({ ...f, colossus: f.colossus.map((b) => b.data) }), `bad number in the frame at s=${game.s.toFixed(1)} (${game.phase})`);
-      assert.ok(f.lights.length <= 3 && f.objects.watcher.length <= 64);
+      assert.ok(f.lights.length <= 3 && Object.values(f.objects).every((o) => o.length <= 160));
     }
   }
   assert.equal(game.phase, 'outro', `stuck at s=${game.s.toFixed(1)}, lamps ${game.count}, ${game.phase}`);
@@ -43,7 +43,7 @@ test('walking to the end lights every lamp and finishes', () => {
   assert.ok(heard.filter((h) => h === 'boom').length > 12, 'and its steps are heard');
   assert.ok(!heard.includes('slip'), 'nobody fell');
   assert.ok(game.lamps.every((l) => l.on), 'every lamp burns at the end');
-  assert.ok(seconds > 200 && seconds < 420, `an even walk takes a few minutes: ${seconds.toFixed(0)} s`);
+  assert.ok(seconds > 330 && seconds < 560, `an even walk takes some minutes: ${seconds.toFixed(0)} s`);
   for (let t = 0; t < 12; t += DT) game.update(DT, input());
   assert.equal(said.at(-1), '(end)');
   game.again();
@@ -53,8 +53,8 @@ test('walking to the end lights every lamp and finishes', () => {
 
 test('falling off brings you back to the last lamp', () => {
   const { game, said } = setup();
-  game.skipTo(150);
-  game.yaw = pathAt(150).yaw - Math.PI / 2;
+  game.skipTo(LAMPS[1].s + 8);
+  game.yaw = pathAt(LAMPS[1].s + 8).yaw - Math.PI / 2;
   for (let t = 0; t < 6 && game.phase === 'walk'; t += DT) game.update(DT, input({ move: [1, 0] }));
   assert.equal(game.phase, 'fall');
   for (let t = 0; t < 30 && game.phase === 'fall'; t += DT) game.update(DT, input());
@@ -76,12 +76,12 @@ test('running and strafing never gets you stuck or lost', () => {
 
 test('the one behind you only moves while you look away', () => {
   const { game } = setup();
-  game.skipTo(500);
-  Object.assign(game.follower, { on: true, s: 470, ash: 0 });
+  game.skipTo(LAMPS[4].s + 30);
+  Object.assign(game.follower, { on: true, s: game.s - 30, ash: 0 });
   const wait = (n) => { for (let i = 0; i < n; i++) game.update(DT, input()); };
   wait(30);
   const closer = game.follower.s;
-  assert.ok(closer > 471);
+  assert.ok(closer > game.s - 29);
   game.yaw += Math.PI;
   wait(2);
   const caught = game.follower.s;

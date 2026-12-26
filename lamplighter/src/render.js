@@ -3,22 +3,23 @@ import { buffer, compilePrograms, pickFormat, sceneTarget, target, texture, vert
 import {
   bayMesh, figureModel, flowerMesh, furMesh, handModel, hatModel, lampModel, lanternModel, noisePixels, LAMP_HOOK,
 } from './meshes.js';
-import { cameraBasis, clamp, identity, mat4mul, perspective, rng, viewFrom } from './math.js';
+import * as props from './props.js';
+import { cameraBasis, clamp, dot, identity, mad, mat4mul, perspective, rng, viewFrom } from './math.js';
 import { SOURCES } from './shaders.js';
 import { BAY, BAY_FLOATS, COLOSSUS, PATH_BAYS, PATH_END, PATH_START } from './world.js';
 
-const MAX_BAYS = 1100;
-const MAX_OBJECTS = 64;
-const MAX_GLOWS = 700;
+const MAX_BAYS = 1700;
+const MAX_OBJECTS = 160;
+const MAX_GLOWS = 1000;
 
 /** Where each level's blades grow in and shrink away; one fades as the next takes over. */
 const FUR_RANGES = [[-2, -1, 44, 54], [38, 56, 140, 175], [120, 175, 420, 620], [-2, -1, 900, 1000]];
 
 /** How much to draw. `pixels` caps the render size, in millions. */
 const TIERS = {
-  low: { pixels: 0.35, samples: 0, grass: 0.35, fur: 0.35, dust: 0.5, bloom: 5, flowers: 60 },
-  medium: { pixels: 1.5, samples: 2, grass: 0.6, fur: 0.6, dust: 0.8, bloom: 5, flowers: 130 },
-  high: { pixels: 3.2, samples: 4, grass: 1, fur: 1, dust: 1, bloom: 6, flowers: 260 },
+  low: { pixels: 0.35, samples: 0, grass: 0.35, fur: 0.35, dust: 0.5, bloom: 5, flowers: 60, inset: 420 },
+  medium: { pixels: 1.5, samples: 2, grass: 0.6, fur: 0.6, dust: 0.8, bloom: 5, flowers: 130, inset: 720 },
+  high: { pixels: 3.2, samples: 4, grass: 1, fur: 1, dust: 1, bloom: 6, flowers: 260, inset: 1280 },
 };
 
 export function guessTier(gl) {
@@ -89,7 +90,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
   const flowers = [];
   for (let s = 20; s < PATH_END - 1; s += 0.5) {
     const far = s / PATH_END, drift = Math.sin(s * 0.13) + Math.sin(s * 0.047 + 2) + 2.2 * far * far;
-    const n = drift > 0.75 ? 1 + Math.floor(rand() * (1 + 4 * far)) : rand() < 0.04 ? 1 : 0;
+    const n = s > 296 && s < 398 ? 1 + Math.floor(rand() * 3) : drift > 0.75 ? 1 + Math.floor(rand() * (1 + 4 * far)) : rand() < 0.04 ? 1 : 0;
     for (let i = 0; i < n; i++) {
       const side = rand() < 0.5 + 0.35 * Math.sin(s * 0.09) ? 1 : -1;
       flowers.push([s + rand() * 0.8, side * (1.15 + 2.1 * rand() ** 0.7), rand(), rand()]);
@@ -97,9 +98,9 @@ export async function createRenderer(gl, canvas, world, tierName) {
   }
 
   const models = {};
-  const object = (name, model) => {
+  const object = (name, model, motion = 0) => {
     const inst = dynamic(MAX_OBJECTS * 8);
-    models[name] = { ...indexed(model.done(), [3, 3, 1], [{ buffer: inst, sizes: [4, 4], first: 3, divisor: 1 }]), inst };
+    models[name] = { ...indexed(model.done(), [3, 3, 1], [{ buffer: inst, sizes: [4, 4], first: 3, divisor: 1 }]), inst, motion };
   };
   const lamp = lampModel();
   object('lamp', lamp.add(lanternModel(false), 1.55, [0, LAMP_HOOK[1], LAMP_HOOK[2]]));
@@ -111,12 +112,26 @@ export async function createRenderer(gl, canvas, world, tierName) {
   await pause();
   object('hand', handModel(0.0052));
   await pause();
+  for (const [name, make, motion] of [
+    ['stone', props.stoneModel], ['easel', props.easelModel], ['brush', props.brushModel], ['coats', props.coatStandModel], ['mirror', props.mirrorModel],
+    ['clock', props.clockModel], ['clockHand', props.clockHandModel, 3], ['pendulum', props.pendulumModel, 3],
+    ['phone', props.phoneModel], ['receiver', props.receiverModel, 3], ['table', props.tableModel], ['chair', props.chairModel], ['seated', props.seatedModel],
+    ['bed', props.bedModel], ['sleeper', props.sleeperModel, 5], ['frame', props.doorFrameModel], ['leaf', props.doorLeafModel], ['beyond', props.beyondModel],
+    ['balloon', props.balloonModel, 3], ['stake', () => props.stakeModel(false)], ['hatted', () => props.stakeModel(true)], ['hanging', props.hangingModel, 3],
+    ['boat', props.boatModel], ['oar', props.oarModel, 3], ['cat', props.catModel], ['crow', props.crowModel], ['crowFlying', props.crowFlyingModel, 1],
+    ['fish', props.fishModel, 2], ['whale', props.whaleModel, 4],
+  ]) {
+    object(name, make(), motion);
+    await pause();
+  }
+  const standing = Object.keys(models).filter((name) => name !== 'hand');
 
   const dustCount = 6000;
   const dustVao = vertexArray(gl, [{ buffer: buffer(gl, scatter(dustCount)), sizes: [4], first: 0 }]);
   const quad = buffer(gl, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]));
   const glowBuf = dynamic(MAX_GLOWS * 8);
   const glowVao = vertexArray(gl, [{ buffer: quad, sizes: [2], first: 0 }, { buffer: glowBuf, sizes: [4, 4], first: 1, divisor: 1 }]);
+  const quadVao = vertexArray(gl, [{ buffer: quad, sizes: [2], first: 0 }]);
   const mist = world.mist.flat();
   const mistVao = vertexArray(gl, [{ buffer: quad, sizes: [2], first: 0 }, { buffer: buffer(gl, new Float32Array(mist)), sizes: [4, 4], first: 1, divisor: 1 }]);
   const mistCount = mist.length / 8;
@@ -156,6 +171,21 @@ export async function createRenderer(gl, canvas, world, tierName) {
   }
   resize(true);
 
+  // The second picture: what the painter or the mirror sees.
+  let view = null, viewKind = '', viewAge = 0;
+  const blank = target(gl, 2, 2, fmt);
+  function viewTarget(w, h) {
+    if (view && view.w === w && view.h === h) return;
+    view?.scene.free();
+    view?.out.free();
+    let samples = Math.min(tier.samples, fmt.maxSamples), into = sceneTarget(gl, w, h, fmt, samples);
+    if (!into.ok && samples) {
+      into.free();
+      into = sceneTarget(gl, w, h, fmt, 0);
+    }
+    view = { w, h, scene: into, out: target(gl, w, h, fmt) };
+  }
+
   // Watch the frame time and trade resolution, then density, for smoothness.
   let slow = 0, ticks = 0, settled = 0;
   function adapt(ms) {
@@ -191,7 +221,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, floats);
   };
 
-  function sortBays(f, cam, basis, aspect, tanY) {
+  function sortBays(f, eye, basis, aspect, tanY) {
     counts.fill(0);
     const bare = []; // too far for blades to show
     const zoom = tanY / 0.6; // a long lens brings things closer
@@ -202,7 +232,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
     };
     const flat = Math.abs(fy) < 0.55 + 0.2 * (1 - Math.min(1, tanY));
     for (const bay of world.bays) {
-      const dx = bay.center[0] - cam.pos[0], dy = bay.center[1] - cam.pos[1], dz = bay.center[2] - cam.pos[2];
+      const dx = bay.center[0] - eye[0], dy = bay.center[1] - eye[1], dz = bay.center[2] - eye[2];
       const flatDist = Math.hypot(dx, dz), d = Math.hypot(flatDist, Math.max(0, Math.abs(dy) - 20));
       const r = BAY.length * bay.scale * 0.75 + 6;
       if (d - r > f.fog.dist * 3.4) continue;
@@ -235,19 +265,37 @@ export async function createRenderer(gl, canvas, world, tierName) {
     const n = Math.min(items.length, MAX_OBJECTS);
     for (let i = 0; i < n; i++) objects.set(items[i], i * 8);
     upload(m.inst, objects, n * 8);
-    programs.mesh.set(extra);
+    programs.mesh.set({ uMotion: m.motion, ...extra });
     gl.bindVertexArray(m.vao);
     gl.drawElementsInstanced(gl.TRIANGLES, m.count, m.type, 0, n);
   }
 
-  function render(f) {
-    resize();
+  /** One picture of the world into a framebuffer. With a mirror ({ p, n }), as seen in it from the same eye. */
+  function draw(f, fb, width, height, mirror) {
     const { cam } = f;
     const aspect = width / height;
     const tanY = Math.tan(cam.fov / 2);
-    const basis = cameraBasis(cam.yaw, cam.pitch, cam.roll);
-    const vp = mat4mul(perspective(cam.fov, aspect, 0.06, 2600), viewFrom(cam.pos, basis.right, basis.up, basis.back));
-    const zoom = sortBays(f, cam, basis, aspect, tanY);
+    let basis = cameraBasis(cam.yaw, cam.pitch, cam.roll), eye = cam.pos;
+    const lens = perspective(cam.fov, aspect, 0.06, 2600);
+    let seen = viewFrom(eye, basis.right, basis.up, basis.back);
+    if (mirror) {
+      const { p, n } = mirror, d = dot(p, n), turn = (v) => mad(v, n, -2 * dot(v, n));
+      const [a, b, c] = n;
+      seen = mat4mul(seen, new Float32Array([1 - 2 * a * a, -2 * a * b, -2 * a * c, 0, -2 * a * b, 1 - 2 * b * b, -2 * b * c, 0, -2 * a * c, -2 * b * c, 1 - 2 * c * c, 0, 2 * d * a, 2 * d * b, 2 * d * c, 1]));
+      eye = mad(turn(eye), n, 2 * d);
+      basis = { forward: turn(basis.forward), right: turn(basis.right), up: turn(basis.up) };
+      // Nothing behind the glass gets in the way: the near plane lies along it.
+      const at = (v, w) => [0, 1, 2].map((r) => seen[r] * v[0] + seen[4 + r] * v[1] + seen[8 + r] * v[2] + seen[12 + r] * w);
+      const N = at(n, 0), C = [...N, -dot(N, at(mad(p, n, 0.02), 1))];
+      const q = [(Math.sign(C[0]) + lens[8]) / lens[0], (Math.sign(C[1]) + lens[9]) / lens[5], -1, (1 + lens[10]) / lens[14]];
+      const k = 2 / (C[0] * q[0] + C[1] * q[1] + C[2] * q[2] + C[3] * q[3]);
+      lens[2] = C[0] * k;
+      lens[6] = C[1] * k;
+      lens[10] = C[2] * k + 1;
+      lens[14] = C[3] * k;
+    }
+    const vp = mat4mul(lens, seen);
+    const zoom = sortBays(f, eye, basis, aspect, tanY);
 
     const occ = new Float32Array(20), occR = new Float32Array(8);
     f.shadows.slice(0, 5).forEach((o, i) => {
@@ -257,7 +305,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
     const lights = new Float32Array(12);
     f.lights.slice(0, 3).forEach((l, i) => lights.set(l, i * 4));
     const common = {
-      uVP: vp, uCam: cam.pos, uTime: f.time, uL: lights,
+      uVP: vp, uCam: eye, uTime: f.time, uL: lights, uPale: f.pale, uSea: f.sea,
       uFog: [f.fog.dist, f.fog.power, f.fog.y, f.fog.low], uSky: [f.sky.bright, f.sky.from, f.sky.to, f.sky.beacon], uBeacon: f.sky.dir,
       uPulse: [...f.pulse.p, f.pulse.r], uPulseK: f.pulse.k, uHalo: f.halo, uOcc: occ, uOccR: occR,
       uPixel: (2 * tanY) / height, uNoise: 0,
@@ -265,7 +313,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
       uRayX: basis.right.map((v) => v * tanY * aspect), uRayY: basis.up.map((v) => v * tanY), uRayZ: basis.forward,
     };
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, scene.fb);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.viewport(0, 0, width, height);
     gl.depthMask(true);
     gl.enable(gl.DEPTH_TEST);
@@ -276,6 +324,18 @@ export async function createRenderer(gl, canvas, world, tierName) {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, noise);
+
+    const sky = () => {
+      programs.sky.use(common);
+      gl.bindVertexArray(emptyVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    if (mirror) {
+      // Depth is bent out of shape in there, so the sky has to come first.
+      gl.disable(gl.DEPTH_TEST);
+      sky();
+      gl.enable(gl.DEPTH_TEST);
+    }
 
     programs.bay.use(common);
     [0, 1, 2, 3].forEach((i) => {
@@ -318,22 +378,32 @@ export async function createRenderer(gl, canvas, world, tierName) {
       }
     }
 
-    programs.mesh.use(common);
+    const shown = !f.inset || !view ? 0 : { paint: 1, mirror: 2, water: 3 }[viewKind];
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, shown ? view.out.tex : blank.tex);
+    gl.activeTexture(gl.TEXTURE0);
+    programs.mesh.use(common, { uView: 2, uShown: shown, uPicture: props.PICTURE, uSize: [width, height] });
     const still = { uModel: identity(), uHeld: 0 };
-    for (const name of ['lamp', 'walker', 'watcher', 'hat', 'lantern']) drawObjects(name, f.objects[name] ?? [], still);
+    for (const name of standing) drawObjects(name, f.objects[name] ?? [], still);
 
-    programs.sky.use(common);
-    gl.bindVertexArray(emptyVao);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (!mirror) sky();
 
     // See-through things, back to front enough.
     gl.enable(gl.BLEND);
     gl.depthMask(false);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    if (f.water) {
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, shown ? view.out.tex : blank.tex);
+      gl.activeTexture(gl.TEXTURE0);
+      programs.water.use(common, { uView: 2, uShown: shown, uSize: [width, height] });
+      gl.bindVertexArray(quadVao);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
     programs.mist.use(common);
     gl.bindVertexArray(mistVao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, mistCount);
-    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     programs.dust.use(common, { uAhead: basis.forward });
     gl.bindVertexArray(dustVao);
     const px = height / 1080;
@@ -341,6 +411,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
       programs.dust.set({ uDust: [box, size * px, bright, drift] });
       gl.drawArrays(gl.POINTS, 0, Math.floor(dustCount * part * tier.dust));
     }
+    gl.blendFunc(gl.ONE, gl.ONE);
     const glow = (items) => {
       const n = Math.min(items.length, MAX_GLOWS);
       if (!n) return;
@@ -366,18 +437,39 @@ export async function createRenderer(gl, canvas, world, tierName) {
     gl.disable(gl.BLEND);
     gl.depthMask(true);
     gl.disable(gl.DEPTH_TEST);
+  }
+
+  const settle = (from, to, w, h) => {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from.fb);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.fb);
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  };
+
+  function render(f) {
+    resize();
+    if (f.inset) {
+      const { kind, mirror } = f.inset, k = Math.min(1, tier.inset / width);
+      const [w, h] = mirror ? [Math.round(width * k), Math.round(height * k)] : [Math.min(768, tier.inset), Math.min(768, tier.inset) * 9 / 16];
+      viewTarget(Math.max(2, w), Math.max(2, Math.round(h)));
+      // The painter works a little slower than life.
+      if (kind !== viewKind || ++viewAge >= (mirror ? 1 : 4)) {
+        draw({ ...f, held: null, ...f.inset, inset: null }, view.scene.fb, view.w, view.h, mirror);
+        settle(view.scene, view.out, view.w, view.h);
+        viewKind = kind;
+        viewAge = 0;
+      }
+    } else viewKind = '';
+    draw(f, scene.fb, width, height);
 
     // ---------------------------------------------------------------- post
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scene.fb);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolved.fb);
-    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    settle(scene, resolved, width, height);
     gl.bindVertexArray(emptyVao);
     let src = resolved;
     chain.forEach((dst, i) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
       gl.viewport(0, 0, dst.w, dst.h);
       gl.bindTexture(gl.TEXTURE_2D, src.tex);
-      fullscreen(programs.down, { uTex: 0, uTexel: [1 / src.w, 1 / src.h], uFirst: i ? 0 : 1 });
+      fullscreen(programs.down, { uTex: 0, uTexel: [1 / src.w, 1 / src.h], uFirst: i ? 0 : 1, uPale: f.pale });
       src = dst;
     });
     gl.enable(gl.BLEND);

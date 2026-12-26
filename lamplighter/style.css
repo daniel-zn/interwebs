@@ -106,6 +106,36 @@ button:focus-visible { outline: 1px solid var(--bone); outline-offset: 4px; }
 .title.gone, .ending.faint { opacity: 0; pointer-events: none; }
 .title.gone button { pointer-events: none; }
 
+/* Where you are. */
+.place {
+  position: absolute;
+  top: 27vh;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0 1rem;
+  text-align: center;
+  font: 400 clamp(1.9rem, 4vmin + 1rem, 3.6rem)/1.1 "Fell SC", "Iowan Old Style", Georgia, serif;
+  letter-spacing: 0.1em;
+  text-wrap: balance;
+  opacity: 0;
+  transition: opacity 1.8s, letter-spacing 7s ease-out;
+  pointer-events: none;
+  text-shadow: 0 0 0.9em rgb(10 0 0 / 0.8), 0 0 0.25em rgb(10 0 0 / 0.55);
+}
+.place.on { opacity: 1; letter-spacing: 0.17em; }
+
+.pale .place, .pale .line {
+  color: #17110f;
+  text-shadow: 0 0 0.7em rgb(215 208 202 / 0.75), 0 0 0.2em rgb(215 208 202 / 0.6);
+}
+
+/* What you have come across so far. */
+.noticed { max-width: 46rem; font-size: 1.05rem; line-height: 1.45; text-shadow: 0 0 0.6em rgb(10 0 0 / 0.9); }
+.noticed p { margin: 0 0 0.2rem; }
+.noticed ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1.1rem; color: var(--dim); }
+.noticed .missed { opacity: 0.55; }
+
 /* What the bridge says. */
 .line, .hint {
   position: absolute;

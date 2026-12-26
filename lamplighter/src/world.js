@@ -8,8 +8,8 @@ import { add, clamp, lerp, mad, rng, smooth } from './math.js';
 export const BAY = { width: 7, length: 18, crown: 4.1, spring: 13.6, opening: 6.45, power: 2.35, depth: 170 };
 
 export const PATH_START = -72;
-export const PATH_BAYS = 45;
-export const PATH_END = PATH_START + PATH_BAYS * BAY.length; // 738
+export const PATH_BAYS = 66;
+export const PATH_END = PATH_START + PATH_BAYS * BAY.length; // 1116
 export const HALF_WIDTH = BAY.width / 2;
 
 // ---------------------------------------------------------------- the path
@@ -138,7 +138,7 @@ function sampleRun(fn, u0, u1, spacing) {
 
 export const PIER = { hat: -66, end: PATH_END - 3.2 };
 
-export const LAMPS = [46, 140, 232, 330, 446, 560, 684].map((s, i) => {
+export const LAMPS = [46, 150, 372, 545, 700, 850, 1062].map((s, i) => {
   const side = i % 2 ? -1 : 1;
   const t = 2.35 * side;
   const c = pathAt(s);
@@ -149,10 +149,51 @@ export const LAMPS = [46, 140, 232, 330, 446, 560, 684].map((s, i) => {
 });
 
 /** Where the great walking thing passes over the path, and how it is built. */
-export const COLOSSUS = { s: 636, bays: 4, scale: 2, stride: 46, speed: 5.2, hip: 47, rest: -74, lift: 86 };
+export const COLOSSUS = { s: 925, bays: 4, scale: 2, stride: 46, speed: 5.2, hip: 47, rest: -74, lift: 86 };
 
 /** The bridge of the other walker, alongside to the left. */
 export const TWIN = { from: 86, to: 346, offset: -46, drop: -2.2 };
+
+/** The seven stretches of the walk: where each begins, and what it is called. */
+export const PLACES = [
+  { s: -72, name: 'The Long Grass' },
+  { s: 160, name: 'Somebody’s House' },
+  { s: 292, name: 'The Other Side' },
+  { s: 394, name: 'High Water' },
+  { s: 554, name: 'The Congregation' },
+  { s: 712, name: 'The Unlit Mile' },
+  { s: 950, name: 'The Last of It' },
+];
+
+/** What stands on the path, in path coordinates. */
+export const SPOTS = {
+  below: 28,
+  crows: [[21, 2.9], [23.5, -3.0], [24.5, 2.4], [27, 3.2], [28, -2.7], [30, -3.2], [31.5, 2.8], [33, -2.5], [35, 3.1]],
+  stone: { s: 72, t: 2.75 },
+  easel: { s: 104, t: 2.0 },
+  coats: { s: 167, t: -2.6 },
+  mirror: { s: 181, t: 2.1 },
+  clock: { s: 202, t: -2.55 },
+  phone: { s: 219, t: 2.3 },
+  table: { s: 241, t: 1.45, length: 5.2 },
+  bed: { s: 269, t: -2.15 },
+  door: { s: 292, t: 0, half: 0.52 },
+  balloon: { s: 336, t: -2.5 },
+  hanging: { from: 562, to: 598, count: 74 },
+  secondPhone: { s: 779, t: -2.4 },
+  stakes: { from: 958, to: 1046, count: 23 },
+};
+
+/** Height of the tide above the path, by how far you have walked into it. */
+const TIDE = [[386, -70], [404, -34], [424, -8], [440, -0.5], [452, 0.5], [463, 1.9], [474, 5], [490, 13], [512, 21], [545, 23]];
+export function tideAt(s) {
+  if (s <= TIDE[0][0]) return TIDE[0][1];
+  for (let i = 1; i < TIDE.length; i++) {
+    const [s0, h0] = TIDE[i - 1], [s1, h1] = TIDE[i];
+    if (s < s1) return lerp(h0, h1, (s - s0) / (s1 - s0));
+  }
+  return TIDE[TIDE.length - 1][1];
+}
 
 export function buildWorld() {
   const bays = [];
@@ -178,17 +219,17 @@ export function buildWorld() {
     pushRun(bays, nodes, scale, (Math.abs(x0) * 0.0137) % 1);
   };
   //    x0    y0    slope   wave scale  from   to
-  lane(-95, 9.2, -0.03, 120, 1, -330, 1320);
-  lane(-170, 31, 0.115, 190, 1, -380, 1380);
-  lane(-245, 60, -0.08, 230, 1, -420, 1420);
-  lane(-327, 91, 0.085, 260, 1, -460, 1480);
-  lane(-430, 134, -0.06, 300, 1.4, -480, 1520);
-  lane(-560, 182, 0.05, 330, 1.8, -500, 1570);
-  lane(132, 15, 0.06, 140, 1.15, -300, 1320, 1);
-  lane(212, 44, -0.1, 200, 1, -360, 1380, 2);
-  lane(300, 78, 0.085, 240, 1.3, -400, 1420, 3);
-  lane(405, 118, -0.06, 280, 1.5, -440, 1500, 4);
-  lane(540, 170, 0.05, 320, 1.8, -480, 1540, 5);
+  lane(-95, 9.2, -0.03, 120, 1, -330, 1700);
+  lane(-170, 31, 0.115, 190, 1, -380, 1760);
+  lane(-245, 60, -0.08, 230, 1, -420, 1800);
+  lane(-327, 91, 0.085, 260, 1, -460, 1860);
+  lane(-430, 134, -0.06, 300, 1.4, -480, 1900);
+  lane(-560, 182, 0.05, 330, 1.8, -500, 1950);
+  lane(132, 15, 0.06, 140, 1.15, -300, 1700, 1);
+  lane(212, 44, -0.1, 200, 1, -360, 1760, 2);
+  lane(300, 78, 0.085, 240, 1.3, -400, 1800, 3);
+  lane(405, 118, -0.06, 280, 1.5, -440, 1880, 4);
+  lane(540, 170, 0.05, 320, 1.8, -480, 1920, 5);
 
   // Bridges that cross yours. Each is lined up so that your path runs through the middle of an opening.
   const crossing = (s, angle, up, scale, before, after, sag, seed) => {
@@ -208,21 +249,23 @@ export function buildWorld() {
     return nodes;
   };
   crossing(188, 0.16, 27, 2.2, 7, 7, 9, 0.61);
-  crossing(292, -0.24, 34, 2.6, 1, 6, -10, 0.72);
-  crossing(506, 0.2, 29, 2.3, 7, 7, 8, 0.83);
+  crossing(334, -0.24, 34, 2.6, 1, 6, -10, 0.72);
+  crossing(580, 0.2, 29, 2.3, 7, 7, 8, 0.83);
+  crossing(806, -0.15, 31, 2.4, 6, 6, 7, 0.47);
+  crossing(1000, 0.22, 30, 2.2, 7, 7, -8, 0.29);
   // One of them is on another scale altogether.
-  crossing(436, 0.09, 148, 5, 4, 4, 6, 0.94);
+  crossing(716, 0.09, 148, 5, 4, 4, 6, 0.94);
   // Below you: only there when you look down.
-  crossing(28, 0.5, -44, 1, 9, 9, 4, 0.21);
+  const below = crossing(SPOTS.below, 0.5, -26, 1, 9, 9, 3, 0.21);
   crossing(112, -0.35, -36, 1, 10, 8, -5, 0.33);
-  crossing(262, 0.3, -52, 1.2, 9, 9, 6, 0.44);
-  crossing(470, -0.42, -40, 1, 10, 10, 5, 0.55);
-  crossing(648, 0.38, -48, 1.1, 10, 9, -6, 0.66);
+  crossing(256, 0.3, -52, 1.2, 9, 9, 6, 0.44);
+  crossing(742, -0.42, -40, 1, 10, 10, 5, 0.55);
+  crossing(1016, 0.38, -48, 1.1, 10, 9, -6, 0.66);
   // The nave: a row of close-set arches straddling the path.
   const nave = [];
   const rand = rng(77);
   for (let i = 0; i < 8; i++) {
-    const s = 366 + i * 9.2;
+    const s = 612 + i * 9.2;
     crossing(s, (rand() - 0.5) * 0.05, 10.4 + 0.4 * Math.sin(i * 1.7), 0.8, 3 + Math.floor(rand() * 6), 3 + Math.floor(rand() * 6), 2.5, 0.1 + i * 0.09);
     nave.push(s);
   }
@@ -231,7 +274,7 @@ export function buildWorld() {
   const mist = [];
   const between = [[-52, -4, 24, 0.34], [-132, 14, 40, 0.42], [-207, 38, 54, 0.46], [-286, 68, 70, 0.5], [92, 4, 40, 0.36], [172, 24, 46, 0.42], [256, 56, 60, 0.46]];
   for (const [x, y, h, k] of between) {
-    for (let z = -170 + (Math.abs(x) % 70); z < 1240; z += 215) {
+    for (let z = -170 + (Math.abs(x) % 70); z < 1620; z += 215) {
       const half = 135, a = drift(z - half) * 0.8, b = drift(z + half) * 0.8;
       mist.push([x + (a + b) / 2, y + drift(z) * 0.2, z, half, h, k, (z * 0.0131 + x * 0.077) % 1, (b - a) / 2]);
     }
@@ -257,15 +300,31 @@ export function buildWorld() {
     watchers.push({ p: [n.p[0] - (n.m[2] / l) * t * scale, n.p[1] - 0.06, n.p[2] + (n.m[0] / l) * t * scale], group });
   };
   const near = (nodes, z) => nodes.reduce((best, n, i) => (Math.abs(n.p[2] - z) < Math.abs(nodes[best].p[2] - z) ? i : best), 0);
-  for (const z of [258, 276, 312, 330, 348, 402, 430]) stand(lanes[0].nodes, near(lanes[0].nodes, z), -2.6, 1, 'far');
-  for (const z of [268, 290, 322, 352]) stand(lanes[6].nodes, near(lanes[6].nodes, z), 2.6, 1.15, 'far');
+  const beside = (lane, side, scale, group, spots) => {
+    for (const at of spots) stand(lane.nodes, near(lane.nodes, pathAt(at).p[2]), 2.6 * side, scale, group);
+  };
+  beside(lanes[0], -1, 1, 'far', [566, 584, 602, 640, 658, 694, 730]);
+  beside(lanes[6], 1, 1.15, 'far', [560, 590, 630, 670, 712]);
+  beside(lanes[0], -1, 1, 'pale', [306, 324, 342, 360, 378, 396]);
+  beside(lanes[6], 1, 1.15, 'pale', [312, 336, 366, 392]);
   for (let i = 0; i < nave.length - 1; i++) {
     for (const side of [-1, 1]) {
       watchers.push({ p: onPath(nave[i] + 4.6, side * 2.95, -0.06), group: 'nave', outward: side, s: nave[i] + 4.6 });
     }
   }
 
-  return { bays, lanes, mist, distant, watchers, nave, twinNodes, pathNodes };
+  // And at the end, along both sides, to see you in.
+  for (let i = 0; i < 9; i++) {
+    for (const side of [-1, 1]) watchers.push({ p: onPath(1070 + i * 4.4 + side * 0.7, side * 2.85, -0.06), group: 'end', outward: side, s: 1070 + i * 4.4 });
+  }
+
+  // Where the thing that isn't a bridge stands, in line with the others, until it goes.
+  const laneX = (z) => -95 + drift(z) * 0.8 + 6 * Math.sin(z / 170);
+  const c = pathAt(376), z0 = c.p[2], a = [laneX(z0) + 23, c.p[1] - 2, z0], b = [laneX(z0 + 200) + 23, a[1], z0 + 200];
+  const l = Math.hypot(b[0] - a[0], 200);
+  const standing = { origin: a, dir: [(b[0] - a[0]) / l, 0, 200 / l] };
+
+  return { bays, lanes, mist, distant, watchers, nave, below, standing, twinNodes, pathNodes };
 }
 
 /** Is a point in one bay's own units (x across, y up from the deck, z along) inside the stone? */

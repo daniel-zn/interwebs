@@ -21,13 +21,20 @@ uniform vec3 uHalo;         // how much each light glows in the fog
 uniform vec4 uOcc[5];      // upright shadow casters: base, height
 uniform vec4 uOccR[2];     // their radii (x of the second is the fifth)
 uniform float uPixel;      // size of a pixel at distance 1
+uniform float uPale;       // 0 in the red, 1 on the other side of the door
+uniform vec2 uSea;         // height of the water, how far under it you are (0..1)
 uniform sampler2D uNoise;
+// What is red here is only pale there.
+vec3 tone(vec3 c) { return mix(c, vec3(dot(c, vec3(.8, .3, .3))), uPale); }
 `;
 
 const ATMOSPHERE = `
 vec3 sky(vec3 d) {
   float h = d.y;
   vec3 low = vec3(.044, .0080, .0088), mid = vec3(.40, .0062, .0080), high = vec3(.90, .0010, .0052);
+  low = mix(low, vec3(.115, .110, .107), uPale);
+  mid = mix(mid, vec3(.37, .356, .345), uPale);
+  high = mix(high, vec3(.60, .580, .562), uPale);
   float a = smoothstep(uSky.y, uSky.z, h);
   vec3 c = mix(low, mid, smoothstep(0., .62, a));
   c = mix(c, high, smoothstep(.42, 1., a));
@@ -38,7 +45,12 @@ vec3 sky(vec3 d) {
   float n = texture(uNoise, vec2(az * .3183, h * .55 - uTime * .0006)).r + texture(uNoise, vec2(az * .6366 + uTime * .0009, h * 1.3 + .37)).g * .5;
   c *= .68 + .36 * n;
   float b = max(dot(d, uBeacon), 0.);
-  c += uSky.w * a * vec3(.50, .006, .006) * (pow(b, 6.) * .45 + pow(b, 40.) * .5);
+  c += tone(uSky.w * a * vec3(.50, .006, .006) * (pow(b, 6.) * .45 + pow(b, 40.) * .5));
+  if (uSea.y > 0.) {
+    // Shafts of light coming down through the water.
+    float s = texture(uNoise, vec2(az * .9549 + uTime * .004, uTime * .0031)).r * texture(uNoise, vec2(az * 1.9099 - uTime * .006, .6)).g;
+    c *= 1. + uSea.y * smoothstep(-.25, .7, h) * (smoothstep(.16, .5, s) * 2.6 - .5);
+  }
   return c * uSky.x;
 }
 float fogAmount(vec3 p, float d) {
@@ -108,7 +120,7 @@ float lit(vec3 p, vec3 n, float wrap, float through) {
   return s;
 }
 vec3 ambient(vec3 n) {
-  return (vec3(.0125, .0088, .0090) + vec3(.040, .002, .003) * (n.y * .5 + .5)) * uSky.x;
+  return (vec3(.0125, .0088, .0090) + tone(vec3(.040, .002, .003)) * (n.y * .5 + .5)) * uSky.x;
 }
 `;
 
@@ -264,6 +276,7 @@ void main() {
   lean += R * sign(x) * smoothstep(2.7, 3.6, abs(x)) * .75;
   float gust = texture(uNoise, vec2(s * .012 - uTime * .035, x * .02 + uTime * .006)).r;
   lean += (R * .55 + F * .35) * (gust - .42) * 1.5 + R * .05 * sin(uTime * 2.6 + aR.w * 40. + s);
+  if (uSea.y > 0.) lean += uSea.y * (R * sin(uTime * .8 + s * .33 + x * .4) + F * sin(uTime * .57 + s * .21)) * .55;
   // Pressed down where you stand.
   vec3 away = p - uFoot.xyz;
   float near = 1. - smoothstep(.06, .46, length(away.xz));
@@ -345,24 +358,48 @@ layout(location = 0) in vec3 aP;
 layout(location = 1) in vec3 aN;
 layout(location = 2) in float aM;
 layout(location = 3) in vec4 aI;  // position, yaw
-layout(location = 4) in vec4 aJ;  // dissolve, stride phase, glow, scale
+layout(location = 4) in vec4 aJ;  // dissolve, phase, glow (or pitch, for animals), scale
 uniform mat4 uModel;
+uniform int uMotion;              // 0 stands or walks, 1 flaps, 2 swims, 3 turns about its own Z, 4 swims slowly, 5 breathes
 out vec3 vP, vN, vO;
 out vec4 vM;
 void main() {
-  vec3 q = aP;
-  float leg = smoothstep(.95, .1, q.y) * step(1.5, aM) * step(.001, aJ.y);
-  q.z += sin(aJ.y) * sign(q.x) * leg * .24;
-  q.y += max(0., cos(aJ.y) * sign(q.x)) * leg * .05;
+  vec3 q = aP, m = aN;
+  if (uMotion == 0) {
+    float leg = smoothstep(.95, .1, q.y) * step(1.5, aM) * step(.001, aJ.y);
+    q.z += sin(aJ.y) * sign(q.x) * leg * .24;
+    q.y += max(0., cos(aJ.y) * sign(q.x)) * leg * .05;
+  } else if (uMotion == 1) {
+    float w = max(abs(q.x) - .05, 0.), a = sin(aJ.y) * .8 + .18 - cos(aJ.y) * w * 1.3;
+    q.x = sign(q.x) * (min(abs(q.x), .05) + cos(a) * w);
+    q.y += sin(a) * w - sin(aJ.y) * .035;
+  } else if (uMotion == 2) {
+    q.x += sin(q.z * 15. + aJ.y) * (.006 + .05 * smoothstep(.1, -.19, q.z));
+  } else if (uMotion == 3) {
+    float c = cos(aJ.y), s = sin(aJ.y);
+    q.xy = mat2(c, s, -s, c) * q.xy;
+    m.xy = mat2(c, s, -s, c) * m.xy;
+  } else if (uMotion == 4) {
+    float k = smoothstep(5., -16., q.z);
+    q.y += sin(q.z * .13 + aJ.y) * (.2 + 2.7 * k * k);
+    q.y += sin(aJ.y * .5 + .6) * 1.1 * smoothstep(2.6, 6.6, abs(q.x)) * step(0., q.z);
+  } else if (uMotion == 5) {
+    q.y += max(0., q.y - .59) * .13 * sin(aJ.y);
+  }
+  if (uMotion == 1 || uMotion == 2 || uMotion == 4) {
+    float c = cos(aJ.z), s = sin(aJ.z);
+    q.yz = vec2(q.y * c + q.z * s, q.z * c - q.y * s);
+    m.yz = vec2(m.y * c + m.z * s, m.z * c - m.y * s);
+  }
   q += vec3(sin(q.y * 7. + uTime * 2.), 2.2 + sin(q.x * 9. + q.z * 5.) * .6, cos(q.y * 5. + uTime)) * aJ.x * aJ.x * .5 * smoothstep(-.2, 1.9, q.y + .4);
   q *= aJ.w;
   float c = cos(aI.w), s = sin(aI.w);
   mat3 rot = mat3(c, 0., -s, 0., 1., 0., s, 0., c);
   vec4 p = uModel * vec4(rot * q + aI.xyz, 1.);
   vP = p.xyz;
-  vN = mat3(uModel) * (rot * aN);
+  vN = mat3(uModel) * (rot * m);
   vO = aP;
-  vM = vec4(aM, aJ.xz, aI.w);
+  vM = vec4(aM, aJ.x, uMotion == 4 ? .55 : uMotion == 1 || uMotion == 2 ? 0. : aJ.z, aI.w);
   gl_Position = uVP * p;
 }`;
 
@@ -370,10 +407,15 @@ const meshFS = `${HEAD}${FRAME}${ATMOSPHERE}${LIGHT}
 in vec3 vP, vN, vO;
 in vec4 vM;
 uniform float uHeld; // 1 for the lantern and hand in front of the eye
+uniform sampler2D uView; // what the painter paints, or what the mirror sees
+uniform int uShown;      // 0 nothing, 1 the painting, 2 the mirror
+uniform vec4 uPicture;   // where the picture is on the easel
+uniform vec2 uSize;
 out vec4 oC;
+bool is(float k) { return abs(vM.x - k) < .5; }
 void main() {
   vec3 n = normalize(vN), v = normalize(uCam - vP);
-  if (dot(n, v) < 0. && vM.x > .5 && vM.x < 1.5) n = -n;
+  if (dot(n, v) < 0. && (is(1.) || vM.x > 3.5)) n = -n;
   float edge = 0.;
   if (vM.y > 0.) {
     float k = texture(uNoise, vO.xy * vec2(1.6, .9) + vO.z * .8).g * .55 + texture(uNoise, vO.zy * 5.).b * .3 + .12;
@@ -384,10 +426,51 @@ void main() {
   if (vM.x > .5 && vM.x < 1.5) {
     // Glass, lit from inside by the flame.
     float rim = 1. - abs(dot(n, v)), glow = exp(-pow((vO.y + .188) * 24., 2.));
-    c = WHITE * vM.z * (.035 + .26 * glow + rim * rim * .22) + vec3(.012, .009, .009) + vec3(.10, .003, .004) * rim * uSky.x;
+    c = WHITE * vM.z * (.035 + .26 * glow + rim * rim * .22) + vec3(.012, .009, .009) + tone(vec3(.10, .003, .004)) * rim * uSky.x;
+  } else if (is(8.)) {
+    // The only blue there is.
+    c = vec3(.045, .20, .52) * (.10 + 2.6 * vM.z);
+  } else if (is(10.)) {
+    // Through the door: whichever world this is not.
+    float n = texture(uNoise, vO.xy * .23 + vec2(uTime * .012, -uTime * .02)).r;
+    oC = vec4(mix(vec3(1.18, 1.14, 1.10), vec3(.86, .0015, .006), uPale) * (.72 + .5 * n) * vM.z, 1.);
+    return;
+  } else if (is(6.)) {
+    vec2 u = (vO.xy - uPicture.xy) / uPicture.zw;
+    vec4 dab = texture(uNoise, u * vec2(3.1, 1.7)), fine = texture(uNoise, u * vec2(23., 13.));
+    vec3 pic = vec3(.30, .004, .006) * (.5 + u.y);
+    if (uShown == 1) pic = texture(uView, u + (dab.rg - .5) * vec2(.010, .016) + (fine.rg - .5) * .006).rgb;
+    // Thick paint at the edges, where it isn't finished.
+    vec2 e = min(u, 1. - u);
+    float bare = smoothstep(.035 + .05 * dab.g, .02 + .05 * dab.g, min(e.x * 1.78, e.y));
+    pic = mix(pic * (.86 + .3 * fine.g), vec3(.42, .39, .36), bare);
+    float l = lit(vP, normalize(n + (fine.rgb - .5) * .25), .3, 0.);
+    oC = vec4(inFog(pic * (.22 + .75 * min(l, 1.3)), vP), 1.);
+    return;
+  } else if (is(9.)) {
+    vec3 r = reflect(-v, n);
+    vec3 seen = uShown == 2 ? texture(uView, gl_FragCoord.xy / uSize).rgb : sky(r) * .5;
+    float old = texture(uNoise, vO.xy * .9).r, spots = smoothstep(.70, .86, texture(uNoise, vO.xy * 2.7 + .2).g);
+    seen = seen * vec3(.84, .79, .78) * (1. - .75 * spots * old) + vec3(.004, .003, .003);
+    oC = vec4(inFog(seen, vP), 1.);
+    return;
   } else {
-    vec3 alb = vM.x < .5 ? vec3(.055) : vM.x < 2.5 ? vec3(.030, .026, .027) : vec3(.115, .098, .092);
-    float gloss = vM.x < .5 ? 60. : vM.x < 2.5 ? 6. : 22., shine = vM.x < .5 ? .55 : vM.x < 2.5 ? .03 : .10;
+    vec3 alb = vec3(.055);
+    float gloss = 60., shine = .55;
+    if (is(2.)) { alb = vec3(.030, .026, .027); gloss = 6.; shine = .03; }
+    else if (is(3.)) { alb = vec3(.115, .098, .092); gloss = 22.; shine = .10; }
+    else if (is(4.)) { alb = vec3(.46, .425, .395) * (.78 + .4 * texture(uNoise, vO.xz * .8 + vO.y).r); gloss = 14.; shine = .03; }
+    else if (is(5.)) { alb = vec3(.085, .050, .040) * (.55 + .9 * texture(uNoise, vec2(vO.x + vO.z, vO.y * .22 + vO.z * .3) * 2.1).g); gloss = 34.; shine = .12; }
+    else if (is(7.)) { alb = vec3(.085, .076, .078) * (.35 + 1.1 * texture(uNoise, vO.zy * vec2(.05, .16) + vO.x * .02).g) * mix(2.1, .8, smoothstep(-1.9, -.2, vO.y)); gloss = 18.; shine = .20; }
+    else if (is(11.)) { alb = vec3(.36, .003, .009); gloss = 46.; shine = .5; }
+    else if (is(12.) || is(13.)) {
+      // Pale fur, darkening into the points; or feathers.
+      float k = smoothstep(12.1, 12.95, vM.x);
+      alb = mix(vec3(.33, .285, .24) * mix(1.15, .62, smoothstep(.02, -.16, vO.z)), vec3(.015, .013, .0135), k);
+      gloss = 14.; shine = .02 + .06 * k;
+    }
+    else if (is(14.)) { alb = vec3(.20, .185, .175) * (.5 + .9 * texture(uNoise, vO.xy * 1.3 + vO.z).g); gloss = 10.; shine = .02; }
+    else if (is(15.)) { alb = mix(vec3(.50, .47, .45), vec3(.10, .09, .095), smoothstep(-.02, .03, vO.y)); gloss = 30.; shine = .8; }
     if (uHeld > .5) {
       vec3 l = uL[0].xyz - vP;
       float r2 = dot(l, l);
@@ -398,20 +481,22 @@ void main() {
       float a = uL[0].w * .062 / (r2 + .014), k = dot(n, l);
       c = WHITE * a * (alb * (max(0., k * .85 + .15)) * (.8 + .4 * cloth) * weave * 1.5 + shine * pow(max(0., dot(n, normalize(l + v))), gloss) * .5);
       float rim = pow(1. - max(dot(n, v), 0.), 3.);
-      c += alb * ambient(n) * 9. + rim * vec3(.05, .002, .003) * uSky.x * (n.y * .4 + .6);
+      c += alb * ambient(n) * 9. + rim * tone(vec3(.05, .002, .003)) * uSky.x * (n.y * .4 + .6);
       oC = vec4(c, 1.);
       return;
     }
     // Under the hat there is nothing to see.
-    if (vM.x > 1.5) alb *= .55 * (1. - .85 * smoothstep(1.53, 1.58, vO.y) * smoothstep(1.71, 1.69, vO.y));
-    c = WHITE * alb * min(lit(vP, n, .2, 0.), 3.) * 1.7 + alb * ambient(n) * 5.;
+    if (is(2.) || is(3.)) alb *= .55 * (1. - .85 * smoothstep(1.53, 1.58, vO.y) * smoothstep(1.71, 1.69, vO.y));
+    float l = min(lit(vP, n, .2, 0.), 3.);
+    // Pale things right by the lantern keep their shape.
+    c = WHITE * alb * (vM.x > 3.5 ? 1.05 * l / (1. + l * .75) * 1.35 : 1.7 * l) + alb * ambient(n) * (vM.x > 3.5 ? 3. : 5.);
     for (int i = 0; i < 2; i++) {
       vec3 l = uL[i].xyz - vP;
       float r2 = dot(l, l);
       c += WHITE * shine * uL[i].w / (.6 + r2 * .3) * pow(max(0., dot(n, normalize(normalize(l) + v))), gloss) * .5;
     }
     float rim = pow(1. - max(dot(n, v), 0.), 4.);
-    c += rim * vec3(.035, .001, .002) * uSky.x;
+    c += rim * tone(vec3(.035, .001, .002)) * uSky.x;
   }
   c += WHITE * edge * 1.6 * smoothstep(0., .1, vM.y);
   oC = vec4(inFog(c, vP), 1.);
@@ -456,19 +541,20 @@ void main() {
 }`;
 
 const dustFS = `${HEAD}
+uniform float uPale;
 in float vA;
 out vec4 oC;
 void main() {
   vec2 q = gl_PointCoord * 2. - 1.;
   float a = smoothstep(1., .15, dot(q, q)) * vA;
-  oC = vec4(vec3(1., .93, .90) * a, 0.);
+  oC = vec4(vec3(1., .93, .90) * a * (1. - uPale), min(1., a * uPale * 1.5)); // ash, in the white
 }`;
 
 // Glowing things: flames, lamp haloes, the far lights.
 const glowVS = `${HEAD}${FRAME}
 layout(location = 0) in vec2 aQ;
 layout(location = 1) in vec4 aI;  // position, size
-layout(location = 2) in vec4 aJ;  // strength, kind (0 light, 1 flame, 2 waits for the wave, 3 ember), random, -
+layout(location = 2) in vec4 aJ;  // strength, kind (0 light, 1 flame, 2 waits for the wave, 3 ember, 4 blue), random, -
 uniform vec3 uRayX, uRayY;
 uniform vec4 uWave;               // where the last lamp was lit, how far its light has run
 out vec2 vQ;
@@ -511,7 +597,7 @@ void main() {
     return;
   }
   float a = (exp(-r * r * 420.) * 1.5 + exp(-r * 8.) * .40 + exp(-r * 3.2) * .055) * smoothstep(1., .55, r);
-  vec3 tint = vA.y > 2.5 ? vec3(1., .16, .07) : vec3(1., .90, .86);
+  vec3 tint = vA.y > 3.5 ? vec3(.12, .46, 1.) : vA.y > 2.5 ? vec3(1., .16, .07) : vec3(1., .90, .86);
   oC = vec4(tint * a * vA.x, 0.);
 }`;
 
@@ -546,7 +632,63 @@ void main() {
   float l = length(d);
   d /= l;
   a *= smoothstep(.05, .35, abs(d.x)) * smoothstep(22., 80., l);
-  oC = vec4(sky(d) * 1.12 + vec3(.012, .009, .009) * uSky.x, a);
+  oC = vec4(sky(d) * 1.12 + vec3(.012, .009, .009) * uSky.x, a * (1. - uSea.y));
+}`;
+
+// The tide. A mirror from above; from below, a bright round window with the dark all about it.
+const waterVS = `${HEAD}${FRAME}
+layout(location = 0) in vec2 aQ;
+out vec3 vP;
+void main() {
+  vP = vec3(uCam.x + aQ.x * 1400., uSea.x, uCam.z + aQ.y * 1400.);
+  gl_Position = uVP * vec4(vP, 1.);
+}`;
+
+const waterFS = `${HEAD}${FRAME}${ATMOSPHERE}
+uniform sampler2D uView; // the world upside down, when there is one
+uniform int uShown;
+uniform vec2 uSize;
+in vec3 vP;
+out vec4 oC;
+void main() {
+  vec3 v = vP - uCam;
+  float d = length(v);
+  v /= d;
+  vec2 a = vP.xz * .021 + uTime * vec2(.006, .004), b = vP.xz * .083 - uTime * vec2(.011, -.007), c2 = vP.xz * .31 + uTime * vec2(.02, .013);
+  vec2 w = (texture(uNoise, a).rg - .5) * .5 + (texture(uNoise, b).gr - .5) * .55 + (texture(uNoise, c2).rg - .5) * .5 * exp(-d * .05);
+  float calm = 1. / (1. + d * .012);
+  vec3 c;
+  float alpha;
+  if (v.y < 0.) {
+    vec3 n = normalize(vec3(w.x * .34 * calm, 1., w.y * .34 * calm));
+    vec3 r = reflect(v, n);
+    r.y = abs(r.y);
+    float fres = .10 + .90 * pow(1. - max(dot(-v, n), 0.), 4.);
+    vec3 seen = sky(r);
+    if (uShown == 3) {
+      // Long wavering reflections, like anything tall standing in still water.
+      vec2 u = gl_FragCoord.xy / uSize + n.xz * vec2(.16, .42) / (1. + d * .03);
+      seen = min(texture(uView, clamp(u, .002, .998)).rgb, 1.6);
+    }
+    c = mix(tone(vec3(.022, .0010, .0014)) * uSky.x, seen * .92, fres);
+    for (int i = 0; i < 3; i++) {
+      if (uL[i].w <= 0.) continue;
+      vec3 l = uL[i].xyz - vP;
+      float r2 = dot(l, l);
+      c += vec3(1., .95, .9) * uL[i].w * pow(max(0., dot(r, l * inversesqrt(r2))), 90.) * .5 / (1. + r2 * .02);
+    }
+    alpha = mix(.86, 1., fres);
+  } else {
+    vec3 n = normalize(vec3(w.x * .62, -1., w.y * .62));
+    float up = dot(v, -n), window = smoothstep(.50, .86, up);
+    vec3 out_ = refract(v, n, 1.33);
+    if (dot(out_, out_) < .01) out_ = vec3(v.x, .05, v.z);
+    float net = pow(texture(uNoise, vP.xz * .06 + w * .10).a, 3.);
+    c = mix(sky(vec3(v.x, -v.y, v.z)) * .55, sky(normalize(vec3(out_.x, abs(out_.y) * .5, out_.z))) * 1.5 + tone(vec3(.5, .02, .02)) * net * uSky.x * .8, window);
+    alpha = mix(.90, .97, window);
+  }
+  float f = 1. - exp(-pow(d / uFog.x, uFog.y));
+  oC = vec4(mix(c, sky(v), f) + halos(v, d), alpha);
 }`;
 
 // ---------------------------------------------------------------- post
@@ -561,7 +703,7 @@ void main() {
 const downFS = `${HEAD}
 uniform sampler2D uTex;
 uniform vec2 uTexel;
-uniform float uFirst;
+uniform float uFirst, uPale;
 in vec2 vU;
 out vec4 oC;
 vec3 tap(vec2 o) {
@@ -569,7 +711,7 @@ vec3 tap(vec2 o) {
   if (uFirst > .5) {
     // Only white light blooms; the red stays flat. Weighting stops single hot pixels from flickering.
     float w = min(c.r, min(c.g, c.b));
-    c = c * smoothstep(.10, .9, w);
+    c = c * smoothstep(mix(.10, .72, uPale), mix(.9, 1.5, uPale), w);
     c /= 1. + max(c.r, c.g) * .22;
   }
   return c;
@@ -639,6 +781,7 @@ export const SOURCES = {
   dust: [dustVS, dustFS],
   glow: [glowVS, glowFS],
   mist: [mistVS, mistFS],
+  water: [waterVS, waterFS],
   down: [quadVS, downFS],
   up: [quadVS, upFS],
   final: [quadVS, finalFS],

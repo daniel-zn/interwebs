@@ -29,6 +29,7 @@
       <button id="begin" type="button">Walk</button>
     </section>
 
+    <p id="place" class="place" role="status" aria-live="polite"></p>
     <p id="line" class="line" role="status" aria-live="polite"></p>
     <p id="hint" class="hint" aria-hidden="true"></p>
     <ol id="lamps" class="lamps" aria-label="Lamps lit" hidden></ol>
@@ -49,10 +50,12 @@
         <button id="mute" class="quiet" type="button" aria-pressed="false">Sound on</button>
         <button id="restart" class="quiet" type="button">Start again</button>
       </div>
+      <div class="noticed" hidden><p class="count"></p><ul></ul></div>
     </section>
 
     <section id="ending" class="title ending" hidden>
       <h2>The Lamplighter</h2>
+      <div class="noticed" hidden><p class="count"></p><ul></ul></div>
       <button id="again" type="button">Walk again</button>
     </section>
     <button id="menu" class="menu" type="button" aria-label="Pause" hidden>

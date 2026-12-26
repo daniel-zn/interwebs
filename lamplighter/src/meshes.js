@@ -129,7 +129,9 @@ export function furMesh({ edge, face, top, height, width, seed, maxDepth, even =
 }
 
 // ---------------------------------------------------------------- lathes and tubes
-// Object meshes carry position, normal, material: 0 iron, 1 glowing glass, 2 cloth, 3 glove.
+// Object meshes carry position, normal, material: 0 iron, 1 glowing glass, 2 cloth, 3 glove, 4 linen and
+// china, 5 wood, 6 the painter's canvas, 7 hide, 8 blue eyes, 9 mirror, 10 what is behind the door,
+// 11 red, 12 pale fur, 13 feathers, 14 stone, 15 scales.
 export class Model {
   constructor() {
     this.v = [];
@@ -181,6 +183,84 @@ export class Model {
     return this;
   }
 
+  /** A box by its centre and size, optionally turned (about Y, then tipped about its own X). */
+  box(at, size, mat, yaw = 0, tip = 0) {
+    const [cy, sy, ct, st] = [Math.cos(yaw), Math.sin(yaw), Math.cos(tip), Math.sin(tip)];
+    const turn = ([x, y, z]) => {
+      const y1 = y * ct - z * st, z1 = y * st + z * ct;
+      return [x * cy + z1 * sy, y1, -x * sy + z1 * cy];
+    };
+    for (let k = 0; k < 3; k++) {
+      for (const d of [-1, 1]) {
+        const base = this.v.length / 7, n = [0, 0, 0];
+        n[k] = d;
+        const N = turn(n);
+        for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          const q = [0, 0, 0];
+          q[k] = (d * size[k]) / 2;
+          q[(k + 1) % 3] = (a * size[(k + 1) % 3]) / 2;
+          q[(k + 2) % 3] = (b * size[(k + 2) % 3]) / 2;
+          const p = turn(q);
+          this.v.push(at[0] + p[0], at[1] + p[1], at[2] + p[2], ...N, mat);
+        }
+        this.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+    }
+    return this;
+  }
+
+  /** A sheet from fn(u, v) => point, with u and v from 0 to 1. Normals follow the shape. mat may be a function of (u, v). */
+  sheet(nu, nv, fn, mat) {
+    const base = this.v.length / 7, e = 1e-3;
+    for (let j = 0; j <= nv; j++) {
+      for (let i = 0; i <= nu; i++) {
+        const u = i / nu, v = j / nv, p = fn(u, v);
+        const du = sub(fn(Math.min(1, u + e), v), fn(Math.max(0, u - e), v)), dv = sub(fn(u, Math.min(1, v + e)), fn(u, Math.max(0, v - e)));
+        let n = cross(du, dv);
+        if (Math.hypot(...n) < 1e-12) n = [0, 1, 0];
+        this.v.push(...p, ...norm(n), typeof mat === 'function' ? mat(u, v) : mat);
+      }
+    }
+    for (let j = 0; j < nv; j++) {
+      for (let i = 0; i < nu; i++) {
+        const a = base + j * (nu + 1) + i;
+        this.i.push(a, a + 1, a + nu + 2, a, a + nu + 2, a + nu + 1);
+      }
+    }
+    return this;
+  }
+
+  /** A body along Z from rings [z, y, rx, ry], smoothly joined. */
+  loft(rings, segments, rows, mat) {
+    const at = (t) => {
+      const x = clamp(t) * (rings.length - 1), i = Math.min(rings.length - 2, Math.floor(x)), k = x - i;
+      const [a, b, c, d] = [rings[Math.max(0, i - 1)], rings[i], rings[i + 1], rings[Math.min(rings.length - 1, i + 2)]];
+      return b.map((_, q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * k + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * k * k + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * k ** 3));
+    };
+    return this.sheet(segments, rows, (u, v) => {
+      const [z, y, rx, ry] = at(v), a = -u * Math.PI * 2;
+      return [Math.cos(a) * Math.max(rx, 1e-3), y + Math.sin(a) * Math.max(ry, 1e-3), z];
+    }, mat);
+  }
+
+  /** Little spikes standing out of what is already there: fur, feathers, grass. pick(p, n, mat) => length, or 0 for none. */
+  tufts(count, width, rand, pick, lean = [0, -0.4, 0]) {
+    const n = this.v.length / 7;
+    for (let k = 0; k < count; k++) {
+      const o = Math.floor(rand() * n) * 7, p = this.v.slice(o, o + 3), d = this.v.slice(o + 3, o + 6), mat = this.v[o + 6];
+      const l = pick(p, d, mat, rand);
+      if (!l) continue;
+      const dir = norm([d[0] + lean[0] + (rand() - 0.5) * 0.7, d[1] + lean[1] + (rand() - 0.5) * 0.7, d[2] + lean[2] + (rand() - 0.5) * 0.7]);
+      const side = norm(cross(dir, [rand() - 0.5, rand() - 0.5, rand() - 0.5]));
+      const base = this.v.length / 7, w = width * (0.6 + rand() * 0.8), h = l * (0.5 + rand());
+      for (const [a, b] of [[-w, 0], [w, 0], [0, h]]) {
+        this.v.push(p[0] + side[0] * a + dir[0] * b, p[1] + side[1] * a + dir[1] * b, p[2] + side[2] * a + dir[2] * b, ...d, mat);
+      }
+      this.i.push(base, base + 1, base + 2);
+    }
+    return this;
+  }
+
   add(mesh, scale = 1, at = [0, 0, 0]) {
     const base = this.v.length / 7;
     for (let k = 0; k < mesh.v.length; k += 7) {
@@ -195,7 +275,7 @@ export class Model {
   }
 }
 
-const arc = (n, fn) => Array.from({ length: n + 1 }, (_, i) => fn(i / n));
+export const arc = (n, fn) => Array.from({ length: n + 1 }, (_, i) => fn(i / n));
 
 /** A storm lantern hanging from its handle at the origin. Flame at y = -0.185. */
 export function lanternModel(fine = true) {
@@ -245,7 +325,7 @@ export const LAMP_HOOK = [0, 2.56, 0.62];
 
 // ---------------------------------------------------------------- sculpting
 /** Naive surface nets over a distance function. */
-function surfaceNets(sdf, lo, hi, cell, matOf) {
+export function surfaceNets(sdf, lo, hi, cell, matOf) {
   const n = [0, 1, 2].map((k) => Math.ceil((hi[k] - lo[k]) / cell) + 1);
   const [nx, ny, nz] = n;
   const field = new Float32Array(nx * ny * nz);
@@ -304,12 +384,12 @@ function surfaceNets(sdf, lo, hi, cell, matOf) {
   return m;
 }
 
-const smin = (a, b, k) => {
+export const smin = (a, b, k) => {
   const h = clamp(0.5 + (0.5 * (b - a)) / k);
   return b + (a - b) * h - k * h * (1 - h);
 };
 /** Capsule with a different radius at each end. */
-const cone = (x, y, z, a, b, ra, rb) => {
+export const cone = (x, y, z, a, b, ra, rb) => {
   const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2];
   const px = x - a[0], py = y - a[1], pz = z - a[2];
   const h = clamp((px * bx + py * by + pz * bz) / (bx * bx + by * by + bz * bz));

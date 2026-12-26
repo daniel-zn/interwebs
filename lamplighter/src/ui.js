@@ -2,8 +2,15 @@
 const $ = (id) => document.getElementById(id);
 
 export function createUI(input) {
-  const line = $('line'), hint = $('hint'), lamps = $('lamps');
-  let lineTimer, lampTimer, hintTimer;
+  const line = $('line'), hint = $('hint'), lamps = $('lamps'), place = $('place');
+  let lineTimer, lampTimer, hintTimer, placeTimer;
+  // What has been noticed is remembered from one walk to the next.
+  const KEY = 'lamplighter.noticed';
+  let known = [];
+  try {
+    known = JSON.parse(localStorage.getItem(KEY)) ?? [];
+    if (!Array.isArray(known)) known = [];
+  } catch { /* nothing kept */ }
   for (let i = 0; i < 7; i++) lamps.append(document.createElement('li'));
 
   const ui = {
@@ -15,6 +22,34 @@ export function createUI(input) {
         line.classList.add('on');
         lineTimer = setTimeout(() => line.classList.remove('on'), seconds * 1000);
       }, delay * 1000 + 60);
+    },
+    /** Black words, on the other side of the door. */
+    pale(on) {
+      document.body.classList.toggle('pale', on);
+    },
+    place(name) {
+      clearTimeout(placeTimer);
+      place.textContent = name;
+      place.classList.add('on');
+      placeTimer = setTimeout(() => place.classList.remove('on'), 5200);
+    },
+    noticed(list) {
+      const seen = list.filter((c) => c.seen || known.includes(c.id));
+      known = seen.map((c) => c.id);
+      try {
+        localStorage.setItem(KEY, JSON.stringify(known));
+      } catch { /* not kept */ }
+      for (const box of document.querySelectorAll('.noticed')) {
+        box.hidden = !seen.length;
+        box.querySelector('.count').textContent = seen.length === list.length ? 'You noticed everything' : `Noticed, ${seen.length} of ${list.length}`;
+        box.querySelector('ul').replaceChildren(...list.map((c) => {
+          const li = document.createElement('li'), found = known.includes(c.id);
+          li.textContent = found ? c.name : '· · ·';
+          if (!found) li.setAttribute('aria-label', 'Not noticed yet');
+          li.classList.toggle('missed', !found);
+          return li;
+        }));
+      }
     },
     hint(text, seconds) {
       clearTimeout(hintTimer);
@@ -40,7 +75,9 @@ export function createUI(input) {
         ? 'Drag on the left to walk, on the right to look. Hold the lantern to raise it'
         : 'W A S D to walk, mouse to look, hold click to raise the lantern', 9);
     },
-    ending() {
+    ending(list) {
+      line.classList.remove('on');
+      if (list) ui.noticed(list);
       const e = $('ending');
       document.exitPointerLock?.(); // or the button could never be clicked
       $('menu').hidden = true;
@@ -50,10 +87,11 @@ export function createUI(input) {
       document.body.classList.remove('playing');
     },
     reset() {
-      for (const el of [line, hint, lamps]) el.classList.remove('on');
+      for (const el of [line, hint, lamps, place]) el.classList.remove('on');
       clearTimeout(lineTimer);
       clearTimeout(lampTimer);
       clearTimeout(hintTimer);
+      clearTimeout(placeTimer);
       lamps.hidden = true;
       lamps.setAttribute('aria-label', 'Lamps lit');
       for (const li of lamps.children) li.classList.remove('lit');
