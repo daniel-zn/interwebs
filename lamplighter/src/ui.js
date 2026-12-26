@@ -52,7 +52,11 @@ export function createUI(input) {
     reset() {
       for (const el of [line, hint, lamps]) el.classList.remove('on');
       clearTimeout(lineTimer);
+      clearTimeout(lampTimer);
       clearTimeout(hintTimer);
+      lamps.hidden = true;
+      lamps.setAttribute('aria-label', 'Lamps lit');
+      for (const li of lamps.children) li.classList.remove('lit');
       $('ending').hidden = true;
       $('menu').hidden = true;
       $('title').classList.remove('gone');
