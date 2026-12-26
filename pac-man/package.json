@@ -12,6 +12,6 @@
     "check": "npm test && node tests/maze-art.mjs && npm run size && npm run play"
   },
   "devDependencies": {
-    "playwright-core": "1.56.1"
+    "playwright-core": "1.63.0"
   }
 }
