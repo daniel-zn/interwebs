@@ -44,7 +44,7 @@ async function start() {
     canvas.focus({ preventScroll: true });
     lock();
   };
-  const setPaused = (on) => {
+  const setPaused = (on, resumeLock = true) => {
     if (on === paused || (on && !['walk', 'fall', 'dive'].includes(game.phase))) return;
     paused = on;
     $('pause').hidden = !on;
@@ -54,7 +54,7 @@ async function start() {
     if (on) {
       document.exitPointerLock?.();
       $('resume').focus({ preventScroll: true });
-    } else {
+    } else if (resumeLock) {
       canvas.focus({ preventScroll: true });
       lock();
     }
@@ -86,7 +86,7 @@ async function start() {
   $('menu').addEventListener('click', () => setPaused(true));
   $('mute').addEventListener('click', () => setMuted((muted = !muted)));
   $('restart').addEventListener('click', () => {
-    setPaused(false);
+    setPaused(false, false);
     document.exitPointerLock?.();
     game.reset();
     sound.reset();
