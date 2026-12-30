@@ -251,8 +251,9 @@ const COLOUR = {
     float lum0 = dot(diffuseColor.rgb, vec3(.3, .55, .15)) * uGain;
     // The strands that catch the light are the ones that have gone grey.
     float dye_ = smoothstep(-.22, .22, lum0 + (texture2D(uGrunge, vMapUv * 5.).g - .5) * .9 - mix(1.9, .35, uGrey.x)) * step(.001, uGrey.x);
-    diffuseColor.rgb = mix(uTint, vec3(uGrey.y) * vec3(1., .97, .92), dye_) * (.10 + .90 * pow(max(lum0, 0.), 1.15));`,
-  fine: 'diffuseColor.rgb = uTint;',
+    diffuseColor.rgb = mix(uTint, vec3(uGrey.y) * vec3(1.06, .96, .82), dye_) * (.10 + .90 * pow(max(lum0, 0.), 1.15));
+    diffuseColor.rgb *= .50 + texture2D(uGrunge, vMapUv * vec2(29., 1.7)).r * .62 + texture2D(uGrunge, vMapUv * vec2(83., 2.3) + .4).g * .42;`,
+  fine: 'diffuseColor.rgb = uTint * vec3(1.08, 1., .88) * (.55 + .9 * texture2D(uGrunge, vMapUv * vec2(31., 47.)).r) * mix(1.25, .8, diffuseColor.a); diffuseColor.a = smoothstep(.04, .80, diffuseColor.a);',
   eye: `
     // Look in through the cornea to where the iris is, a couple of millimetres behind it.
     vec3 e_ = vEye * uRelief, n_ = normalize(vec3(e_.xy, e_.z - mix(0., .34, smoothstep(.70, .86, e_.z)))), s_ = normalize(vSee);
@@ -261,12 +262,14 @@ const COLOUR = {
     float r_ = length(h_) / .452;
     vIris = smoothstep(1.03, .95, r_) * smoothstep(.55, .75, e_.z);
     vec2 at_ = h_ / .452; float l0 = max(length(at_), 1e-4);
-    float pupil = .30, wide = l0 < pupil ? l0 * .33 / pupil : .33 + (l0 - pupil) * .67 / (1. - pupil);
+    float pupil = .36, wide = l0 < pupil ? l0 * .33 / pupil : .33 + (l0 - pupil) * .67 / (1. - pupil);
     vec3 iris = textureLod(map, vec2(.2896, .2905) + at_ / l0 * wide * .1135, 0.).rgb;
-    iris = pow(iris, vec3(1.15)) * mix(.95, .22, smoothstep(.70, 1.0, l0)) * mix(.05, 1., smoothstep(pupil * .85, pupil * 1.08, l0));
+    // Hardly anybody's eyes are as blue as they think. They're grey, mostly, and browner towards the middle.
+    float il_ = dot(iris, vec3(.3, .55, .15)); iris = mix(vec3(il_) * mix(vec3(1.30, 1.02, .72), vec3(1.05, 1., .93), smoothstep(.36, .72, l0)), iris, .34);
+    iris = pow(iris, vec3(1.10)) * mix(1.05, .16, smoothstep(.66, 1.0, l0)) * mix(.008, 1., smoothstep(pupil * .88, pupil * 1.06, l0));
     float a_ = acos(clamp(e_.z / length(e_), -1., 1.)) / .646;
     vec3 white = textureLod(map, vec2(.2896, .2905) + normalize(e_.xy + 1e-5) * .26 * (1. - exp(-pow(a_, 1.5))), 0.).rgb;
-    white = mix(vec3(dot(white, vec3(.33))), white, 1.2) * vec3(1.18, 1.10, 1.04);
+    white = mix(vec3(dot(white, vec3(.33))), white, 1.2) * vec3(1.20, 1.08, .97);
     white *= mix(.52, 1., smoothstep(.98, 1.16, length(e_.xy) / .452));
     // What the lids do about it: the top one keeps the rain off and the light too, and along the bottom one it's wet.
     vec3 o_ = vHead * uRelief, x_ = vec3(1., o_.x, o_.x * o_.x);
@@ -342,7 +345,7 @@ const ROUGH = {
 };
 
 function surface(h, map, normal, tier, dye) {
-  const kind = h.kind, set = { tint: null, rough: 0.9, shine: 1, relief: 0.5, pore: 0.22, metal: 0, gain: 2.2, grey: [0, 0], cut: 0.35, weave: 1, calm: kind === 'skin' || kind === 'eye' ? 0.62 : 0.45, ...h.set };
+  const kind = h.kind, set = { tint: null, rough: 0.9, shine: 1, relief: 0.5, pore: 0.22, metal: 0, gain: 2.2, grey: [0, 0], cut: 0.35, weave: 1, calm: kind === 'eye' ? 0.3 : kind === 'skin' ? 0.62 : 0.45, ...h.set };
   const see = kind === 'hair' || kind === 'fine';
   // What changes from one moment to the next: how far up each arm is, and where the lids have got to.
   const live = { uUp: { value: new T.Vector2() }, uLidU: { value: [0, 1].map(() => new T.Vector3(0.5, 0, -0.3)) }, uLidL: { value: [0, 1].map(() => new T.Vector3(-0.4, 0, 0.3)) }, uLook: { value: new T.Vector3() }};
@@ -354,7 +357,7 @@ function surface(h, map, normal, tier, dye) {
   }
   const m = new T.MeshStandardMaterial({
     map, normalMap: normal, roughness: set.rough, metalness: set.metal, side: ['hair', 'fine', 'cloth', 'prop'].includes(kind) ? T.DoubleSide : T.FrontSide,
-    alphaTest: kind === 'fine' ? (/lash/.test(h.name) ? 0.45 : 0.36) : see ? set.cut : 0, alphaToCoverage: see && tier !== 'low',
+    alphaTest: kind === 'fine' ? 0.02 : see ? set.cut : 0, alphaToCoverage: kind === 'hair' && tier !== 'low', transparent: kind === 'fine', depthWrite: kind !== 'fine',
   });
   m.userData.live = live;
   if (normal) m.normalScale.set(set.bump ?? 1, set.bump ?? 1);
@@ -407,7 +410,7 @@ function surface(h, map, normal, tier, dye) {
         }
         #ifdef USE_ENVMAP
         // What's behind you, in their buttons.
-        reflectedLight.indirectSpecular *= vMask.x * ${kind === 'prop' ? '1.' : 'min(uShine, 1.6)'};
+        reflectedLight.indirectSpecular *= vMask.x * ${kind === 'prop' ? '1.' : `min(uShine, 1.6)${kind === 'eye' ? ' * mix(.75, .40, vIris)' : ''}`};
         #else
         {
           vec3 r_ = reflect(-geometryViewDir, normal);
