@@ -1,5 +1,6 @@
 import * as T from '../vendor/three.js';
 import { Sound } from './audio.js';
+import { pack, unpack } from './code.js';
 import { bleed } from './bleed.js';
 import { Person } from './people.js';
 import { Game } from './game.js';
@@ -29,7 +30,7 @@ function sorry(text) {
 const load = () => {
   try {
     const l = JSON.parse(localStorage.getItem(KEEP) ?? '[]');
-    return Array.isArray(l) ? l.filter((w) => typeof w?.name === 'string') : [];
+    return Array.isArray(l) ? l.filter((w) => typeof w?.name === 'string' && /^data:image\/jpeg/.test(w.img ?? '')) : [];
   } catch {
     return [];
   }
@@ -52,6 +53,16 @@ function surroundings(renderer, outside) {
   cam.update(renderer, s);
   return rt.texture;
 }
+
+/** What the keys do while there's a long arm in your hands. */
+const TOOLKEYS = { KeyR: ['undo'], Backspace: ['undo'], KeyF: ['hand'], KeyX: ['done'], BracketLeft: ['wide', -0.08], BracketRight: ['wide', 0.08], Minus: ['wide', -0.08], Equal: ['wide', 0.08], KeyT: ['next', 1] };
+
+/** The same on a gamepad: B, X, Y, the right shoulder and the cross. */
+const TOOLPAD = { 1: ['done'], 2: ['undo'], 3: ['next', 1], 5: ['next', 1], 12: ['hand'], 14: ['wide', -0.08], 15: ['wide', 0.08] };
+
+/** And what they do while you've got your hands on the wheels. */
+const MAKEKEYS = { KeyW: ['wheel', -1], ArrowUp: ['wheel', -1], KeyS: ['wheel', 1], ArrowDown: ['wheel', 1], KeyA: ['turn', -1], ArrowLeft: ['turn', -1], KeyD: ['turn', 1], ArrowRight: ['turn', 1], KeyR: ['any'], KeyX: ['leave'] };
+const MAKEPAD = { 12: ['wheel', -1], 13: ['wheel', 1], 14: ['turn', -1], 15: ['turn', 1], 2: ['any'], 0: ['done'], 1: ['leave'] };
 
 async function start() {
   let renderer;
@@ -113,7 +124,11 @@ async function start() {
     input.clear();
     sound.hush(on);
     if (on) {
-      const n = game.shift.seen.size;
+      const n = game.out.on ? 0 : game.shift.seen.size;
+      $('restart').textContent = game.out.on ? 'Back to the yard' : 'Start a new shift';
+      $('pause-title').textContent = game.out.on ? game.shift.world.name : 'Tea break';
+      $('resume').textContent = game.out.on ? 'Stay a bit' : 'Back to work';
+      $('link-out').textContent = 'Copy a link to here';
       $('seen').textContent = n ? `Curiosities noticed: ${n} of ${CURIOS.length}` : '';
       document.exitPointerLock?.();
       $('resume').focus({ preventScroll: true });
@@ -134,10 +149,16 @@ async function start() {
       return;
     }
     if (kind === 'touch') return;
+    if (kind === 'wheel') {
+      if (!paused && !game.make('turn', Math.sign(e))) game.tool('wide', e * 0.07);
+      return;
+    }
+    if (kind === 'pad' && !paused && MAKEPAD[e] && game.make(...MAKEPAD[e])) return;
+    if (kind === 'pad' && !paused && TOOLPAD[e] && game.tool(...TOOLPAD[e])) return;
     if (kind === 'pad') {
       if (e === 9) setPaused(!paused);
-      else if (game.phase === 'title') begin();
-      else if (game.phase === 'end' && e === 0) again();
+      else if (game.phase === 'title') sent ? visit(sent) : begin();
+      else if (game.phase === 'end' && e === 0) $('visit').click();
       else if (paused) setPaused(false);
       else if (e === 0 || e === 7) game.use();
       else if (e === 3 || e === 8) ui.toggleCard();
@@ -146,13 +167,33 @@ async function start() {
     const button = e.target.tagName === 'BUTTON';
     if (e.code === 'KeyM') setMuted(!muted);
     else if (e.code === 'Escape' || e.code === 'KeyP') setPaused(!paused);
-    else if (game.phase === 'title' && ['Enter', 'Space', 'KeyE'].includes(e.code) && !button) begin();
+    else if (game.phase === 'title' && ['Enter', 'Space', 'KeyE'].includes(e.code) && !button) sent ? visit(sent) : begin();
     else if (paused || !playing()) return;
-    else if (e.code === 'Tab' || e.code === 'KeyC') ui.toggleCard();
+    else if (MAKEKEYS[e.code] && game.make(...MAKEKEYS[e.code])) return;
+    else if (/^(Digit|Numpad)[1-4]$/.test(e.code) && game.tool('pick', e.code.at(-1) - 1)) return;
+    else if (TOOLKEYS[e.code] && game.tool(...TOOLKEYS[e.code])) return;
+    else if (e.code === 'Tab' || e.code === 'KeyC') game.out.on || ui.toggleCard();
     else if (['KeyE', 'Enter', 'Space'].includes(e.code) && !button) game.use();
   }
+  $('tools').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || paused) return;
+    if (b.dataset.tool) game.tool('pick', +b.dataset.tool);
+    else game.tool(b.dataset.do, +(b.dataset.by ?? 0));
+    canvas.focus({ preventScroll: true });
+  });
+  $('maker').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || paused) return;
+    if (b.dataset.make) game.make(b.dataset.make);
+    else {
+      game.make('wheel', +b.dataset.wheel, true);
+      game.make('turn', +b.dataset.by);
+    }
+    canvas.focus({ preventScroll: true });
+  });
   canvas.addEventListener('click', () => {
-    if (game.phase === 'title') begin();
+    if (game.phase === 'title') sent ? visit(sent) : begin();
     else if (!paused && playing() && !input.locked && !input.touch) {
       // No pointer lock here: a click that wasn't a drag is a hand.
       if (document.pointerLockElement === null && lockFailed && input.dragged < 6) game.use();
@@ -165,6 +206,7 @@ async function start() {
   $('resume').addEventListener('click', () => setPaused(false));
   $('menu').addEventListener('click', () => setPaused(true));
   $('next').addEventListener('click', () => {
+    if (game.out.on) return setPaused(true);
     ui.toggleCard();
     canvas.focus({ preventScroll: true });
   });
@@ -173,6 +215,7 @@ async function start() {
   const fresh = () => {
     game.worlds = worlds;
     game.reset();
+    game.code = null;
     ui.caption();
     ui.note();
     ui.prompt('', '');
@@ -186,10 +229,88 @@ async function start() {
     begin();
   };
   $('restart').addEventListener('click', () => {
+    const out = game.out.on;
     setPaused(false, false);
-    again();
+    if (out) yardAgain();
+    else again();
   });
   $('again').addEventListener('click', again);
+
+  // Going out to a finished one, by its code: your own, or somebody's link.
+  let sent = null;
+  const linkTo = (code) => `${location.origin}${location.pathname}#w=${code}`;
+  const visit = (code) => {
+    const w = unpack(code);
+    if (!w || !game.visit(w)) return;
+    $('title').classList.add('gone');
+    $('ending').hidden = true;
+    document.body.classList.add('playing', 'abroad');
+    $('menu').hidden = $('next').hidden = false;
+    game.code = code;
+    history.replaceState(null, '', `#w=${code}`);
+    ui.toggleCard(false);
+    canvas.focus({ preventScroll: true });
+    lock();
+  };
+  /** Back to the front page. */
+  const yardAgain = () => {
+    history.replaceState(null, '', location.pathname + location.search);
+    document.body.classList.remove('playing', 'abroad', 'aim');
+    document.exitPointerLock?.();
+    fresh();
+    game.phase = 'title';
+    game.see(0);
+    game.look(99);
+    game.fade = 0;
+    game.fadeTo = 1;
+    $('menu').hidden = $('next').hidden = true;
+    sent = null;
+    front();
+    $('title').classList.remove('gone');
+  };
+  const front = () => {
+    const code = location.hash.match(/^#w=([\w-]+)$/)?.[1], w = code && unpack(code);
+    sent = w ? code : null;
+    $('go').hidden = !w;
+    $('begin').classList.toggle('quiet', !!w);
+    $('begin').textContent = w ? 'Or build one' : 'Clock on';
+    $('go').textContent = w ? `Go and see ${w.name}` : 'Go and see it';
+    document.querySelector('.blurb').textContent = w ? `${w.name} was built here, and somebody’s sent you the way.` : location.hash.startsWith('#w=') ? 'That link’s lost a bit of itself on the way, so there’s no telling which world it was. You could always build one.' : 'It goes out tonight. It isn’t finished.';
+    const mine = worlds.filter((q) => q.code && unpack(q.code));
+    $('shelf').hidden = !mine.length;
+    $('worlds').replaceChildren(...mine.map((q) => {
+      const b = document.createElement('button'), i = document.createElement('img'), n = document.createElement('span');
+      b.type = 'button';
+      i.src = q.img;
+      i.alt = '';
+      n.textContent = q.name;
+      b.append(i, n);
+      b.addEventListener('click', () => visit(q.code));
+      return b;
+    }));
+  };
+  const copy = async (button, code) => {
+    try {
+      await navigator.clipboard.writeText(linkTo(code));
+      button.textContent = 'Link copied';
+    } catch {
+      history.replaceState(null, '', `#w=${code}`);
+      button.textContent = 'It’s in the address bar';
+    }
+  };
+  $('go').addEventListener('click', () => visit(sent));
+  $('visit').addEventListener('click', () => visit(game.code));
+  $('link').addEventListener('click', () => copy($('link'), game.code));
+  $('link-out').addEventListener('click', () => copy($('link-out'), game.code));
+  addEventListener('hashchange', () => game.phase === 'title' && front());
+  for (const [type, on] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false], ['pointerleave', false]]) {
+    $('sun').addEventListener(type, (e) => {
+      e.preventDefault();
+      input.hurrying = on;
+      $('sun').classList.toggle('on', on);
+    });
+  }
+  front();
 
   // Naming it.
   game.onName = () => {
@@ -284,11 +405,13 @@ async function start() {
     ui.prompt('', '');
     document.exitPointerLock?.();
     input.clear();
-    $('again').focus({ preventScroll: true });
+    $('visit').focus({ preventScroll: true });
+    game.code = pack(w);
+    $('link').textContent = 'Copy a link to it';
     const small = document.createElement('canvas');
     small.width = small.height = 192;
     small.getContext('2d').drawImage($('portrait'), 0, 0, 192, 192);
-    worlds = [...worlds, { name: w.name, img: small.toDataURL('image/jpeg', 0.82) }].slice(-6);
+    worlds = [...worlds, { name: w.name, img: small.toDataURL('image/jpeg', 0.82), code: game.code }].slice(-6);
     try {
       localStorage.setItem(KEEP, JSON.stringify(worlds));
     } catch { /* private window: they just won't be on the wall next time */ }
@@ -342,7 +465,7 @@ async function start() {
     game.touch = input.touch;
     const o = picture.mOut.uniforms;
     o.fade.value = game.fade;
-    o.exposure.value = 1.12 + (game.flash ?? 0) * 0.06;
+    o.exposure.value = (1.12 + (game.flash ?? 0) * 0.06) * game.out.eyes;
     renderer.info.reset();
     if (game.wantPhoto) {
       game.wantPhoto = false;

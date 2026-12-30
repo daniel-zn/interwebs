@@ -1,4 +1,4 @@
-"""What people put on, hold and grow: hats, spectacles, a clipboard, an umbrella, whiskers. All made here, from sums."""
+"""What people put on, hold and grow: hats, spectacles, mugs, seedlings, aprons, whiskers. All made here, from sums."""
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -17,14 +17,14 @@ class Solid:
     def __init__(self):
         self.v, self.u, self.t, self.c, self.m, self.n = [], [], [], [], [], 0
 
-    def add(self, v, u, t, colour, stuff='plain', metal=0.0, gloss=0.3):
+    def add(self, v, u, t, colour, stuff='plain', metal=0.0, gloss=0.3, glow=0.0):
         v = np.asarray(v, float)
         c = np.broadcast_to(rgb(colour) if isinstance(colour, int) else np.asarray(colour, float), (len(v), 3))
         self.v.append(v)
         self.u.append(np.asarray(u, float))
         self.t.append(np.asarray(t, int) + self.n)
         self.c.append(np.concatenate([c, np.full((len(v), 1), STUFF.index(stuff) / 255)], 1))
-        self.m.append(np.broadcast_to([metal, gloss, 0.0], (len(v), 3)))
+        self.m.append(np.broadcast_to([metal, gloss, glow], (len(v), 3)))
         self.n += len(v)
         return self
 
@@ -421,6 +421,231 @@ def garter(ring, c=0x7a1f1c, wide=0.014):
     out /= np.linalg.norm(out, axis=1, keepdims=True)
     s = Solid()
     s.grid([P + out * o + d * w for o, w in ((0.000, -wide / 2 - 0.001), (0.004, -wide / 2), (0.005, 0), (0.004, wide / 2), (0.0, wide / 2 + 0.001))], c, 'ribbon', rep=(6, 1), wrap=True, gloss=0.3)
+    return s
+
+def mug(at, axis, c=0xe4e0d2, band=0x24365c):
+    """Enamel, chipped, and tea. `axis` has right, up and towards you as columns."""
+    s = Solid()
+    k = dict(sides=28, axis=axis)
+    s.lathe([(0.0, -0.043), (0.036, -0.043), (0.0385, -0.040), (0.0395, 0.036), (0.0405, 0.040)], at, c, gloss=0.72, **k)
+    s.lathe([(0.0405, 0.040), (0.0415, 0.0425), (0.0400, 0.0435), (0.0385, 0.041)], at, band, gloss=0.75, **k)
+    s.lathe([(0.0385, 0.041), (0.0375, 0.024)], at, c, gloss=0.6, **k)
+    s.lathe([(0.0376, 0.026), (0.0, 0.026)], at, 0x3b1c0c, gloss=0.95, **k)
+    a = np.linspace(-1.35, 1.35, 11)
+    s.tube(np.stack([-(0.038 + np.cos(a) * 0.026), np.sin(a) * 0.027, 0 * a], 1) @ axis.T + at, 0.0042, band, 8, gloss=0.7)
+    for y, t, r in ((-0.030, 0.6, 0.004), (0.031, 2.2, 0.003), (-0.034, 3.9, 0.0045), (0.010, 5.0, 0.0022)):  # where it's been dropped
+        n = np.array([np.sin(t), 0, np.cos(t)])
+        x = np.cross([0, 1, 0], n)
+        e = rim(9)
+        q = [n * 0.0399 + [0, y, 0] + r * (1 + 0.35 * np.sin(e * 3 + t))[:, None] * (np.cos(e)[:, None] * x + np.sin(e)[:, None] * np.array([0, 1, 0]))]
+        s.grid(np.array([np.tile(n * 0.0401 + [0, y, 0], (9, 1)), q[0]]) @ axis.T + at, 0x1a1c22, wrap=True, flip=True, gloss=0.3)
+    return s
+
+
+def swatches(at, axis):
+    """Tonight's dawn, on cards, held by the bottom corner."""
+    s = Solid()
+    cols = [0x27305e, 0x4d3f78, 0x8a4a78, 0xc65f5f, 0xe58a4a, 0xf0b557, 0xf6dc9a]
+    for i, c in enumerate(cols):
+        t = (i - 3) * 0.19
+        R = np.array([[np.cos(t), np.sin(t), 0], [-np.sin(t), np.cos(t), 0], [0, 0, 1]])
+        z = (i - 3) * 0.0016
+        s.box((0.044, 0.150, 0.0011), at + axis @ (R @ [0, 0.060, z]), 0xece4d0, axis @ R, stuff='paper', gloss=0.1)
+        for sg in (1, -1):
+            g = [[[x, y, z + sg * 0.0008] for x in (-0.019, 0.019)] for y in (0.022, 0.131)]
+            s.grid(np.array(g) @ R.T @ axis.T + at, c, flip=sg < 0, gloss=0.25)
+    s.lathe([(0.0, 0.0085), (0.0042, 0.008), (0.0046, 0.0068), (0.0046, -0.0068), (0.0, -0.008)], at + axis @ [0, -0.006, 0], 0xb98a35, 12, np.stack([axis[:, 0], axis[:, 2], -axis[:, 1]], 1), metal=1.0, gloss=0.7)
+    return s
+
+
+def seedling(at, axis, seed=6):
+    """Something in a pot. It isn't sure what yet."""
+    s, r = Solid(), np.random.default_rng(seed)
+    k = dict(sides=24, axis=axis)
+    s.lathe([(0.0, -0.036), (0.0265, -0.036), (0.0355, 0.020), (0.0400, 0.020), (0.0415, 0.036), (0.0375, 0.037), (0.0355, 0.026)], at, 0x96593c, stuff='felt', gloss=0.12, **k)
+    s.lathe([(0.036, 0.028), (0.018, 0.032), (0.0, 0.033)], at, 0x2a1a10, stuff='felt', gloss=0.05, **k)
+    t = np.linspace(0, 1, 9)
+    stem = np.stack([0.010 * np.sin(t * 2.6), 0.030 + t * 0.105, 0.006 * np.sin(t * 4)], 1)
+    s.tube(stem @ axis.T + at, np.linspace(0.0026, 0.0014, 9), 0x6f9440, 7, gloss=0.3)
+    for j, (h, a, ln) in enumerate(((0.34, 0.4, 0.040), (0.42, 3.4, 0.043), (0.66, 1.9, 0.036), (0.74, 5.0, 0.036), (0.98, 0.9, 0.026), (1.0, 3.7, 0.022))):
+        p = np.array([np.interp(h, t, stem[:, i]) for i in range(3)])
+        d = np.array([np.sin(a), 0, np.cos(a)])
+        side = np.array([d[2], 0, -d[0]])
+        rows = []
+        for u in np.linspace(0, 1, 7):
+            w = ln * 0.36 * np.sin(np.pi * u ** 0.75) ** 0.9
+            q = p + d * ln * u + np.array([0, ln * (0.62 * u - 0.75 * u * u), 0])
+            rows.append([q - side * w + [0, w * 0.35, 0], q, q + side * w + [0, w * 0.35, 0]])
+        c = np.array(rgb(0x7fae4a)) * (0.85 + 0.25 * r.random())
+        for flip in (False, True):
+            s.grid((np.array(rows) - [0, 0.0004 * flip, 0]) @ axis.T + at, c * (0.8 if flip else 1), flip=flip, gloss=0.35)
+    tag = np.array([[[x, y, 0.024 + y * 0.12] for x in (-0.013, 0.004)] for y in (0.026, 0.072)])
+    for flip in (False, True):
+        s.grid((tag - [0, 0, 0.0008 * flip]) @ axis.T + at, 0xe6dcc0, 'paper', flip=flip, gloss=0.1)
+    return s
+
+
+def lantern(at, axis):
+    """Turned down low, so as not to wake them. Hangs from `at`."""
+    s = Solid()
+    P = lambda q: np.asarray(q, float) @ axis.T + at
+    k = dict(sides=20, axis=axis)
+    a = np.linspace(-1.62, 1.62, 17)
+    s.tube(P(np.stack([np.sin(a) * 0.050, -0.052 + np.cos(a) * 0.052, 0 * a], 1)), 0.0021, 0x2c2a28, 7, metal=0.8, gloss=0.5)
+    s.lathe([(0.0, -0.046), (0.013, -0.048), (0.015, -0.060), (0.026, -0.068), (0.046, -0.082), (0.049, -0.088), (0.046, -0.091), (0.0, -0.091)], at, 0x2f4a56, metal=0.25, gloss=0.55, **k)
+    s.lathe([(0.036, -0.091), (0.0385, -0.120), (0.0385, -0.160), (0.036, -0.186)], at, 0xffca7a, gloss=0.9, glow=0.34, **k)
+    s.lathe([(0.0, -0.182), (0.040, -0.186), (0.049, -0.191), (0.051, -0.206), (0.047, -0.214), (0.0, -0.214)], at, 0x2f4a56, metal=0.25, gloss=0.55, **k)
+    for i in range(5):
+        t = i / 5 * 2 * np.pi + 0.3
+        s.tube(P([[np.sin(t) * 0.0425, y, np.cos(t) * 0.0425] for y in (-0.088, -0.138, -0.190)]), 0.0018, 0x2c2a28, 6, metal=0.8, gloss=0.5)
+    return s
+
+
+def ledger(at, axis, c=0x5d1c1a):
+    """Everything there is, in two columns. `axis` has across, up and out of the front cover."""
+    s = Solid()
+    w, h, d = 0.205, 0.285, 0.034
+    s.box((w - 0.010, h - 0.012, d - 0.008), at + axis @ [0.004, 0, 0], 0xe8dcc0, axis, stuff='ribbon', gloss=0.08)
+    for z in (-1, 1):
+        s.box((w, h, 0.0035), at + axis @ [0, 0, z * (d / 2 - 0.002)], c, axis, stuff='leather', gloss=0.4)
+        for x in (-1, 1):
+            for y in (-1, 1):
+                s.box((0.030, 0.030, 0.0042), at + axis @ [x * (w / 2 - 0.0148), y * (h / 2 - 0.0148), z * (d / 2 - 0.002)], 0xb08a3c, axis, metal=0.9, gloss=0.6)
+    a = np.linspace(-np.pi / 2, np.pi / 2, 9)
+    s.grid(np.array([[[-w / 2 - np.cos(t) * 0.007, y, np.sin(t) * d / 2] for t in a] for y in (-h / 2, h / 2)]) @ axis.T + at, c, 'leather', rep=(1, 4), gloss=0.4)
+    s.box((0.105, 0.045, 0.0042), at + axis @ [0, 0.062, d / 2 - 0.002], 0xd9cda8, axis, stuff='paper', gloss=0.15)
+    return s
+
+
+def pencil(at, axis, c=0xc79a2c):
+    s = Solid()
+    s.tube(np.array([[0, 0, -0.085], [0, 0, 0.062], [0, 0, 0.0625], [0, 0, 0.078]]) @ axis.T + at, [0.0036, 0.0036, 0.0034, 0.0006], c, 6, gloss=0.6)
+    s.tube(np.array([[0, 0, -0.095], [0, 0, -0.084]]) @ axis.T + at, 0.0038, 0xb86a62, 8, gloss=0.2)
+    return s
+
+
+def straws(roots, norms, seed=4, long=0.055):
+    """It gets everywhere."""
+    s, r = Solid(), np.random.default_rng(seed)
+    for p, n in zip(roots, norms):
+        d = np.cross(n, r.normal(0, 1, 3))
+        d = d / np.linalg.norm(d) + n * r.uniform(-0.05, 0.45)
+        d /= np.linalg.norm(d)
+        ln, bend = long * r.uniform(0.6, 1.3), np.cross(d, n) * r.normal(0, 0.010)
+        t = np.linspace(-0.5, 0.5, 4)[:, None]
+        s.tube(p + d * ln * t + bend * (1 - 4 * t * t), 0.0011, np.array(rgb(0xd9b765)) * r.uniform(0.8, 1.15), 5, stuff='straw', gloss=0.35)
+    return s
+
+
+def bandage(path, r, c=0xe7dcc4):
+    """Three times round and a knot. Something bit him; it's sorry."""
+    s = Solid()
+    path = np.asarray(path, float)
+    t = np.linspace(0, 1, 13)
+    q = np.stack([np.interp(t, np.linspace(0, 1, len(path)), path[:, k]) for k in range(3)], 1)
+    s.tube(q, r * (1 + 0.10 * np.abs(np.sin(t * np.pi * 4)) + 0.02), c, 12, stuff='canvas', gloss=0.05)
+    return s
+
+
+def cuff(el, wr, ring, c, along=0.0, wide=0.034):
+    """A sleeve rolled up twice: `ring` is how far out the arm is, all the way round, about the line from elbow to wrist."""
+    s = Solid()
+    d = (wr - el) / np.linalg.norm(wr - el)
+    x = np.cross(d, [0, 0, 1])
+    x /= np.linalg.norm(x)
+    y = np.cross(d, x)
+    a = rim(len(ring))
+    o = np.cos(a)[:, None] * x + np.sin(a)[:, None] * y
+    lump = 0.0016 * np.sin(a * 3 + 1) + 0.0012 * np.sin(a * 7)
+    rows = []
+    for out, at in ((-0.004, 0.004), (0.004, 0.0035), (0.0078, 0.000), (0.0072, -0.35), (0.0058, -0.42), (0.0098, -0.47), (0.0098, -0.90), (0.004, -1.0), (-0.004, -1.0)):
+        w = at * wide if at <= 0 else at
+        rows.append(el + d * (along + w) + o * (ring + out + lump * (out > 0))[:, None] + d * (0.0022 * np.sin(a * 2 + 0.7))[:, None])
+    s.grid(rows, c, 'canvas', rep=(10, 2), wrap=True, flip=True, gloss=0.05)
+    return s
+
+
+def apron(cloud, back, neck, waist, low, top, c=0x5e3a20):
+    """Leather, from the chest to the knee. `cloud` is whatever it hangs against: points of the shirt and trousers."""
+    s = Solid()
+    x0 = cloud[np.abs(cloud[:, 1] - waist) < 0.05][:, 0].mean()
+
+    def hull(y, n=73):
+        """How far out a tight string would be, all the way round, at some height."""
+        q = cloud[np.abs(cloud[:, 1] - y) < 0.022]
+        z0 = (q[:, 2].min() + q[:, 2].max()) / 2
+        a = np.linspace(-np.pi, np.pi, n)
+        d = np.stack([np.sin(a), np.cos(a)], 1)
+        sup = ((q[:, [0, 2]] - [x0, z0]) @ d.T).max(0)
+        # Where a line at each angle first comes to one of the string's sides.
+        r = (sup[None] / np.maximum(d @ d.T, 0.05)).min(1)
+        return a, r, z0
+    ys = np.concatenate([np.linspace(top, waist, 12), np.linspace(waist, low, 16)[1:]])
+    A, R, Z = hull(ys[0])[0], np.array([hull(y)[1] for y in ys]), np.array([hull(y)[2] for y in ys])
+    for _ in range(2):  # leather doesn't follow every crease
+        R[1:-1] = np.maximum(R[1:-1], (R[:-2] + R[2:]) / 2)
+        Z[1:-1] = (Z[:-2] + Z[2:] + 2 * Z[1:-1]) / 4
+    wide = np.interp(ys, [low, waist - 0.02, waist, waist + 0.05, top - 0.02, top], [1.55, 1.62, 1.62, 1.20, 0.62, 0.56])
+    n = 37
+    u = np.linspace(-1, 1, n)
+    P = np.zeros((len(ys), n, 3))
+    for i, y in enumerate(ys):
+        a = u * wide[i]
+        fall = np.clip((waist - y) / (waist - low), 0, 1)
+        r = np.interp(a, A, R[i]) + 0.013 + 0.030 * fall + 0.007 * fall * np.sin(u * 7 + 1)
+        P[i] = np.stack([x0 + np.sin(a) * r, np.full(n, y) - 0.012 * (1 - u ** 2) * (i == 0) - 0.010 * fall * u ** 4, Z[i] + np.cos(a) * r], 1)
+    N = np.cross(np.gradient(P, axis=0), np.gradient(P, axis=1))
+    N /= np.maximum(np.linalg.norm(N, axis=-1, keepdims=True), 1e-9)
+    N *= np.sign((N * (P - [x0, 0, Z.mean()]) * [1, 0, 1]).sum(-1, keepdims=True) + 1e-9)
+    r = np.random.default_rng(8)
+    worn = np.clip(0.92 + 0.10 * np.sin(u * 3 + ys[:, None] * 17) + 0.08 * r.normal(size=(len(ys), n)), 0.6, 1.2)
+    worn = worn * (1 - 0.25 * np.exp(-((ys[:, None] - waist + 0.16) / 0.10) ** 2) * (1 - u ** 2))  # where the hands get wiped
+    col = (rgb(c) * worn[..., None]).reshape(-1, 3)
+    s.grid(P, col, 'leather', rep=(9, 13), flip=True, gloss=0.34)
+    s.grid(P - N * 0.0028, rgb(c) * 1.25, 'felt', rep=(9, 13), gloss=0.05)
+    edge = np.concatenate([P[:, 0], P[-1, 1:], P[::-1, -1][1:], P[0, ::-1][1:-1]])
+    s.tube(edge, 0.0028, rgb(c) * 0.95, 6, closed=True, stuff='leather', gloss=0.4)
+    # A pocket, and somebody's lunch.
+    i0, i1, j0, j1 = 14, 19, 12, 25
+    pk = P[i0:i1, j0:j1] + N[i0:i1, j0:j1] * (0.006 + 0.010 * np.linspace(1, 0.2, i1 - i0)[:, None, None])
+    s.grid(pk, rgb(c) * 0.88, 'leather', rep=(4, 3), flip=True, gloss=0.34)
+    rim_ = np.concatenate([pk[:, 0], pk[-1, 1:], pk[::-1, -1][1:]])
+    s.tube(rim_, 0.0020, 0xb79a63, 5, stuff='ribbon', gloss=0.1)
+    at, out = P[i0, 16] + N[i0, 16] * 0.012, N[i0, 16]
+    for k, (dx, lean, ln) in enumerate(((0.0, 0.15, 0.050), (0.026, -0.12, 0.040))):
+        d = np.array([lean, 1.0, 0.10])
+        d /= np.linalg.norm(d)
+        t = np.linspace(-1.4, 1, 9)[:, None]
+        w = 0.0125 * np.sqrt(np.clip(1.06 - ((t[:, 0] - 0.1) / 1.6) ** 2, 0.02, 1)) * (1 - 0.35 * (t[:, 0] > 0.95))
+        s.tube(at + [dx, 0, 0] + d * ln * t, w, 0xd9702a, 9, stuff='felt', gloss=0.25)
+        tip = at + [dx, 0, 0] + d * ln
+        for m in range(6):
+            e = d + r.normal(0, 0.42, 3)
+            e /= np.linalg.norm(e)
+            f = np.linspace(0, 1, 5)[:, None]
+            s.tube(tip + e * f * r.uniform(0.045, 0.085) + [0, -0.03, 0.01] * f ** 2, np.linspace(0.0014, 0.0030, 5) * [1, 0.8, 1.2, 1.5, 0.3], 0x5f8a35, 5, gloss=0.2)
+
+    def strap(path, w, colour, up):
+        q = np.asarray(path)
+        for _ in range(3):
+            q[1:-1] = (q[:-2] + 2 * q[1:-1] + q[2:]) / 4
+        s.grid(np.stack([q - up * w, q - up * w * 0.98 + (q - q.mean(0)) * 0.02, q + up * w * 0.98 + (q - q.mean(0)) * 0.02, q + up * w]), colour, 'leather', rep=(10, 0.5), gloss=0.35, flip=True)
+    # Round the back at the waist, and round the neck.
+    i = 11
+    a = np.concatenate([np.linspace(wide[i], np.pi, 14), np.linspace(-np.pi, -wide[i], 14)[1:]])
+    r_ = np.interp(a, A, R[i]) + 0.007
+    strap(np.stack([x0 + np.sin(a) * r_, np.full(len(a), waist), Z[i] + np.cos(a) * r_], 1), 0.010, rgb(c) * 1.1, np.array([0, 1.0, 0]))
+    knot = np.array([x0, waist, Z[i] - R[i][0] - 0.012])
+    for sg in (-1, 1):
+        t = np.linspace(0, 2 * np.pi, 13)
+        s.tube(knot + np.stack([sg * (0.030 - 0.030 * np.cos(t)), -0.012 + 0.016 * np.sin(t) - 0.006 * (1 - np.cos(t)), -0.004 + 0 * t], 1), 0.0034, rgb(c) * 1.1, 6, stuff='leather', gloss=0.35)
+        s.tube(knot + np.stack([sg * np.linspace(0, 0.030, 6), -np.linspace(0, 0.115, 6), -0.004 - 0.004 * np.sin(np.linspace(0, 3, 6))], 1), 0.0034, rgb(c) * 1.1, 6, stuff='leather', gloss=0.35)
+    path = neck(P[0, 1], P[0, -2])
+    s.tube(path, 0.0052, rgb(c) * 1.1, 7, stuff='leather', gloss=0.35)
+    for q in (P[1, 1], P[1, -2]):
+        n_ = N[1, 1] if q is P[1, 1] else N[1, -2]
+        Zn = np.stack([np.cross(n_, [0, 1, 0]), n_, np.array([0, 1.0, 0])], 1)
+        s.lathe([(0.0, 0.004), (0.006, 0.0034), (0.0075, 0.0)], q + N[1, 18] * 0.002, 0xb98a35, 12, Zn, metal=1.0, gloss=0.7)
     return s
 
 # ---------------------------------------------------------------- pictures

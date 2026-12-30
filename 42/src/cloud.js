@@ -13,9 +13,9 @@ export class Cloud {
     this.eye = new T.Vector3();
     this.mat = lit({
       transparent: true, depthWrite: false, side: T.BackSide,
-      uniforms: { uSad: { value: 0 }, uFlash: { value: 0 }, uShow: { value: 1 }, uEye: { value: this.eye }, uTurn: { value: new T.Matrix3() }, uLit: { value: new T.Vector3(1, 0.88, 0.74) } },
+      uniforms: { uSad: { value: 0 }, uFlash: { value: 0 }, uShow: { value: 1 }, uEye: { value: this.eye }, uTurn: { value: new T.Matrix3() }, uLit: { value: new T.Vector3(1, 0.88, 0.74) }, uAll: { value: (this.all = new T.Vector3(1, 1, 1)) } },
       fragment: `${NOISE}
-      uniform float uSad, uFlash, uShow; uniform vec3 uEye, uLit; uniform mat3 uTurn;
+      uniform float uSad, uFlash, uShow; uniform vec3 uEye, uLit, uAll; uniform mat3 uTurn;
       float lump(vec3 p, vec3 c, float r) { p -= c; p.y *= 1.12; return length(p) - r; }
       float sm(float a, float b) { float h = max(.10 - abs(a - b), 0.) / .10; return min(a, b) - h * h * .025; }
       float shape(vec3 p) {
@@ -53,6 +53,7 @@ export class Cloud {
           if (a <= 0.) continue;
           float s = dens(p + up * .06) * .55 + dens(p + up * .14) * .7, sun = exp(-s * 1.7);
           vec3 c = mix(vec3(.13, .17, .26), vec3(.30, .36, .45), smoothstep(-.12, .2, p.y)) + uLit * .50 * sun;
+          c *= uAll;
           c = mix(c, c * vec3(.40, .45, .56), uSad) + vec3(1.6, 1.8, 2.4) * uFlash * (1. - sun * .6);
           float q = 1. - exp(-a * st * 46.);
           sum += c * q * T_; T_ *= 1. - q;

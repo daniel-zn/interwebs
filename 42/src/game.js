@@ -4,21 +4,27 @@
 // Three things are drawn one over another. The yard, in units of twenty-one kilometres. The planet, measured
 // from your eye. And whatever's near you, in metres, from a spot nearby (see frame.js).
 import * as T from '../vendor/three.js';
+import { Arm } from './arm.js';
 import { Cloud } from './cloud.js';
 import { Gallery } from './gallery.js';
 import { AIR } from './glsl.js';
 import { DOWN, END, HANG, LANDING, POST, PULPIT, PY, RI, RO, U, Ground, PLACES, into, out, place, polar, toPolar } from './layout.js';
 import { CEILING, Car, FLOOR, far, fast } from './car.js';
 import { Frame } from './frame.js';
+import { Hand, TOOLS } from './hand.js';
 import { Line } from './line.js';
+import { Beast, FEATURES, Herds, anyBeast } from './beasts.js';
+import { Birds } from './birds.js';
+import { Extras } from './extras.js';
+import { Outing } from './outing.js';
 import { Meadow } from './meadow.js';
 import { CREW, Person } from './people.js';
-import { KEY, KEYRGB, LIGHT, Planet, makeMoon } from './planet.js';
+import { KEY, KEYRGB, LIGHT, Planet, SUN, makeMoon } from './planet.js';
 import { PX, motes } from './points.js';
 import { Anchor, RAD, add as plus, angle, dot, findSeed, len, mul, seaMetres, unit } from './sphere.js';
 import { rng } from './gfx.js';
 import { EARLY, LATE, NOTES, NO_PORTRAITS, SNAG_NOTES, STAFF, TALK, TANNOY } from './script.js';
-import { CURIOS, DYES, HEIGHTS, JOBS, MOONS, SHELLS, SHOTS, SNAGS, Shift } from './state.js';
+import { CURIOS, DYES, HEIGHTS, JOBS, MOONS, SHELLS, SHOTS, SNAGS, Shift, settle } from './state.js';
 import { CROWN, Top, topY } from './top.js';
 import { Yard } from './yard.js';
 
@@ -57,6 +63,8 @@ export class Game {
     this.far = { scene: new T.Scene(), camera: new T.PerspectiveCamera(68, 1, 1000, 3e7) };
     this.far.scene.add(this.planet.sky);
     this.yardCam = new T.PerspectiveCamera(68, 1, 0.5, 14000);
+    this.hand = new Hand(this.planet);
+    this.arm = new Arm(yard.scene.environment, yard.key, yard.fillIn);
     this.meadow = new Meadow(renderer, this.planet, tier);
     scene.add(this.meadow.g);
     this.top = new Top(scene, this.planet, this.meadow, sheet);
@@ -96,16 +104,39 @@ export class Game {
     this.shell.visible = false;
     scene.add(this.shell);
     this.things = this.hands();
+    this.out = new Outing(this);
+    // What gets let out on it: one to look at, and then all of them.
+    this.beast = new Beast(anyBeast(), tier);
+    this.gallery.table.g.add(this.beast.g);
+    this.herds = new Herds(this.planet, tier);
+    this.birds = new Birds(this.planet, tier);
+    scene.add(this.herds.g, this.birds.g);
+    this.extras = new Extras(this.hall, this.ground, tier.name ?? 'medium');
     this.reset();
   }
 
   /** Back to the start of a shift, on a new world. */
-  reset() {
+  reset(world = null) {
+    this.out.end();
     const s = (this.shift = new Shift());
-    s.world.seed = findSeed(DOWN);
+    if (world) s.world = world;
+    else s.world.seed = findSeed(DOWN);
     const p = this.planet, u = p.u;
     p.setSeed(s.world.seed);
     p.setStyle(s.world.heights);
+    this.hand.clear();
+    p.remark([]);
+    if (!world) s.world.hand = this.hand.strokes;
+    p.brush(null);
+    p.struck = null;
+    this.arm.on = false;
+    this.arm.out = 0;
+    this.handy = false;
+    this.wheel = 0;
+    this.herds.set(null);
+    this.birds.clear();
+    this.ui.maker(null);
+    this.gallery.machines.moving.drop = -1;
     p.from = [...DOWN];
     this.away_ = [0, 0, 0];
     this.planetOut = 0;
@@ -211,6 +242,7 @@ export class Game {
     at('knot', 'air', -1.7, 3.1, 0, 0.1);
     at('ruff', 'air', 3.3, 3.2, 0, 0.3);
     at('pipit', 'growing', 5.4, 3.2, 0, 0.5);
+    if (this.crew.wheatear) at('wheatear', 'moving', -3.6, 3.4, 0, -0.5);
     at('whinchat', 'moons', -4.9, 3.3, 0, -0.4);
     at('dotterel', 'accounts', 0, -0.18, 0.3);
     at('siskin', 'buns', 2.6, -1.4, 0, 0.3);
@@ -251,6 +283,7 @@ export class Game {
     if (who.tannoy) this.sound.chime();
     this.ui.caption(who.name, next.text);
     this.sound.speak(who, Math.min(dur - 0.9, next.text.length * 0.042), next.text);
+    this.crew[next.who]?.says?.(next.text, Math.min(dur - 0.9, next.text.length * 0.042));
   }
 
   /** A little of whatever's on their mind, in turn. */
@@ -293,12 +326,13 @@ export class Game {
       add(sp[id], id === 'airnotice' || id === 'incident' ? 3.6 : 2.9, walk, () => (id === 'telescope' ? (this.zoomed ? 'Stop looking' : 'Look through it') : `Look: ${NOTES[id][0].toLowerCase()}`), () => (id === 'telescope' && this.zoomed ? (this.zoomed = false, this.closeNote()) : this.read(id)), { low: true });
     }
     // The staff.
-    const person = (id, act, on = () => true) => add(null, 3.4, () => walk() && this.crew[id].g.visible && on(), () => (this.met.has(id) || ['dunnock'].includes(id) ? `Talk to ${STAFF[id].name}` : 'Say hello'), act, { who: id });
+    const person = (id, act, on = () => true) => add(null, 3.4, () => walk() && this.crew[id]?.g.visible && on(), () => (this.met.has(id) || ['dunnock'].includes(id) ? `Talk to ${STAFF[id].name}` : 'Say hello'), act, { who: id });
     person('dunnock', () => this.chat('dunnock'));
     person('twite', () => this.meet('twite', 'heights'));
     person('smew', () => this.meet('smew', 'seas'));
     person('knot', () => this.meet('knot', 'air'));
     person('ruff', () => this.meet('knot', 'air'));
+    person('wheatear', () => this.meet('wheatear', 'moving'));
     person('pipit', () => this.meet('pipit', 'growing'));
     person('whinchat', () => this.meet('whinchat', 'moons'));
     person('stint', () => this.meet('stint', 'gravity'));
@@ -338,6 +372,7 @@ export class Game {
       if (!S().picked.growing) this.say('pipit_picked');
       S().picked.growing = 1;
     });
+    add(sp.moving0, 2.9, () => walk() && S().is('moving'), () => (S().picked.moving ? 'Change your mind' : 'Make an animal'), () => this.hold('making'));
     choice('moons', MOONS, (i) => {
       this.sound.ring(i);
       this.shift.world.moon = i;
@@ -351,14 +386,17 @@ export class Game {
     const machine = (job, say, ready, act) => add(sp[job], 2.7, walk, () => (S().done(job) ? 'Look: a stamped machine' : S().is(job) && ready() ? say : 'Look: the chalk on it'), () => {
       if (S().done(job)) this.show('Passed', LATE);
       else if (!S().is(job)) this.show('Chalked on the side', EARLY);
-      else if (!ready()) this.show('A label, tied on', { heights: 'CHOOSE A PATTERN FIRST. They’re on the bench.', seas: 'NO DYE, NO SEA. Tanks are in the shop.', growing: 'NOT LOADED. Shells are on Pipit’s bench.', moons: 'NOTHING ON THE HOOK. Choose one in the cellar.', launch: 'NOT UNTIL IT HAS A NAME. See the Niece.' }[job] ?? EARLY);
+      else if (!ready()) this.show('A label, tied on', { heights: 'CHOOSE A PATTERN FIRST. They’re on the bench.', seas: 'NO DYE, NO SEA. Tanks are in the shop.', growing: 'NOT LOADED. Shells are on Pipit’s bench.', moving: 'EMPTY. See the turntable. (Somebody’s added: PLEASE.)', moons: 'NOTHING ON THE HOOK. Choose one in the cellar.', launch: 'NOT UNTIL IT HAS A NAME. See the Niece.' }[job] ?? EARLY);
       else act();
     });
     machine('middles', 'Pull the lever', () => true, () => this.lightMiddle());
     machine('heights', 'Take the crank', () => S().picked.heights, () => this.hold('heights'));
     machine('seas', 'Take the wheel', () => S().picked.seas, () => this.hold('seas'));
+    add(sp.shaping, 2.7, () => walk() && (S().is('shaping') || S().done('shaping')), () => 'Take hold of the long arm', () => this.hold('shape'));
+    add(sp.shaping, 2.7, () => walk() && !S().is('shaping') && !S().done('shaping'), () => 'Look: the chalk on it', () => this.show('Chalked on the side', EARLY));
     machine('air', 'Take hold', () => true, () => this.hold(this.want.air < 1 ? 'pump' : 'air'));
     machine('growing', 'Take the seed gun', () => S().picked.growing, () => this.hold('gun'));
+    machine('moving', 'Let one out', () => S().picked.moving, () => this.letOut());
     machine('moons', 'Hoist it', () => S().picked.moons, () => this.hoist());
     machine('gravity', 'Switch it on', () => true, () => this.gravity());
     machine('launch', 'Knock out the chocks', () => S().world.name, () => this.away());
@@ -384,6 +422,7 @@ export class Game {
       }, { snag: id });
     }
     add(CROWN.clone().setY(CROWN.y + 1.9), 5.5, () => this.phase === 'top' && this.atSite && S().is('byhand') && this.cloud.mode === 'follow' && !this.lines.length, () => 'Let it go', () => this.letGo());
+    add(null, 3.2, () => this.phase === 'top' && !!this.herds.recipe, () => 'Say hello', () => this.pat(), { herd: true, low: true });
     add(null, 4.2, () => this.phase === 'top', () => 'Get in', () => this.getIn(), { car: true, low: true });
     return list;
   }
@@ -401,6 +440,7 @@ export class Game {
         p = g.g.position.clone();
         p.y += g.free ? -0.9 : g.headY * 0.92;
       } else if (h.snag) p = this.top.snags?.[h.snag]?.p;
+      else if (h.herd) p = (this.met_ = this.herds.near(eye, 3))?.p;
       else if (h.car) p = this.frame.in(this.car.p).add(V3(0, 1.4, 0));
       if (!p) continue;
       d.copy(p).sub(eye);
@@ -422,7 +462,7 @@ export class Game {
       return;
     }
     if (this.phase === 'ride') {
-      this.bell();
+      if (!this.handy) this.bell();
       return;
     }
     const h = this.reach();
@@ -444,7 +484,7 @@ export class Game {
     const first = !this.met.has(id);
     this.met.add(id);
     if (id === 'knot') this.met.add('ruff');
-    if (first && !this.shift.done(job)) this.say({ twite: 'twite_hello', smew: 'smew_hello', knot: 'air_hello', pipit: 'pipit_hello', whinchat: 'whinchat_hello', stint: 'stint_hello' }[id]);
+    if (first && !this.shift.done(job)) this.say({ twite: 'twite_hello', smew: 'smew_hello', knot: 'air_hello', pipit: 'pipit_hello', wheatear: 'wheatear_hello', whinchat: 'whinchat_hello', stint: 'stint_hello' }[id]);
     else this.chat(id);
   }
 
@@ -516,7 +556,7 @@ export class Game {
   /** Take hold of a machine. It keeps you there until you let go. */
   hold(kind) {
     const W = this.want, w = this.shift.world, G = this.gallery.machines, S = this.sound;
-    const job = { heights: 'heights', seas: 'seas', pump: 'air', air: 'air', gun: 'growing' }[kind], m = G[job], th = place(job).th;
+    const job = { heights: 'heights', seas: 'seas', pump: 'air', air: 'air', gun: 'growing', shape: 'shaping', making: 'moving' }[kind], m = G[job], th = place(job).th;
     const [x, z] = out(th, 0, RI - RO - PULPIT.d + 2.05);
     const done = () => {
       this.grip = null;
@@ -547,7 +587,7 @@ export class Game {
           m.show(g.v);
           return 0.022;
         },
-        use: () => (g.v < 0.04 ? this.show('Stencilled on the wheel', 'THIS IS THE SEA WHEEL. IT IS FOR SEA.') : (done(), this.say('seas_done'))),
+        use: () => (g.v < 0.04 ? this.show('Stencilled on the wheel', 'THIS IS THE SEA WHEEL. IT IS FOR SEA.') : (done(), this.say('seas_done', () => this.stroll('dunnock', 'shaping', 3.4, -11.6)))),
       });
     } else if (kind === 'pump') {
       Object.assign(g, {
@@ -605,8 +645,224 @@ export class Game {
         use: () => this.fire(m),
       });
     }
+    if (kind === 'making') {
+      [g.x, g.z] = out(th, 0, 1.75);
+      S.lever();
+      Object.assign(g, {
+        help: '', say: 'That’s the one', free: true, use: () => this.make('done'),
+        turn: (d, dt) => {
+          // Look at it, and stand it clear of the wheels.
+          const tall = this.touch && innerWidth < 640, h = this.beast.height, y = this.beast.g.position.y + h * 0.52, far = 4.85;
+          g.fov = near(g.fov ?? 68, clamp(2 * Math.atan(Math.max(h * 0.68, this.beast.length * (tall ? 1.15 : 0.62)) / far) * 180 / Math.PI, 26, 72), dt, 4);
+          this.yaw = this.yaw + swing(th + Math.PI + (tall ? 0 : g.fov * 0.0042) - this.yaw) * (1 - Math.exp(-dt * 6));
+          this.pitch = near(this.pitch, Math.atan((y - 1.68) / far) - (tall ? g.fov * 0.005 : 0), dt, 6);
+        },
+      });
+      this.ui.maker({ at: this.wheel, recipe: this.beast.recipe });
+    }
+    if (kind === 'shape') {
+      this.handy = this.arm.on = true;
+      S.lever();
+      Object.assign(g, {
+        help: '', say: 'Hold on', hold: 'Hold on', free: true, off: () => this.letDown(),
+        turn: (d, dt, hold) => {
+          this.reach_(dt, hold);
+          m.aim(swing(this.yaw - th), clamp(this.pitch, -0.7, 0.6), this.hand.pull);
+          if (this.move[0] < -0.5) this.stopShaping();
+        },
+      });
+    }
     this.grip = g;
     this.closeNote();
+  }
+
+  // ------------------------------------------------------------ shaping it by hand
+
+  /** Where a ray comes down on the world as it is now: a direction and how far off, or nothing. */
+  strike(eye, ray) {
+    let hit = null, r = RAD;
+    for (let i = 0; i < 5; i++) {
+      const b = dot(eye, ray), disc = b * b - (dot(eye, eye) - r * r);
+      if (disc < 0 || b > 0) break;
+      const away = -b - Math.sqrt(disc);
+      if (away < 0) break;
+      const d = unit(plus(eye, ray, away));
+      hit = { d, away };
+      r = RAD + this.land(d);
+    }
+    return hit;
+  }
+
+  /** One frame of holding the long arm, or the short one off the car. */
+  reach_(dt, hold) {
+    const h = this.hand, P = this.planet, S = this.sound, eye = this.frame.out(this.camera.position), hit = this.strike(eye, this.frame.turn(new T.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion)));
+    if (hit) this.span_ = hit.away;
+    const said = h.update(dt, hit?.d ?? null, hold && this.phase !== 'title', this.span_ ?? 1e6);
+    if (said === 'start') S.clang(90, 0.10, 0, 1);
+    if (said === 'drop') S.tone({ f: 1500, to: 160, type: 'triangle', a: 0.05, d: 1.45, g: 0.05, wet: 0.9 });
+    if (said === 'land') {
+      const near_ = Math.min(1, 3e5 / (this.span_ ?? 1e6));
+      P.struck = { d: h.hit.d, t: 0.001 };
+      this.flash = 1.4;
+      this.wait(0.25, () => {
+        S.thump(1);
+        S.cannon();
+        this.shake = Math.max(this.shake, 0.5 + near_ * 0.6);
+      });
+    }
+    P.brush(h.spot, h.size(this.span_ ?? 1e6), [[1.6, 0.85, 0.25], [0.2, 0.9, 1.7], [0.55, 1.5, 0.35], [1.9, 0.4, 0.12]][h.tool], h.pull);
+    if (S.quake) S.level(S.quake.g, h.pull * 0.8, 0.25);
+    this.shake = Math.max(this.shake, h.pull * (this.calm ? 0 : 0.10));
+    this.palette();
+  }
+
+  /** Everything the arm does whether or not anybody's holding it. */
+  shaping(dt) {
+    const P = this.planet, h = this.hand;
+    if (P.struck && (P.struck.t += dt) > 5) P.struck = null;
+    if (!this.handy && (h.stroke || h.falling.length)) h.update(dt, null, false, 1e6);
+    if (this.arm.visible || h.falling.length) this.arm.update(dt, h.spot ?? null, h.stroke?.r ?? h.size(1e6), h.pull, TOOLS[h.tool].kind, h.falling);
+  }
+
+  letDown() {
+    this.handy = this.arm.on = false;
+    this.hand.update(0, null, false, 1e6);
+    this.hand.pull = 0;
+    this.planet.brush(null);
+    this.sound.level(this.sound.quake?.g, 0, 0.4);
+    this.ui.tools(null);
+  }
+
+  /** Step back from it. The first time, that counts as having done it. */
+  /** At the wheels: which one, which way, any old how, or done. False if your hands are somewhere else. */
+  make(what, by = 0, there = false) {
+    if (this.grip?.kind !== 'making') return false;
+    const r = this.beast.recipe, f = FEATURES[this.wheel], n = FEATURES.length;
+    if (what === 'wheel') {
+      this.wheel = there ? by : (this.wheel + by + n) % n;
+      this.sound.tick(0.7);
+    } else if (what === 'turn') {
+      this.beast.set({ ...r, [f.id]: (r[f.id] + by + f.options.length) % f.options.length });
+      this.sound.tick(1.1);
+    } else if (what === 'any') {
+      this.beast.set(anyBeast());
+      this.sound.lever();
+    } else {
+      this.grip = null;
+      this.ui.maker(null);
+      this.beastMood = 3;
+      if (what === 'done') {
+        this.shift.world.beast = { ...this.beast.recipe };
+        this.sound.cry('call', this.beast.recipe, 1.2);
+        if (!this.shift.picked.moving) this.say('wheatear_picked');
+        this.shift.picked.moving = true;
+        this.met.add('wheatear');
+      }
+      return true;
+    }
+    this.ui.maker({ at: this.wheel, recipe: this.beast.recipe });
+    return true;
+  }
+
+  /** The crate goes over the side. They'll see to the rest. */
+  letOut() {
+    const m = this.gallery.machines.moving;
+    if (m.drop >= 0) return;
+    m.drop = 0;
+    this.want.lever.moving = 1;
+    this.sound.lever();
+    this.sound.cry('alarm', this.shift.world.beast, 0.8);
+    this.wait(1.1, () => this.sound.puff({ f: 300, to: 900, a: 0.02, d: 0.5, g: 0.4, wet: 0.3 }));
+    this.wait(5, () => {
+      this.herds.set(this.shift.world.beast);
+      this.finish('moving');
+      this.say('moving_done');
+    });
+  }
+
+  pat() {
+    const q = this.met_;
+    if (!q) return;
+    q.pet();
+    this.sound.cry('happy', { ...q.recipe, small: q.height < 0.6 }, 1);
+    if (!this.met.has('herd')) {
+      this.met.add('herd');
+      this.show('One of yours', 'It’s warm. Nobody told it how to be warm. It seems to have looked it up.');
+    }
+  }
+
+  /** Noises off: how loud, and which ear. */
+  heard(p) {
+    const e = this.camera.position, x = p.x - e.x, z = p.z - e.z, d = Math.hypot(x, p.y - e.y, z);
+    return [1.3 / (1 + (d / 13) ** 1.5), clamp((x * Math.cos(this.yaw) - z * Math.sin(this.yaw)) / Math.max(d, 1), -1, 1) * 0.8];
+  }
+
+  /** Everything that moves by itself, wherever it's allowed to. */
+  creatures(dt) {
+    const eye = this.camera.position, home = this.frame === HOME, t = this.gallery.table, b = this.beast;
+    const near_ = home && Math.hypot(t.world.x - eye.x, t.world.z - eye.z) < 60;
+    b.g.visible = near_;
+    if (near_) {
+      this.beastMood = Math.max(0, (this.beastMood ?? 0) - dt);
+      const small = clamp(1 - b.height / 1.1) * 0.62;
+      this.gallery.table.stool.scale.y = Math.max(0.001, near(this.gallery.table.stool.scale.y, small, dt, 5));
+      b.g.position.y = 0.3 + this.gallery.table.stool.scale.y;
+      b.g.position.z = -(b.p.front + b.p.back) / 2 * b.p.H;
+      b.update(dt, { mood: this.beastMood > 0 ? 'happy' : this.grip?.kind === 'making' ? 'curious' : 'idle' });
+    }
+    this.extras.visible = home;
+    if (home) this.extras.update(dt, eye, this.yaw);
+    const out = this.phase === 'top' || this.phase === 'ride', car = this.phase === 'ride' ? { p: this.frame.in(this.car.p), speed: this.car.speed ?? 0 } : null;
+    this.herds.g.visible = this.birds.g.visible = out;
+    if (!out || this.frame === HOME) return;
+    const night = this.out.on ? this.out.mu < -0.12 : false;
+    this.herds.update(dt, this.frame, eye, { car, onCall: (k, p, info) => night && k === 'call' ? 0 : this.sound.cry(k, { ...info.recipe, small: info.small }, ...this.heard(p)) });
+    if (!night) this.birds.update(dt, this.frame, eye, { car, onCall: (k, p) => this.sound.bird(k, ...this.heard(p)) });
+    else this.birds.g.visible = false;
+  }
+
+  stopShaping() {
+    this.letDown();
+    this.grip = null;
+    if (!this.shift.is('shaping')) return;
+    if (this.hand.strokes.length) {
+      this.finish('shaping');
+      this.say('shaping_done');
+    } else this.show('Pencilled on the rail', 'YOU DON’T HAVE TO TOUCH IT. (It’s been crossed out, and under that: YOU DO.)');
+  }
+
+  palette() {
+    const h = this.hand;
+    this.ui.tools(this.handy ? { tool: h.tool, wide: h.wide, size: far(h.size(this.span_ ?? 1e6) * 2), full: h.full, some: h.strokes.length > 0, car: this.phase === 'ride' } : null);
+  }
+
+  /** Keys and buttons that only mean something with your hands full. True if it was one. */
+  tool(what, by = 0) {
+    if (what === 'hand') {
+      // The car has a short arm of its own, once the long one's been explained.
+      if (this.phase !== 'ride' || !this.shift.done('shaping') || !this.flying) return false;
+      if (this.handy) this.letDown();
+      else {
+        this.handy = true;
+        this.sound.lever();
+      }
+      return true;
+    }
+    if (!this.handy) return false;
+    const h = this.hand;
+    if (what === 'pick') h.tool = by;
+    else if (what === 'next') h.tool = (h.tool + by + TOOLS.length) % TOOLS.length;
+    else if (what === 'wide') h.wide = clamp(h.wide + by);
+    else if (what === 'undo') {
+      if (h.undo()) this.sound.pick();
+      return true;
+    } else if (what === 'done') {
+      if (this.grip?.kind === 'shape') this.stopShaping();
+      else this.letDown();
+      return true;
+    }
+    if (what !== 'wide') this.sound.tick(0.8);
+    return true;
   }
 
   fire(m) {
@@ -654,10 +910,10 @@ export class Game {
       this.wait(2.2, () => {
         this.sowing = false;
         this.grip = null;
-        const n = [0, 1, 2].map((k) => this.shift.world.sown.filter((q) => q.shell === k).length), main = n.indexOf(Math.max(...n));
-        this.planet.sow(SHOTS, DOWN, main, 0.01);
-        this.planet.sow(SHOTS + 1, [-0.3, -0.35, -0.9], (main + (n.filter(Boolean).length > 1 ? 1 : 0)) % 3, 0.01);
-        this.growing.push({ i: SHOTS, r: 0.01, to: 0.20 }, { i: SHOTS + 1, r: 0.01, to: 1.7 });
+        settle(this.shift.world.sown).forEach((q, i) => {
+          this.planet.sow(SHOTS + i, q.dir, q.shell, 0.01);
+          this.growing.push({ i: SHOTS + i, r: 0.01, to: q.r });
+        });
         this.finish('growing');
         this.say('growing_done');
       });
@@ -816,6 +1072,7 @@ export class Game {
 
   /** How far the car is from the nearest bit of gallery. */
   roomBy(P) {
+    if (this.out.on) return Infinity;
     const p = HOME.in(P), [th, r] = toPolar(p.x, p.z), a = clamp(th, -END, END), b = clamp(r, RI - PULPIT.d, RO + 14), [x, , z] = polar(a, b);
     return Math.hypot(p.x - x, p.y - clamp(p.y, -3, 9), p.z - z);
   }
@@ -933,6 +1190,7 @@ export class Game {
         return;
       }
     }
+    if (this.handy) this.reach_(dt, input.hold);
     const air = clamp(1 - c.alt / 60e3) * this.planet.u.uAirAmt.value, quick = Math.log10(1 + c.speed);
     this.rattle = this.calm ? 0 : air * smooth(300, 6000, c.speed) * 0.10;
     if (S.wind) {
@@ -962,6 +1220,7 @@ export class Game {
 
   arrive(where) {
     const S = this.sound, c = this.car;
+    if (this.handy) this.letDown();
     this.driving = null;
     this.flying = false;
     this.rattle = 0;
@@ -1067,6 +1326,18 @@ export class Game {
   niece() {
     this.say(this.met.has('niece') ? [['niece', 'It wants a name.']] : 'niece_hello', () => !this.shift.world.name && this.onName?.());
     this.met.add('niece');
+  }
+
+  /** Go and stand on a finished one. */
+  visit(world) {
+    if (!['title', 'end'].includes(this.phase)) return false;
+    this.phase = 'entering';
+    this.fadeTo = 0;
+    this.wait(1, () => {
+      this.out.begin(world);
+      this.fadeTo = 1;
+    });
+    return true;
   }
 
   named(name) {
@@ -1180,10 +1451,17 @@ export class Game {
     this.sky.groundColor.set(0x6a4a30).lerp(new T.Color(0.16, 0.17, 0.10), out_);
     this.scene.environment = out_ > 0.5 && this.outdoors ? this.outdoors : this.indoors ?? this.scene.environment;
     this.scene.environmentIntensity = 0.62 * (1 - out_) + out_ * (0.12 + 0.55 * open * day2);
+    if (this.out.on) this.moonlit(L, mu, open, day2, high);
     this.nearHaze = home ? 1 : 1 - smooth(300, 9000, this.roomBy(this.car.p));
     const c = eye.clone().addScaledVector(V3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), home ? 13 : 11);
     const snapTo = home ? 1 : 0.25;
     c.set(Math.round(c.x / snapTo) * snapTo, home ? 0 : Math.round(eye.y), Math.round(c.z / snapTo) * snapTo);
+    if (this.out.on && mu < -0.075) {
+      // The other light in the sky, once the first has quite gone.
+      from.copy(this.frame.unturn(SUN.toArray())).normalize();
+      this.sun.color.setRGB(0.62, 0.76, 1);
+      this.sun.intensity = 0.20 * (this.moonUp ?? 0);
+    }
     this.sun.target.position.copy(c);
     this.sun.position.copy(c).addScaledVector(from, 70);
     // Once it's out, the glare goes and it's just the dark, and the stars, and one more thing in it.
@@ -1192,6 +1470,16 @@ export class Game {
     AIR.uHzGlow.value.setRGB(0.95, 0.80, 0.62).multiplyScalar(day * 0.62 * (1 - 0.86 * clear));
     AIR.uHzLow.value.set(0x3a2a1c).multiplyScalar(1 - day * 0.45);
     AIR.uHzHigh.value.set(0x24506b).multiplyScalar(1 - day * 0.35);
+  }
+
+  /** Once it's out there's a night, and only the moon to see by. */
+  moonlit(L, mu, open, day2, high) {
+    const dark = 1 - smooth(-0.16, -0.05, mu), up = clamp(dot(this.planet.eye.c, SUN.toArray()) * 3 + 0.1), m = (this.out.sky.moonlight ?? 0) * up * dark;
+    L.sky.copy(V3(0.0045, 0.0062, 0.0095)).add(V3(0.022, 0.029, 0.046).multiplyScalar(m)).add(V3(0.14, 0.23, 0.35).multiplyScalar(day2 * open));
+    this.scene.environmentIntensity = 0.02 + 0.03 * m + 0.6 * open * day2 + 0.08 * smooth(20, 80, high);
+    this.sky.intensity = 0.05 + 0.10 * m + open * day2 * 1.25;
+    this.moonUp = m;
+    this.cloud.all.copy(L.key).multiplyScalar(0.62).addScaledVector(L.sky, 1.5).addScalar(0.004);
   }
 
   world(dt) {
@@ -1305,6 +1593,10 @@ export class Game {
     }
     this.y = top ? near(this.y, this.groundY(this.x, this.z), dt, 14) : 0;
     if (top) this.follow_();
+    else if (this.shift.is('shaping') && !this.met.has('shaping') && !this.line && Math.hypot(this.x - this.gallery.spots.shaping.x, this.z - this.gallery.spots.shaping.z) < 13) {
+      this.met.add('shaping');
+      this.say('shaping_hello');
+    }
   }
 
   update(dt, input) {
@@ -1332,6 +1624,7 @@ export class Game {
       }
       this.launch(dt);
     }
+    this.shaping(dt);
     if (this.phase === 'ride') this.flight(dt, input);
     else {
       this.car.show(dt, this.frame, 0);
@@ -1343,10 +1636,12 @@ export class Game {
     this.setMoon(dt);
     this.gallery.update(dt, this.time);
     this.see(dt);
+    if (this.out.on) this.out.update(dt, input.hurry && !this.handy);
     this.look();
     this.string(dt);
     this.yard.update(dt, this.yardCam);
     this.people(dt);
+    this.creatures(dt);
     this.follow(dt);
     this.light(dt);
     if (playing) this.words(dt);
@@ -1363,7 +1658,7 @@ export class Game {
     if (c.mode === 'hidden') return;
     let goal = null;
     const moving = (this.pace ?? 0) > 0.4 || this.phase === 'ride' || this.grip || this.line;
-    if (this.phase === 'top' && this.atSite && this.shift.is('byhand')) goal = CROWN.clone().add(new T.Vector3(0, 1.9 + Math.sin(this.time * 1.1) * 0.1, 0));
+    if (this.phase === 'top' && this.atSite && this.shift.is('byhand') && !this.out.on) goal = CROWN.clone().add(new T.Vector3(0, 1.9 + Math.sin(this.time * 1.1) * 0.1, 0));
     if (this.phase === 'ride') goal = this.camera.position.clone().add(new T.Vector3(-Math.sin(this.yaw) * 0.9 + Math.cos(this.yaw) * 0.55, 0.12, -Math.cos(this.yaw) * 0.9 - Math.sin(this.yaw) * 0.55));
     const was = c.raining;
     c.update(dt, this.camera.position, this.yaw, moving, goal);
@@ -1375,6 +1670,7 @@ export class Game {
     const cam = this.camera, f = this.frame, P = f.out(cam.position), y = this.yardCam, far_ = this.far.camera, pl = this.planet;
     if (this.fresh) budget = 99;
     this.fresh = false;
+    if (this.hand.stroke || this.hand.falling.length) budget = Math.max(budget, this.tier.name === 'low' ? 3 : 5);
     pl.look(plus(P, this.away_), f.b, budget);
     y.position.set(P[0] / U, PY + P[1] / U, P[2] / U);
     y.quaternion.setFromRotationMatrix(f.matrix(this.m4 ??= new T.Matrix4())).multiply(cam.quaternion);
@@ -1398,20 +1694,21 @@ export class Game {
       this.wire.span(HOME.out(V3(...polar(dockTh, RI - 9, -2))), this.site.out(V3(POST.x, topY(POST.x, POST.z) + POST.h, POST.z)));
     }
     const c = this.phase === 'ride' ? this.car.speed : 0, high = Math.max(0, len(eye) - RAD) / 1000;
-    this.wire.update(dt, this.frame, eye, this.shift.done('gravity') && this.launchT < 0 && this.phase !== 'title', c, Math.exp(-high / 9) * this.planet.u.uAirAmt.value);
+    this.wire.update(dt, this.frame, eye, this.shift.done('gravity') && this.launchT < 0 && this.phase !== 'title' && !this.out.on, c, Math.exp(-high / 9) * this.planet.u.uAirAmt.value);
   }
 
   /** What to draw, furthest first. */
   layers() {
     const u = this.planet.u, map = this.sun.shadow.map, on = this.phase === 'top' || (this.phase === 'ride' && (this.car.high ?? 1e9) < 80);
     return [
-      { scene: this.yard.scene, camera: this.yardCam, before: () => (AIR.uHzD.value = this.haze) },
+      this.out.on ? this.out.layer(this.yardCam) : { scene: this.yard.scene, camera: this.yardCam, before: () => (AIR.uHzD.value = this.haze) },
       { scene: this.far.scene, camera: this.far.camera, before: () => {
         u.uShadowOn.value = 0;
         this.far.scene.add(this.planet.ground);
         this.planet.show('far', this.far.camera);
         this.planet.aim(this.far.camera, this.far.camera.matrixWorld);
       } },
+      ...(this.arm.visible ? [{ scene: this.arm.scene, camera: this.yardCam, before: () => (AIR.uHzD.value = this.haze * 0.5) }] : []),
       { scene: this.scene, camera: this.camera, before: () => {
         AIR.uHzD.value = this.haze * (this.nearHaze ?? 1);
         u.uShadow.value = map?.depthTexture ?? null;
@@ -1453,6 +1750,7 @@ export class Game {
     }
     this.zoom = near(this.zoom, this.zoomed ? 1 : 0, dt, 7);
     fov += ((this.zoom > 0.5 ? 27 : 9) - fov) * this.zoom;
+    if (this.grip?.fov) fov = this.grip.fov;
     // Through the glass, and out from among the shops, which would only be in the way.
     if (this.zoom > 0.5) cam.position.set(330, -60, 60);
     document.body.classList.toggle('scope', this.zoom > 0.5);
@@ -1479,10 +1777,11 @@ export class Game {
     let aim = false;
     this.ui.set('dial', this.phase === 'ride' && this.flying ? this.reading() : '');
     if (this.phase === 'ride') {
-      this.ui.prompt('E', this.flying ? this.bellFor()[0] : '');
+      this.ui.prompt('E', !this.flying ? '' : this.handy ? 'Hold on' : this.bellFor()[0]);
+      aim = this.handy;
     } else if (g) {
       this.ui.prompt(g.holds ? 'E' : 'E', touch ? g.say : g.holds ? 'Hold to pump' : g.say);
-      aim = g.kind === 'gun';
+      aim = g.kind === 'gun' || g.kind === 'shape';
     } else {
       const h = this.reach();
       this.aimed = h;
@@ -1493,7 +1792,7 @@ export class Game {
       else if (this.told) this.untell();
     }
     document.body.classList.toggle('aim', aim);
-    this.ui.set('help', g ? (touch && !g.holds && g.kind !== 'gun' ? g.help.replace('A and D', 'drag on the left') : g.help) : this.phase === 'ride' && this.flying ? this.hint(touch) : '');
+    this.ui.set('help', g ? (touch && !g.holds && g.kind !== 'gun' ? g.help.replace('A and D', 'drag on the left') : g.help) : this.phase === 'ride' && this.flying ? this.hint(touch) : this.out.on && !touch ? this.out.help : '');
     // Which way to the next job.
     const j = this.shift.now;
     let text = '', way = '';
@@ -1510,6 +1809,10 @@ export class Game {
       } else if (this.phase === 'top') way = this.bearing(this.frame.in(this.car.p));
       if (j.id === 'launch' && this.phase !== 'shift') text = 'Back to the gallery';
       if (this.phase === 'top' && !this.atSite) text = 'Back to the car';
+    }
+    if (this.out.on) {
+      text = this.shift.world.name;
+      way = this.out.hour();
     }
     this.ui.next(this.launchT >= 0 ? '' : text, way);
     // The tannoy, when nobody else is talking.
@@ -1567,8 +1870,8 @@ export class Game {
     s.job = n;
     this.gallery.shutter.up = this.gallery.shutter.target = n ? 1 : 0;
     if (n) {
-      const [x, z] = out(place('middles').th, 3.5, -11.7);
-      this.crew.dunnock.stand(x, 0, z, place('middles').th + 1);
+      const at = did('seas') ? 'shaping' : 'middles', [x, z] = out(place(at).th, 3.5, -11.7);
+      this.crew.dunnock.stand(x, 0, z, place(at).th + 1);
     }
     if (did('middles')) {
       W.heat = u.uHeat.value = 1;
@@ -1601,6 +1904,11 @@ export class Game {
       this.planet.sow(SHOTS, DOWN, 0, 0.20);
       this.planet.sow(SHOTS + 1, [-0.3, -0.35, -0.9], 1, 1.7);
       this.shotsLeft = 0;
+    }
+    if (did('moving')) {
+      w.beast = { ...this.beast.recipe };
+      s.picked.moving = true;
+      this.herds.set(w.beast);
     }
     if (did('moons')) {
       w.moon = 1;

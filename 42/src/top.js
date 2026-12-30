@@ -71,8 +71,8 @@ export class Top {
         void main() { vec2 q = vQ; vec3 a = texture(uGrunge, q * .11 + uTime * .012).rgb + texture(uGrunge, q * .27 - uTime * .017).gbr - 1.;
           vec3 n = normalize(vec3(a.x * .10, 1., a.y * .10)), v = normalize(cameraPosition - vWorld), r = reflect(-v, n);
           float f = .02 + .98 * pow(1. - max(dot(n, v), 0.), 5.);
-          vec3 sky = uSkyHere * mix(vec3(7.5, 6.2, 4.6), vec3(2.4, 2.8, 3.3), smoothstep(.0, .6, r.y));
-          vec3 c = mix(uB * 1.3 + uA * .18, sky, clamp(f + .02, 0., 1.)) + uKey * pow(max(dot(r, uKeyDir), 0.), 900.) * 9.;
+          vec3 sky = uSkyHere * mix(mix(vec3(2.2), vec3(7.5, 6.2, 4.6), smoothstep(.02, .20, uSkyHere.b)), vec3(2.4, 2.8, 3.3), smoothstep(.0, .6, r.y));
+          vec3 c = mix((uB * 1.3 + uA * .18) * pow(min(dot(uSkyHere, vec3(1.4)), 1.), 1.4), sky, clamp(f + .02, 0., 1.)) + uKey * pow(max(dot(r, uKeyDir), 0.), 900.) * 9.;
           col = vec4(c, mix(.80, .99, f)); }`,
     }));
     water.rotation.x = -Math.PI / 2;

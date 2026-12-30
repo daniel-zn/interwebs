@@ -31,7 +31,14 @@
       <h1>Slip 42</h1>
       <p class="blurb">It goes out tonight. It isn’t finished.</p>
       <p id="wait">Unlocking the yard…</p>
-      <button id="begin" type="button">Clock on</button>
+      <div class="row">
+        <button id="go" type="button" hidden>Go and see it</button>
+        <button id="begin" type="button">Clock on</button>
+      </div>
+      <div id="shelf" hidden>
+        <p>Yours, still going round:</p>
+        <div id="worlds"></div>
+      </div>
     </section>
 
     <div id="place-wrap" aria-live="polite"><p id="place"></p><p id="place-sub"></p></div>
@@ -43,7 +50,29 @@
     <p id="dial" aria-hidden="true"></p>
     <p id="help" aria-hidden="true"></p>
     <p id="prompt" aria-hidden="true"><kbd id="prompt-key"></kbd><span id="prompt-text"></span></p>
+    <div id="tools" hidden role="toolbar" aria-label="The long arm">
+      <p id="tool-note"></p>
+      <div class="row">
+        <button type="button" data-tool="0" data-note="Mountains. Hold on until it’s enough."><kbd>1</kbd>Pull</button>
+        <button type="button" data-tool="1" data-note="Seas, bays, lakes. They fill themselves."><kbd>2</kbd>Push</button>
+        <button type="button" data-tool="2" data-note="Low, dry, level ground. Good for picnics."><kbd>3</kbd>Smooth</button>
+        <button type="button" data-tool="3" data-note="One rock, from a height. No refunds."><kbd>4</kbd>Rock</button>
+      </div>
+      <div class="row">
+        <span class="width"><button type="button" data-do="wide" data-by="-0.12" aria-label="Narrower">−</button><i aria-hidden="true"></i><button type="button" data-do="wide" data-by="0.12" aria-label="Wider">+</button><span id="tool-size"></span></span>
+        <button type="button" class="quiet" id="tool-undo" data-do="undo">Rub out</button>
+        <button type="button" class="quiet" id="tool-done" data-do="done">That’ll do</button>
+      </div>
+    </div>
+    <div id="maker" hidden role="group" aria-label="The wheels on the counter">
+      <ol id="wheels"></ol>
+      <div class="row">
+        <button type="button" data-make="done"><kbd>E</kbd>That’s the one</button>
+        <button type="button" class="quiet" data-make="any"><kbd>R</kbd>Surprise me</button>
+      </div>
+    </div>
     <button id="use" type="button">Use</button>
+    <button id="sun" type="button">Hurry the sun</button>
     <i id="dot" aria-hidden="true"></i>
 
     <aside id="card" aria-label="Job card">
@@ -73,7 +102,9 @@
         <div class="fine"><dt>Mouse</dt><dd>look</dd></div>
         <div class="fine"><dt>E or click</dt><dd>use, talk, move things along</dd></div>
         <div class="fine"><dt>Shift</dt><dd>hurry</dd></div>
-        <div class="fine"><dt>Tab</dt><dd>job card</dd></div>
+        <div class="fine in"><dt>Tab</dt><dd>job card</dd></div>
+        <div class="fine out"><dt>Hold T</dt><dd>hurry the sun along</dd></div>
+        <div class="fine out"><dt>F, in the car</dt><dd>the little arm, for moving mountains</dd></div>
         <div class="coarse"><dt>Drag on the left</dt><dd>walk, or fly the car; pull further to hurry</dd></div>
         <div class="coarse"><dt>Drag on the right</dt><dd>look</dd></div>
         <div class="coarse"><dt>The button</dt><dd>use, talk, move things along</dd></div>
@@ -81,6 +112,7 @@
       <div class="row">
         <button id="resume" type="button">Back to work</button>
         <button id="mute" class="quiet" type="button" aria-pressed="false">Sound on</button>
+        <button id="link-out" class="quiet out" type="button">Copy a link to here</button>
         <button id="restart" class="quiet" type="button">Start a new shift</button>
       </div>
       <p id="seen" class="seen"></p>
@@ -94,7 +126,9 @@
         <dl id="cert"></dl>
         <p id="cert-seen" class="seen"></p>
         <div class="row">
-          <button id="again" type="button">Build another</button>
+          <button id="visit" type="button">Go and see it</button>
+          <button id="again" class="quiet" type="button">Build another</button>
+          <button id="link" class="quiet" type="button">Copy a link to it</button>
           <button id="save" class="quiet" type="button">Keep the picture</button>
         </div>
       </div>

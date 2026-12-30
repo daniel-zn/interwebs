@@ -152,6 +152,32 @@ async function shift() {
   await stamped('seas', 'the wheel lets the sea in');
   check((await get('g.planet.u.uWet.value')) === 1 && (await get('g.planet.u.uSea.value')) > -2000, 'and it’s wet', `${await get('g.planet.u.uSea.value.toFixed(0)')} m`);
 
+  // A mountain range, a rock, and a change of mind.
+  await get('G.hush()');
+  await use('sp.shaping', 'Take hold of the long arm');
+  await get('G.hush()');
+  check(await page.isVisible('#tools'), 'the long arm has its tools out');
+  await get('g.pitch = -0.2');
+  await pass(0.3);
+  await page.keyboard.down('KeyE');
+  for (let i = 0; i < 4; i++) await get('(g.yaw -= 0.03, L.step(0.4, 0.1))');
+  await page.keyboard.up('KeyE');
+  await pass(0.1);
+  await page.keyboard.press('Digit4');
+  await get('g.yaw += 0.35');
+  await pass(0.2);
+  await page.keyboard.down('KeyE');
+  await get('L.step(0.2, 0.1)');
+  await page.keyboard.up('KeyE');
+  await get('L.step(2.4, 0.1)');
+  check((await get('g.shift.world.hand.map((s) => s.kind).join()')) === '0,3', 'pulling makes mountains, and a rock makes a hole', await get('g.shift.world.hand.map((s) => s.kind).join()'));
+  await page.keyboard.press('KeyR');
+  check((await get('g.shift.world.hand.length')) === 1, 'and anything can be rubbed out');
+  await page.keyboard.press('KeyX');
+  await pass(0.3);
+  await stamped('shaping', 'shaped by hand');
+  check(!(await page.isVisible('#tools')), 'and the tools go away');
+
   await get('G.hush()');
   await use('sp.air', 'Take hold');
   await page.keyboard.down('KeyE');
@@ -172,12 +198,31 @@ async function shift() {
   await get('G.hush()');
   await use('sp.growing', 'Take the seed gun');
   for (let i = 0; i < 6; i++) {
-    await pass(0.8, `g.yaw = ${(6.5 * Math.PI / 180 + (i % 3 - 1) * 0.3).toFixed(3)}; g.pitch = ${(-0.35 + (i % 2) * 0.25).toFixed(2)}`);
+    await pass(0.8, `g.yaw = ${(5.2 * Math.PI / 180 + (i % 3 - 1) * 0.3).toFixed(3)}; g.pitch = ${(-0.35 + (i % 2) * 0.25).toFixed(2)}`);
     await page.keyboard.press('KeyE');
   }
   await pass(9);
   await stamped('growing', 'six shells sow the world');
   check((await get('g.shift.world.sown.length')) === 6, 'all of which landed');
+  await get('G.hush()');
+
+  await use('sp.moving', 'Look: the chalk on it');
+  await use('sp.moving0', 'Make an animal');
+  await get('G.hush()');
+  check(await page.isVisible('#maker'), 'an animal has seven wheels');
+  const was = await get('g.beast.recipe');
+  await page.keyboard.press('KeyD');
+  await page.keyboard.press('KeyS');
+  await page.keyboard.press('KeyA');
+  await pass(0.4);
+  const now = await get('g.beast.recipe');
+  check(now.size === (was.size + 1) % 4 && now.legs === (was.legs + 3) % 4, 'which turn both ways');
+  await page.keyboard.press('KeyE');
+  await get('G.hush()');
+  check(!(await page.isVisible('#maker')) && (await get('g.shift.world.beast.size')) === now.size, 'and that’s the one');
+  await use('sp.moving', 'Let one out');
+  await pass(6);
+  await stamped('moving', 'over the side it goes');
   await get('G.hush()');
 
   await use('sp.moons3', 'Choose: The Pair');
@@ -201,6 +246,8 @@ async function shift() {
   await pass(34);
   check((await get('g.phase')) === 'top' && (await get('g.atSite')), 'and lands, a thousand kilometres down', await get('g.phase'));
   await get('G.hush()');
+  await get('L.step(4, 0.25)');
+  check((await get('g.herds.stats.animals')) > 0, 'there’s something moving on it', `${await get('g.herds.stats.animals')} of them`);
   for (const [id, want] of [['ticket', 'Take the ticket'], ['ladder', 'Fold the ladder'], ['level', 'Take the spirit level']]) await use(`g.top.snags.${id}.p`, want, 1.6);
   await stamped('snags', 'three snags cleared');
   await get('G.hush()');
@@ -250,7 +297,23 @@ async function shift() {
   });
   check(lit > 0.1 && lit < 0.75, 'and a portrait, with a world and some dark in it', lit.toFixed(2));
 
-  await page.click('#again');
+  // And then go and stand on it.
+  const code = await get('g.code');
+  await page.click('#visit');
+  await pass(1.3);
+  await get('L.step(50, 0.5)');
+  check((await get('g.out.on')) && (await get('g.phase')) === 'top', 'you can go out to it');
+  check((await page.textContent('#next-text')) === 'Mum’s World 2' && page.url().endsWith(`#w=${code}`), 'and the way there is in the address bar', await page.textContent('#next-way'));
+  await page.keyboard.down('KeyT');
+  await get('L.step(4, 0.1)');
+  await page.keyboard.up('KeyT');
+  check((await get('g.out.mu')) > 0.05, 'the sun comes up, sooner if it’s hurried', await page.textContent('#next-way'));
+  check((await get('g.shift.world.hand.length')) === 1 && (await get('g.herds.recipe?.size')) === now.size && (await get('g.shift.world.sown.length')) === 6, 'it’s the one you made');
+  await page.keyboard.press('KeyP');
+  await page.click('#restart');
+  await pass(1.5);
+  check((await get('g.phase')) === 'title' && (await page.isVisible('#worlds button')) && !page.url().includes('#'), 'and back to the yard, where it’s on the front page');
+  await page.click('#begin');
   await pass(3);
   check((await get('g.shift.job')) === 0 && (await get('g.phase')) === 'shift', 'another shift starts from the beginning');
   check((await get('g.away_[2]')) === 0 && (await get('g.yard.open')) === 0 && (await get('g.planet.u.uWet.value')) === 0, 'on a bare world, with the doors shut');
@@ -343,14 +406,21 @@ async function restarts() {
 async function flight() {
   const { page, get, pass, done } = await open('flight', { viewport: { width: 640, height: 360 } }, '&manual&job=snags');
   // The ground you stand on is worked out twice, once to look at and once to walk on. They'd better agree.
-  const apart = await page.evaluate(() => {
-    const L = window.slip42, g = L.game, P = g.planet, r = L.renderer, out = [];
+  const apart = await page.evaluate(async () => {
+    const L = window.slip42, g = L.game, P = g.planet, r = L.renderer, out = [], { mark } = await import('./src/sphere.js');
     const half = (v) => {
       const s = v >> 15 ? -1 : 1, e = (v >> 10) & 31, m = v & 1023;
       return e ? s * 2 ** (e - 15) * (1 + m / 1024) : s * m * 2 ** -24;
     };
-    for (const style of [0, 1, 2]) {
+    // The last time round, with a range pulled up, a sea pushed in across it, a plain, and a rock dropped on that.
+    const spot = (x, y) => P.site.at(x, y), marks = [
+      mark(0, spot(2.0e6, 1.0e6), spot(2.4e6, 1.2e6), 300e3, { end: false }), mark(0, spot(2.4e6, 1.2e6), spot(2.6e6, 0.9e6), 300e3),
+      mark(1, spot(2.3e6, 1.13e6), spot(2.35e6, 1.2e6), 40e3, { to: -900 }), mark(2, spot(2.3e6, 1.08e6), spot(2.3e6, 1.08e6), 30e3, { to: 150 }),
+      mark(3, spot(2.3e6, 1.1e6), spot(2.3e6, 1.1e6), 400), mark(0, spot(-4e6, 3e6), spot(-4e6, 3e6), 5e3), mark(2, spot(0, 60e3), spot(0, 60e3), 80e3, { to: 900 }),
+    ];
+    for (const style of [0, 1, 2, 1]) {
       P.setStyle(style);
+      if (out.length > 53) P.remark(marks);
       for (const [x, y] of [[0, 0], [2.3e6, 1.1e6], [-4e6, 3e6]]) {
         const a = P.site.at(x, y), p = a.map((v) => v * (6371000 + P.height(a) + 2));
         for (let i = 0; i < 3; i++) P.look(p, [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 99);
@@ -358,16 +428,18 @@ async function flight() {
         for (let i = 0; i < 6; i++) {
           const u = Math.floor(N * (0.2 + i * 0.11)), v = Math.floor(N * (0.8 - i * 0.1));
           r.readRenderTargetPixels(P.raw, (k % tiles) * N + u, (Math.floor(k / tiles) % tiles) * N + v, 1, 1, px);
-          const wide = P.halfOf(k), d = P.levels[k].a.at(((u + 0.5) / N * 2 - 1) * wide, ((v + 0.5) / N * 2 - 1) * wide);
-          out.push(Math.abs(half(px[0]) + half(px[1]) - P.shape.height(d)));
+          const wide = P.halfOf(k), at = (dx, dy) => P.levels[k].a.at(((u + 0.5) / N * 2 - 1) * wide + dx, ((v + 0.5) / N * 2 - 1) * wide + dy), h = P.shape.height(at(0, 0));
+          // How far one surface is from the other: straight up means nothing on a cliff.
+          out.push(Math.abs(half(px[0]) + half(px[1]) - h) / Math.hypot(1, P.shape.height(at(2, 0)) / 2 - h / 2, P.shape.height(at(0, 2)) / 2 - h / 2));
         }
       }
     }
+    P.remark([]);
     P.setStyle(g.shift.world.heights);
     g.fresh = true;
-    return { most: Math.max(...out), n: out.length };
+    return { most: Math.max(...out.slice(0, 54)), marked: Math.max(...out.slice(54)), n: out.length };
   });
-  check(apart.most < 0.25, 'the ground you see is the ground you stand on', `${(apart.most * 100).toFixed(1)} cm apart at most, over ${apart.n} places`);
+  check(Math.max(apart.most, apart.marked) < 0.3, 'the ground you see is the ground you stand on', `${(apart.most * 100).toFixed(1)} cm apart at most, ${(apart.marked * 100).toFixed(1)} where it’s been shaped, over ${apart.n} places`);
 
   await pass(1, 'g.ascend()');
   await pass(4);

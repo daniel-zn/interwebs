@@ -10,6 +10,7 @@ export const STAFF = {
   whinchat: { name: 'Whinchat', job: 'Night & Moons', pitch: 140, whisper: true },
   stint: { name: 'Stint', job: 'Gravity', pitch: 120 },
   dotterel: { name: 'Dotterel', job: 'Accounts', pitch: 150 },
+  wheatear: { name: 'Wheatear', job: 'Moving Things', pitch: 98 },
   siskin: { name: 'Siskin', job: 'Apprentice', pitch: 285 },
   niece: { name: 'The Niece', job: 'Proprietor', pitch: 175 },
   tannoy: { name: 'Tannoy', job: '', pitch: 200, tannoy: true },
@@ -20,7 +21,7 @@ export const TALK = {
   hello: [
     ['dunnock', 'You’ll be the relief inspector. Dunnock. Slip 42’s mine.'],
     ['dunnock', 'The last inspector passed a world with no back on it. Lovely front. So look behind things.'],
-    ['dunnock', 'It goes out tonight. Ten jobs left on the card. Each one wants doing, and then it wants your stamp.'],
+    ['dunnock', 'It goes out tonight. Twelve jobs left on the card. Each one wants doing, and then it wants your stamp.'],
     ['dunnock', 'The lever on the pulpit lights the middle. Go on. It’s only the middle.'],
   ],
   dunnock: [
@@ -55,7 +56,33 @@ export const TALK = {
   smew_picked: [['smew', 'Good. Now the big wheel. Fill it until it looks like somewhere you’d buy a chair and look at.']],
   seas_done: [
     ['smew', 'That’s the plug in. It’ll slosh a bit until it gets the hang of being level.'],
-    ['smew', 'Weather’s along there. You’ll hear them before you see them.'],
+    ['smew', 'Now it’s wet you can see where the edges are. Whether you like them is next door’s business.'],
+    ['dunnock', 'That’s you, Inspector. I’ll meet you there.'],
+  ],
+  shaping_hello: [
+    ['dunnock', 'So far it’s off the peg. This is where it gets to be yours.'],
+    ['dunnock', 'The long arm. Point it at the ground and hold on. It pulls mountains up, and it pushes seas down.'],
+    ['dunnock', 'It’ll smooth, if you’ve been heavy-handed. And there’s a rock, if you’re in that sort of mood.'],
+    ['dunnock', 'There’s nobody to say what’s right. The chap who ran this counter went for lunch in the last ice age.'],
+  ],
+  shaping_done: [
+    ['dunnock', 'Well. There’s nowhere else like it. There’s a very good reason for that, and it’s you.'],
+    ['dunnock', 'If you change your mind, the arm’s here all night. Weather next. You’ll hear them before you see them.'],
+  ],
+  wheatear_hello: [
+    ['wheatear', 'Shut the door. There isn’t a door. Stand where the door would be, then.'],
+    ['wheatear', 'Everything on that world stays where it’s put. That’s my idea of a photograph.'],
+    ['wheatear', 'Come and make something on the turntable. Turn a wheel, see what it does. It won’t mind. It isn’t anybody yet.'],
+  ],
+  wheatear_picked: [['wheatear', 'Now that’s an animal. There’s a crate on the pulpit. Send one down, and it’ll see to the rest.']],
+  moving_done: [
+    ['wheatear', 'Down it goes. Never look back, they don’t. It’s us that stand here waving.'],
+    ['wheatear', 'You’ll meet them when you’re down there. Stand still and let them do the walking.'],
+  ],
+  wheatear: [
+    [['wheatear', 'Four legs is traditional. The fourth one’s mostly for confidence.']],
+    [['wheatear', 'I don’t do teeth on commission. I did, once. That’s what the finger’s about.']],
+    [['wheatear', 'People ask what noise it makes. It’ll tell you what noise it makes. Generally about four in the morning.']],
   ],
   smew: [
     [['smew', 'There’s only ever the one sea. It goes round the back and comes in again as a different one.']],
@@ -168,6 +195,25 @@ export const TALK = {
     ['niece', 'There. That’s somebody’s whole sky now, and they’ll never know it was you.'],
     ['niece', 'Same time tomorrow?'],
   ],
+  out_morning: [
+    ['dunnock', 'Hello? Is this tube working? Hello. That’s the car’s speaking tube. Don’t shout, it’s only light years.'],
+    ['dunnock', 'That’s a morning, that is. First one it’s ever had. They come free with the sun.'],
+  ],
+  out_car: [
+    ['dunnock', 'The car’s yours. Its little arm still works, if there’s anything you want to move. Nobody’ll notice. There’s nobody.'],
+  ],
+  out_night: [
+    ['dunnock', 'Dark, is it? Look up near the top of the sky. One of those isn’t a star. It’s a bit oblong.'],
+    ['dunnock', 'That’s us. We’ve left the doors open.'],
+  ],
+  out_space: [
+    ['dunnock', 'From there you can’t see a single join. I’d like it known that I looked.'],
+  ],
+  out_lights: [
+    ['ruff', 'It’s on fire. The top’s on fire. I said it would be.'],
+    ['knot', 'It’s only the lights, Ruff. It does that. Isn’t it lovely?'],
+    ['ruff', '…It’s all right.'],
+  ],
   dotterel: [
     [['dotterel', 'Client asked for a bit of everything. I’ve costed a bit of everything. It comes to everything.']],
     [['dotterel', 'I’ll need you to sign for the sky. Not all of it. Just where it says sky.']],
@@ -224,6 +270,8 @@ export const SIGNS = {
   seas: 'SEAS & SOAKAGE',
   air: 'AIR & ARGUMENTS',
   growing: 'GROWING THINGS',
+  shaping: 'BY HAND',
+  moving: 'MOVING THINGS',
   moons: 'NIGHT & MOONS',
   gravity: 'GRAVITY',
   dock: 'SURFACE CAR',

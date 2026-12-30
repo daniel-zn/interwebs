@@ -95,6 +95,7 @@ export function gn(x, y, z) {
 
 // ---------------------------------------------------------------- the recipe
 
+const TAIL = new Float64Array(16), NONE = { lift: 0, range: 0, up: 0, a: 0, to: 0 };
 /** Families of octaves: how many, the first one's cells per radius, how fast they shrink, and how far the warp carries them. */
 export const OCT = {
   land: { n: 16, f: 1.45, m: 2.03, warp: 0.62, warped: 15 },
@@ -124,10 +125,38 @@ const sm = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
+// ---------------------------------------------------------------- marks made by hand
+
+/** What a hand can do to a world: pull it up, push it down, smooth it over, or drop something on it. */
+export const PULL = 0, PUSH = 1, LEVEL = 2, ROCK = 3;
+/** The most pieces of mark a world can carry. */
+export const MARKS = 128;
+/** Metres round the landing place that no mark touches, and where they're back to full strength. */
+const SPARE = [16e3, 95e3];
+
+/**
+ * One piece of a stroke, from `a` to `b`, `r` metres to either side. `to` is the level that pushing and
+ * smoothing work towards, and `end` closes a stroke: pieces of one stroke overlap without adding up.
+ */
+export function mark(kind, a, b, r, { to = 0, am = 1, end = true } = {}) {
+  const ab = add(b, a, -1), q = r / RAD;
+  // How far down the octaves the features are as small as the brush. Those fray its edge.
+  const cut = Math.max(0, Math.min(11, Math.floor(Math.log(1 / (q * OCT.land.f * 1.25)) / Math.log(OCT.land.m))));
+  return {
+    kind, a, b, ab, r, q, to, am, end, cut, l2: Math.max(dot(ab, ab), 1e-18), fray: 2 ** (cut + 1) * 1.7,
+    lift: 0.44 * Math.min(1, r / 70e3) ** 0.8, range: Math.min(1, r / 50e3) ** 0.8, dome: Math.round(Math.min(r * 0.09, 700) * 8) / 8, deep: Math.min(3600, r * 0.05),
+  };
+}
+
+/** A hole with a rim, and a bump in the middle where the ground bounced. */
+const dent = (t) => (t < 0.86 ? -1 + 1.28 * (t / 0.86) ** 3 : 0.28 * Math.exp(-(((t - 0.86) / 0.24) ** 2))) + 0.42 * Math.exp(-((t / 0.17) ** 2));
+
 export class Shape {
-  constructor(seed = 1, style = 1) {
+  constructor(seed = 1, style = 1, site = null) {
     this.seed = seed;
     this.style = style;
+    this.marks = [];
+    this.site = site; // the direction of somewhere to be left alone
     this.o = [(seed * 0.731) % 47, (seed * 1.377) % 43, (seed * 2.113) % 41];
     // Where each octave's lattice starts.
     this.off = [];
@@ -151,10 +180,16 @@ export class Shape {
       return gn((d[0] + w[0] * q) * f + o[0], (d[1] + w[1] * q) * f + o[1], (d[2] + w[2] * q) * f + o[2]);
     };
     let c = -0.09;
-    for (let k = 0, a = 0.5; k < OCT.land.n; k++, a *= 0.5) c += a * oct(OCT.land, k);
-    let h = 4200 * c - 3000 * sm(-0.22, -0.44, c);
+    for (let k = 0, a = 0.5; k < OCT.land.n; k++, a *= 0.5) {
+      TAIL[k] = a * oct(OCT.land, k);
+      c += TAIL[k];
+    }
+    for (let k = OCT.land.n - 2; k >= 0; k--) TAIL[k] += TAIL[k + 1];
+    const by = this.marks.length ? this.hand(d) : NONE;
+    c += by.lift * Math.min(1, Math.max(0.25, 1 - c / 0.6));
+    let h = 4200 * c - 3000 * sm(-0.22, -0.44, c) + by.up;
     const belt = 1 - Math.abs(gn(d[0] * 2.1 + w[0] * 0.8 + ox + 31, d[1] * 2.1 + w[1] * 0.8 + oy, d[2] * 2.1 + w[2] * 0.8 + oz)) * 2.4;
-    const mask = sm(0.30, 0.92, belt) * sm(-0.10, 0.10, c);
+    const mask = Math.max(sm(0.30, 0.92, belt) * sm(-0.10, 0.10, c), by.range * sm(-0.20, 0.04, c));
     if (mask > 0) {
       let s = 0, g = 1;
       for (let k = 0, a = 0.46; k < OCT.peak.n; k++, a *= k < 7 ? 0.62 : 0.47) {
@@ -173,7 +208,62 @@ export class Shape {
     const hm = 0.16 + 0.84 * sm(-0.12, 0.34, gn(d[0] * 9 + ox, d[1] * 9 + oy + 13, d[2] * 9 + oz));
     let s = 0;
     for (let k = 0, a = 0.5; k < OCT.hill.n; k++, a *= 0.46) s += a * oct(OCT.hill, k);
-    return h + s * st.hill * hm * sm(-0.16, 0.02, c);
+    h += s * st.hill * hm * sm(-0.16, 0.02, c);
+    return h * (1 - by.a) + by.to;
+  }
+
+  /** What the marks come to here, taken in the order they were made. `TAIL` holds what each octave of the land and all the finer ones add up to. */
+  hand(d) {
+    const o = { lift: 0, range: 0, up: 0, a: 0, to: 0 }, spare = this.site ? sm(SPARE[0], SPARE[1], len(add(d, this.site, -1)) * RAD) : 1;
+    let w = 0, near = 9;
+    for (const m of this.marks) {
+      const p = add(d, m.a, -1), t = Math.min(1, Math.max(0, dot(p, m.ab) / m.l2)), q = Math.max(0, len(add(p, m.ab, -t)) / m.q + (TAIL[m.cut + 1] - (m.cut + 6 < OCT.land.n ? TAIL[m.cut + 6] : 0)) * m.fray);
+      if (q < 1) w = Math.max(w, m.am * (1 - q * q) ** 2);
+      near = Math.min(near, q);
+      if (!m.end) continue;
+      w *= spare;
+      if (m.kind === PULL) {
+        o.lift += (1 - o.lift / 0.7) * w * m.lift;
+        o.range += (1 - o.range) * w * m.range;
+        o.up += w * m.dome;
+        o.a *= 1 - w;
+        o.to *= 1 - w;
+      } else if (m.kind === ROCK) {
+        if (near < 2) o.up += dent(near) * m.deep * m.am * spare;
+      } else {
+        const e = sm(0, 0.8, w) * 0.95;
+        o.a = o.a * (1 - e) + e;
+        o.to = o.to * (1 - e) + m.to * e;
+        o.lift *= 1 - e;
+        o.range *= 1 - e;
+        o.up *= 1 - e;
+      }
+      w = 0;
+      near = 9;
+    }
+    return o;
+  }
+
+  /** The marks that reach a square map round `d`, in sixteen numbers each, measured from its middle. */
+  pack(d, reach, data) {
+    let n = 0;
+    const near = (m) => {
+      const p = add(d, m.a, -1), t = Math.min(1, Math.max(0, dot(p, m.ab) / m.l2));
+      return len(add(p, m.ab, -t)) * RAD < reach * 1.45 + m.r * 2.6;
+    };
+    for (let i = 0; i < this.marks.length;) {
+      let j = i;
+      while (!this.marks[j].end) j++;
+      // A stroke goes in whole or not at all.
+      if (this.marks.slice(i, j + 1).some(near)) {
+        for (let k = i; k <= j && n < MARKS; k++, n++) {
+          const m = this.marks[k];
+          data.set([...add(m.a, d, -1), m.q, ...m.ab, m.l2, m.kind, m.end ? 1 : 0, m.cut, m.fray, m.am, m.to, m.kind === ROCK ? m.deep : m.lift, m.kind === PULL ? m.range + 2 * Math.round(m.dome * 8) : 0], n * 16);
+        }
+      }
+      i = j + 1;
+    }
+    return n;
   }
 
   /** How damp it is, 0..1 or so. */
@@ -254,18 +344,38 @@ float gnAt(int i, vec3 q) {
     mix(mix(G(ivec3(0,0,1)), G(ivec3(1,0,1)), u.x), mix(G(ivec3(0,1,1)), G(ivec3(1,1,1)), u.x), u.y), u.z);
   #undef G
 }
+uniform highp sampler2D uMarks; uniform int uMarkN; uniform vec3 uSpare;
+float dent(float t) { float r = t / .86, e = (t - .86) / .24, m = t / .17; return (t < .86 ? -1. + 1.28 * r * r * r : .28 * exp(-e * e)) + .42 * exp(-m * m); }
+// lift, range, and metres up; then how much of the ground is levelled, and to what.
+void hand(vec3 D, float tail[${OCT.land.n}], out vec3 up, out vec2 flat_) {
+  up = vec3(0.); flat_ = vec2(0.); if (uMarkN == 0) return;
+  float w = 0., near = 9., spare = smoothstep(${f1(SPARE[0])}, ${f1(SPARE[1])}, length(D - uSpare) * ${f1(RAD)});
+  for (int i = 0; i < uMarkN; i++) {
+    vec4 a = texelFetch(uMarks, ivec2(0, i), 0), b = texelFetch(uMarks, ivec2(1, i), 0), k = texelFetch(uMarks, ivec2(2, i), 0), m = texelFetch(uMarks, ivec2(3, i), 0);
+    vec3 p = D - a.xyz; float t = clamp(dot(p, b.xyz) / b.w, 0., 1.), q = max(0., length(p - b.xyz * t) / a.w + (tail[int(k.z) + 1] - (k.z + 6. < ${f1(OCT.land.n)} ? tail[int(k.z) + 6] : 0.)) * k.w);
+    if (q < 1.) w = max(w, m.x * (1. - q * q) * (1. - q * q));
+    near = min(near, q); if (k.y < .5) continue;
+    w *= spare;
+    if (k.x < .5) { float dome = floor(m.w * .5) / 8., range = m.w - dome * 16.; up.x += (1. - up.x / .7) * w * m.z; up.y += (1. - up.y) * w * range; up.z += w * dome; flat_ *= 1. - w; }
+    else if (k.x > 2.5) { if (near < 2.) up.z += dent(near) * m.z * m.x * spare; }
+    else { float e = smoothstep(0., .8, w) * .95; flat_ = flat_ * (1. - e) + vec2(e, m.y * e); up *= 1. - e; }
+    w = 0.; near = 9.;
+  }
+}
 float height(vec3 D, vec3 d) {
-  vec3 o = uSeedO, w;
+  vec3 o = uSeedO, w; float tail[${OCT.land.n}]; vec3 by; vec2 flat_;
   // How far the warp has moved since the anchor: the anchor's own share is in the lattice already.
   if (uBent > .5) w = uWJ * D + .5 * vec3(dot(D, uWH[0] * D), dot(D, uWH[1] * D), dot(D, uWH[2] * D));
   else w = vec3(gn(d * 1.7 + o + vec3(3.1, 0., 0.)), gn(d * 1.7 + o + vec3(0., 17.7, 0.)), gn(d * 1.7 + o + vec3(0., 0., 41.3))) - uW0;
   float c = -.09, a = .5, f = ${f1(OCT.land.f)};
   for (int k = 0; k < ${OCT.land.n}; k++) {
-    if (uOK[k] > 0.) c += a * uOK[k] * gnAt(k, (D + (k < ${OCT.land.warped} ? w * ${f1(OCT.land.warp)} : vec3(0.))) * f);
-    a *= .5; f *= ${f1(OCT.land.m)};
+    tail[k] = uOK[k] <= 0. ? 0. : a * uOK[k] * gnAt(k, (D + (k < ${OCT.land.warped} ? w * ${f1(OCT.land.warp)} : vec3(0.))) * f);
+    a *= .5; f *= ${f1(OCT.land.m)}; c += tail[k];
   }
-  float h = 4200. * c - 3000. * smoothstep(-.22, -.44, c);
-  float belt = 1. - abs(gn(d * 2.1 + (uW0 + w) * .8 + o + vec3(31., 0., 0.))) * 2.4, mask = smoothstep(.30, .92, belt) * smoothstep(-.10, .10, c);
+  for (int k = ${OCT.land.n - 2}; k >= 0; k--) tail[k] += tail[k + 1];
+  hand(D, tail, by, flat_); c += by.x * clamp(1. - c / .6, .25, 1.);
+  float h = 4200. * c - 3000. * (1. - smoothstep(-.44, -.22, c)) + by.z;
+  float belt = 1. - abs(gn(d * 2.1 + (uW0 + w) * .8 + o + vec3(31., 0., 0.))) * 2.4, mask = max(smoothstep(.30, .92, belt) * smoothstep(-.10, .10, c), by.y * smoothstep(-.20, .04, c));
   if (mask > 0.) {
     float s = 0., g = 1.; a = .46; f = ${f1(OCT.peak.f)};
     for (int k = 0; k < ${OCT.peak.n}; k++) {
@@ -282,7 +392,8 @@ float height(vec3 D, vec3 d) {
     float on = uOK[${OCT.hill.at} + k]; if (on <= 0.) break;
     s += a * on * gnAt(${OCT.hill.at} + k, D * f); a *= .46; f *= ${f1(OCT.hill.m)};
   }
-  return h + s * uStyle.y * hm * smoothstep(-.16, .02, c);
+  h += s * uStyle.y * hm * smoothstep(-.16, .02, c);
+  return h * (1. - flat_.x) + flat_.y;
 }
 // Weather: bands and fronts, wound up in three or four places by nobody in particular.
 float cloud(vec3 D, vec3 d) {

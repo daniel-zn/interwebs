@@ -10,6 +10,10 @@ import { SIGNS } from './script.js';
 import { DYES, HEIGHTS, MOONS, SHELLS } from './state.js';
 
 const MID = (RI + RO) / 2;
+const smooth = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
 /** The strip between two radii and two angles, lying flat, with its texture following the curve. */
 function strip(r0, r1, a, b, y, { step = 0.012, uv = 0.25, color = 0xffffff, down = false } = {}) {
@@ -155,16 +159,36 @@ function maquette(style) {
 /** Things to read on the shop fronts: [degrees, words, width, height, colour]. */
 const WALL_SIGNS = [
   [27.6, 'DAYS SINCE LAST\nINCIDENT:  3', 2.3, 0.9, '#24502c'],
-  [-22.6, 'DANGER: UNFINISHED HORIZON', 2.8, 0.5, '#7d2b1c'],
-  [-13.9, 'IF YOU CAN READ THIS\nYOU ARE INDOORS', 2.4, 0.8, '#1c4a66'],
-  [-4.9, 'RUNNING IS PERMITTED\nBUT WHERE', 2.4, 0.8, '#22333a'],
-  [8.8, 'BEWARE OF THE\nWET CEMENT AGE', 2.2, 0.8, '#7d2b1c'],
-  [17.8, 'SHHH', 1.2, 0.5, '#1a2340'],
-  [22.2, 'MIND THE GAP\n(ALL OF IT)', 2, 0.8, '#7d2b1c'],
+  [-23.8, 'DANGER: UNFINISHED HORIZON', 2.8, 0.5, '#7d2b1c'],
+  [-12.1, 'IF YOU CAN READ THIS\nYOU ARE INDOORS', 2.4, 0.8, '#1c4a66'],
+  [-4.5, 'RUNNING IS PERMITTED\nBUT WHERE', 2.4, 0.8, '#22333a'],
+  [7.2, 'BEWARE OF THE\nWET CEMENT AGE', 2.2, 0.8, '#7d2b1c'],
+  [18.7, 'SHHH', 1.2, 0.5, '#1a2340'],
+  [22.5, 'MIND THE GAP\n(ALL OF IT)', 2, 0.8, '#7d2b1c'],
 ];
 
 /** A works drawing for each shop, pinned up where the staff can ignore it. `g` is 300 by 210. */
 const PLANS = {
+  shaping: ['HANDS, CORRECT USE OF', (g, L) => {
+    for (const [x, d, t] of [[70, -1, 'UP'], [170, 1, 'DOWN']]) {
+      L.oval(x, 96, 20, 26);
+      for (let i = 0; i < 4; i++) L.line([[x - 15 + i * 10, 96 - d * 22], [x - 17 + i * 11, 96 - d * 50]]);
+      L.line([[x + 20, 92], [x + 34, 76]]);
+      L.line([[x, 150], [x, 150 + d * 18]]);
+      g.fillText(t, x - 12, 190);
+    }
+    g.fillText('NOT', 236, 92);
+    g.fillText('SIDEWAYS', 222, 108);
+  }],
+  moving: ['ANIMAL, PARTS OF', (g, L) => {
+    L.oval(140, 104, 52, 26);
+    for (const x of [104, 122, 160, 178]) L.line([[x, 124], [x - 3, 168]]);
+    L.line([[184, 90], [212, 62], [232, 66], [226, 78], [206, 82], [190, 108]]);
+    L.line([[90, 98], [70, 86], [62, 96]]);
+    L.call(214, 62, 226, 44, 'FRONT');
+    L.call(66, 90, 20, 62, 'NOT FRONT');
+    L.call(104, 150, 24, 186, 'LEGS (SEE LEGS)');
+  }],
   middles: ['MIDDLES, SECTION OF', (g, L) => {
     for (const [r, a] of [[78, 1], [70, 1], [46, 1], [20, 1]]) L.arc(112, 118, r, a);
     for (const [x, y, t] of [[118, 48, 'OUTSIDE (OUTSIDE)'], [150, 88, 'SOFT BIT'], [128, 118, 'MIDDLE']]) L.call(x, y, 205, y, t);
@@ -240,7 +264,7 @@ export class Gallery {
     this.root = new T.Group();
     scene.add(this.root);
     this.lamps = []; // where light comes from: { p, c, w }
-    this.moving = []; // things with a mind of their own: (dt, t) => {}
+    this.movers = []; // things with a mind of their own: (dt, t) => {}
     this.spots = {}; // places things happen: id -> world position
     this.machines = {};
     this.deck();
@@ -599,7 +623,7 @@ export class Gallery {
     hk.box(0.02, 0.13, 0.008, 0, 0, 0, C.black, { bevel: 0 });
     const h1 = hk.build(), h2 = (hk.box(0.012, 0.2, 0.008, 0, 0, 0.004, C.black, { bevel: 0 }), hk.build());
     hands.add(h1, h2);
-    this.moving.push((dt, t) => {
+    this.movers.push((dt, t) => {
       h2.rotation.z = -t * 0.7;
       h1.rotation.z = -t * 0.7 / 13;
     });
@@ -614,7 +638,7 @@ export class Gallery {
     this.ground.block(p.th, 0, 0.1, 9.8, 0.5, 0, () => this.shutter.up < 0.55);
     this.ground.block(p.th, -w / 2 + 1.9, 0.3, 3.4, 0.5);
     this.ground.block(p.th, w / 2 - 1.9, 0.4, 3.4, 0.7);
-    this.moving.push((dt) => {
+    this.movers.push((dt) => {
       const s = this.shutter;
       s.up += Math.sign(s.target - s.up) * Math.min(Math.abs(s.target - s.up), dt / 5.5);
       shutter.position.y = s.up * 5.1;
@@ -680,7 +704,7 @@ export class Gallery {
       m.scale.set(0.95, [0.85, 1.25, 1.35][i], 0.95);
       m.castShadow = m.receiveShadow = true;
       g.add(m);
-      this.moving.push((dt) => (m.rotation.y += dt * 0.14));
+      this.movers.push((dt) => (m.rotation.y += dt * 0.14));
       this.spot(`heights${i}`, p, x, 1.15, 5.1);
       return g;
     });
@@ -782,7 +806,7 @@ export class Gallery {
     const bellows = bk.build();
     g.add(bellows);
     this.bellows = { v: 0 };
-    this.moving.push((dt, t) => {
+    this.movers.push((dt, t) => {
       const v = 0.62 + 0.32 * Math.sin(t * (0.9 + this.bellows.v * 5));
       bellows.scale.y = v;
     });
@@ -797,7 +821,7 @@ export class Gallery {
       fk.ball(0.16, 0, 0, 0, C.brass, { metal: 0.9, rough: 0.3 });
       const fan = fk.build();
       f.add(fan);
-      this.moving.push((dt) => (fan.rotation.z += dt * (1.2 + this.bellows.v * 14)));
+      this.movers.push((dt) => (fan.rotation.z += dt * (1.2 + this.bellows.v * 14)));
     }
     // Weather, bottled.
     shelves(k, 6.9, 5.4, 5, 2.4, 3, Math.PI / 2, 0.4);
@@ -830,6 +854,170 @@ export class Gallery {
       }, 0, 1.3, 0);
       m.set = (x) => (beam.rotation.z = (0.5 - x) * 0.6);
       m.dial(-1.25, 1.35, 0, 'SETTLED', 'UNSETTLED');
+    });
+  }
+
+  /** Nobody's at the counter. There's clay, there are gloves, and there's a very long arm. */
+  shaping(k, p) {
+    const d = SHOP.d, clay = 0xa86a48;
+    // The practice table: a world's worth of clay, with thumbprints.
+    k.box(6.4, 0.14, 3.2, 0, 0.86, 5.6, C.wood, { rough: 0.5 });
+    for (const x of [-2.9, 2.9]) for (const z of [4.3, 6.9]) k.box(0.16, 0.86, 0.16, x, 0, z, C.dkwood);
+    k.box(6.1, 0.3, 2.9, 0, 0.98, 5.6, clay, { rough: 0.85, bevel: 0.12 });
+    const lump = new T.PlaneGeometry(5.9, 2.7, 90, 44).rotateX(-Math.PI / 2), P = lump.attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), z = P.getZ(i), e = Math.min(1, (2.95 - Math.abs(x)) * 3, (1.35 - Math.abs(z)) * 3);
+      const ridge = Math.max(0, 1 - Math.abs(z + 0.3 - Math.sin(x * 1.4) * 0.35) * 2.4), n = noise(x * 3 + 9, z * 3 + 4);
+      let h = ridge ** 1.5 * (0.35 + 0.5 * n) * Math.min(1, Math.max(0, 1.2 - Math.abs(x + 0.8) * 0.6)) + n * 0.07;
+      for (const [a, b, r] of [[1.6, 0.35, 0.34], [2.2, -0.3, 0.24], [1.1, 0.8, 0.2]]) h -= 0.2 * Math.exp(-((((x - a) ** 2 + (z - b) ** 2) / r / r) ** 2));
+      P.setY(i, h * Math.max(0, e));
+    }
+    lump.computeVertexNormals();
+    k.add(lump, 0, 1.26, 5.6, clay, { rough: 0.8 });
+    this.ground.block(p.th, 0, 5.6, 6.5, 3.3);
+    // Gloves, in every size there is.
+    k.box(7.6, 0.1, 0.12, -3.2, 3.5, d - 0.2, C.dkwood);
+    for (let i = 0; i < 7; i++) {
+      const s = 0.35 + i * 0.13, x = -6.4 + i * i * 0.075 + i * 0.6;
+      k.at(x, 3.46 - s * 1.5, d - 0.26, 0, () => {
+        const c = [C.red, C.yellow, 0x8a5a34][i % 3], o = { rough: 0.8 };
+        k.cyl(0.24 * s, 0.6 * s, 0, 0.95 * s, 0, 0x4a3a2c, { ...o, top: 0.3 * s });
+        k.ball(0.32 * s, 0, 0.62 * s, 0, c, { ...o, s: [1, 1.15, 0.5] });
+        for (let f = 0; f < 4; f++) k.ball(0.095 * s, (f - 1.5) * 0.155 * s, (0.22 - (f === 1 || f === 2 ? 0.05 : 0)) * s, 0, c, { ...o, s: [0.85, 2.3, 0.85], rz: (f - 1.5) * 0.1 });
+        k.ball(0.1 * s, 0.36 * s, 0.6 * s, 0, c, { ...o, s: [0.9, 1.9, 0.9], rz: -0.6 });
+      });
+    }
+    // Rubber stamps, for when there isn't time.
+    shelves(k, 5, d - 0.4, 4.4, 3.2, 4, Math.PI);
+    ['FJORD', 'BAY', 'BIT OF A BAY', 'ISTHMUS', 'SPIT', 'DELTA', 'HEADLAND', 'OXBOW', 'ANOTHER BAY'].forEach((t, i) => {
+      const x = 3.4 + (i % 3) * 1.55, y = 0.95 + Math.floor(i / 3) * 0.8;
+      k.box(0.9, 0.16, 0.34, x, y, d - 0.55, C.dkwood, { rough: 0.5 }).cyl(0.07, 0.24, x, y + 0.16, d - 0.55, C.wood).ball(0.1, x, y + 0.46, d - 0.55, C.wood, { seg: 12 });
+      k.panel(0.82, 0.13, x, y + 0.08, d - 0.73, 0xffffff, { mat: 'sign', uvs: this.sheet.enamel(t, 180, 30, { bg: '#ecdfbf', fg: '#22180c', border: '#ecdfbf', scale: 0.75 }), ry: Math.PI, rough: 0.6 });
+    });
+    for (const [x, z, l, t] of [[-5.9, 3, 2.6, 0.3], [-5.6, 3.7, 2.2, 0.5]]) {
+      k.at(x, 0.24, z, t, () => k.cyl(0.24, l * 0.7, 0, 0, -l * 0.35, C.wood, { lie: 'z', rough: 0.45, seg: 24 }).cyl(0.07, l, 0, 0, -l * 0.5, C.red, { lie: 'z', rough: 0.4 }));
+      this.ground.block(p.th, x, z, 0.7, l, t);
+    }
+    for (const [x, z] of [[5.6, 3], [6.2, 3.5], [4.9, 3.6]]) bucket(k, x, z);
+    k.panel(2.7, 0.95, 0, 2.7, d - 0.07, 0xffffff, { mat: 'sign', uvs: this.sheet.enamel('BACK IN AN ERA', 400, 140, { bg: '#7d2b1c', sub: 'help yourself. mind the coast', scale: 0.7 }), ry: Math.PI, rough: 0.3 });
+    this.machine(p, 'shaping', (m) => {
+      m.kit((q) => {
+        q.turn([[0, 0], [0.55, 0], [0.55, 0.1], [0.26, 0.2], [0.18, 0.62], [0.24, 0.7], [0, 0.72]], 0, 0, 0, C.dkmint, { rough: 0.4, metal: 0.4 });
+        q.pipe([[0.4, 0.1, -0.2], [0.8, 0.05, -0.6], [1.5, 0.05, -0.5], [2, -0.4, -0.7]], 0.05, C.black, { rough: 0.5 });
+      });
+      // A small brass arm that does what the big one does, and two gloves to do it with.
+      const yoke = m.part((q) => {
+        q.box(0.62, 0.09, 0.34, 0, 0, 0, C.brass, { metal: 0.9, rough: 0.3 });
+        for (const s of [-1, 1]) {
+          q.bar([s * 0.28, 0.05, 0.1], [s * 0.42, 0.16, 0.42], 0.03, C.steel, { metal: 0.9, rough: 0.3 });
+          q.ball(0.1, s * 0.43, 0.17, 0.46, C.red, { rough: 0.75, s: [0.9, 0.8, 1.2] });
+        }
+      }, 0, 0.72, 0);
+      const arm = new T.Group(), q = new Kit();
+      arm.position.y = 0.1;
+      q.bar([0, 0, 0], [0, 0.26, -0.3], 0.03, C.red, { metal: 0.3 }).ball(0.05, 0, 0.26, -0.3, C.brass, { metal: 0.9, rough: 0.3 }).bar([0, 0.26, -0.3], [0, 0.18, -0.72], 0.022, C.red, { metal: 0.3 });
+      q.ring(0.12, 0.013, 0, 0.04, -0.78, C.brass, { rx: Math.PI / 2, metal: 0.9, rough: 0.3 });
+      for (let i = 0; i < 3; i++) q.bar([Math.cos(i * 2.094) * 0.12, 0.04, -0.78 + Math.sin(i * 2.094) * 0.12], [0, 0.18, -0.72], 0.009, C.brass, { metal: 0.9, rough: 0.3 });
+      arm.add(q.build());
+      yoke.add(arm);
+      m.aim = (yaw, pitch, work) => {
+        yoke.rotation.y = yaw;
+        arm.rotation.x = pitch * 0.4 - work * 0.12;
+      };
+      m.set = () => {};
+    });
+  }
+
+  /** Straw, a turntable, and whatever's standing on it. */
+  moving(k, p) {
+    const d = SHOP.d;
+    k.cyl(2.7, 0.16, 0, 0, 6.6, C.dkmint, { rough: 0.4, metal: 0.4, seg: 48 });
+    const table = new T.Group(), q = new Kit();
+    q.cyl(2.5, 0.14, 0, 0.16, 0, C.wood, { rough: 0.6, seg: 48 });
+    for (let i = 0; i < 12; i++) q.box(0.03, 0.012, 2.4, Math.sin(i * 0.5236) * 1.25, 0.295, Math.cos(i * 0.5236) * 1.25, C.dkwood, { ry: i * 0.5236, bevel: 0 });
+    q.ring(2.5, 0.05, 0, 0.27, 0, C.brass, { rx: Math.PI / 2, seg: 64, metal: 0.9, rough: 0.3 });
+    table.add(q.build());
+    const holder = this.frame(p, 0, 0, 6.6);
+    holder.add(table);
+    const stool = new Kit().cyl(0.42, 1, 0, 0, 0, C.dkwood, { rough: 0.6, seg: 24 }).cyl(0.5, 0.06, 0, 0.94, 0, C.wood, { rough: 0.5, seg: 24 }).build();
+    stool.position.y = 0.3;
+    stool.scale.y = 0.001;
+    table.add(stool);
+    this.table = { g: table, stool, turn: 0.22, world: new T.Vector3(...polar(p.th, RO + 6.6, 0.3)) };
+    this.pen = holder;
+    this.movers.push((dt) => (table.rotation.y += dt * this.table.turn));
+    this.ground.block(p.th, 0, 6.6, 2.75);
+    // The counter with the wheels on it: seven, one for each question.
+    k.box(3.2, 0.9, 0.66, 0, 0, 2.9, C.dkmint, { rough: 0.45, metal: 0.3 });
+    k.box(3.3, 0.07, 0.76, 0, 0.9, 2.9, C.wood, { rough: 0.4 });
+    for (let i = 0; i < 7; i++) k.ring(0.15, 0.022, -1.32 + i * 0.44, 1.12, 2.86, [C.red, C.brass][i % 2], { rough: 0.35, metal: 0.5, rx: 0.5 }).cyl(0.02, 0.16, -1.32 + i * 0.44, 0.96, 2.9, C.steel, { metal: 0.9 });
+    this.ground.block(p.th, 0, 2.9, 3.3, 0.8);
+    this.spot('moving0', p, 0, 1.15, 2.7);
+    // Pens at either side, and what's in them.
+    const straw = (x, z, w, l) => {
+      const r = rng(Math.round(x * 31 + z * 7 + 400));
+      for (let i = 0; i < 46; i++) k.box(0.014, 0.012, 0.34 + r() * 0.3, x + (r() - 0.5) * w, 0.012 + r() * 0.05, z + (r() - 0.5) * l, [0xcaa64c, 0xb48e38, 0xdcbf6a][i % 3], { ry: r() * 3.1, rx: (r() - 0.5) * 0.3, bevel: 0, rough: 0.9 });
+    };
+    for (const s of [-1, 1]) {
+      for (const y of [0.45, 0.85, 1.25]) k.bar([s * 4.3, y, 5.2], [s * 4.3, y, d - 0.4], 0.035, C.wood, { square: true });
+      for (const y of [0.45, 0.85, 1.25]) k.bar([s * 4.3, y, 5.2], [s * 7.7, y, 5.2], 0.035, C.wood, { square: true });
+      for (const z of [5.2, 7.4, 9.5, d - 0.4]) k.box(0.12, 1.42, 0.12, s * 4.3, 0, z, C.dkwood);
+      straw(s * 6, 8.2, 2.9, 5.6);
+      this.ground.block(p.th, s * 6, 8.5, 3.6, 6.7);
+      for (let i = 0; i < 3; i++) {
+        const x = s * (6.9 - (i === 2 ? 0.5 : 0)), z = 9.6 + (i % 2) * 1.05, y = i === 2 ? 0.55 : 0;
+        k.box(1, 0.55, 0.95, x, y, z, 0xc09a45, { rough: 0.95, bevel: 0.05, ry: i * 0.1 }).box(1.02, 0.57, 0.04, x, y - 0.01, z - 0.2, 0x7a5a30, { ry: i * 0.1, bevel: 0 });
+      }
+    }
+    straw(0, 9.9, 7, 2.6);
+    straw(-1.6, 1.5, 3, 2);
+    shelves(k, 0, d - 0.4, 6, 3, 4, Math.PI);
+    ['LEGS', 'MORE LEGS', 'SPOTS', 'TAILS (L)', 'TAILS (R)', 'EYES, ASSTD', 'PURR', 'MANES', 'KNEES'].forEach((t, i) => {
+      const x = -2.1 + (i % 3) * 2.1, y = 0.9 + Math.floor(i / 3) * 0.75;
+      k.box(1.5, 0.42, 0.4, x, y, d - 0.5, [C.wood, 0x9a7448, C.dkmint][i % 3], { rough: 0.6 }).ball(0.035, x, y + 0.1, d - 0.72, C.brass, { seg: 8, metal: 0.9 });
+      k.panel(0.9, 0.16, x, y + 0.28, d - 0.71, 0xffffff, { mat: 'sign', uvs: this.sheet.enamel(t, 190, 34, { bg: '#ecdfbf', fg: '#22180c', border: '#ecdfbf', scale: 0.75 }), ry: Math.PI, rough: 0.6 });
+    });
+    k.panel(3.4, 0.8, 0, 4.3, d - 0.07, 0xffffff, { mat: 'sign', uvs: this.sheet.enamel('DO NOT NAME THEM\nYOU’LL ONLY GET ATTACHED', 480, 112, { bg: '#24502c', scale: 0.68 }), ry: Math.PI, rough: 0.3 });
+    this.lamp(p, 0, 3.6, 5.2, 1.3, 0xffd9a0);
+    this.machine(p, 'moving', (m) => {
+      m.kit((q2) => {
+        q2.box(0.5, 0.9, 0.4, -0.75, 0, 0.1, C.dkmint, { rough: 0.4, metal: 0.4 });
+        q2.bar([0.55, 0, 0], [0.55, 2.5, 0], 0.09, C.yellow, { square: true, metal: 0.3 }).bar([0.55, 2.5, 0], [0.3, 2.65, -1.7], 0.07, C.yellow, { square: true, metal: 0.3 }).bar([0.55, 1.6, 0], [0.42, 2.58, -0.9], 0.04, C.yellow, { square: true, metal: 0.3 });
+      });
+      const l = m.part((q2) => q2.bar([0, 0, 0], [0, 0.5, 0], 0.028, C.steel, { metal: 0.9, rough: 0.3 }).ball(0.07, 0, 0.53, 0, C.red, { rough: 0.35 }), -0.75, 0.88, 0.1);
+      m.set = (x) => (l.rotation.x = 0.6 - x * 1.2);
+      // The crate, on its hook until it isn't, and the parachute somebody did remember.
+      const crate_ = m.part((q2) => {
+        for (const s of [-1, 1]) for (const z of [-1, 1]) q2.box(0.08, 1.1, 0.08, s * 0.5, 0, z * 0.5, C.dkwood);
+        for (let i = 0; i < 5; i++) for (const s of [-1, 1]) q2.box(1.06, 0.15, 0.04, 0, 0.04 + i * 0.22, s * 0.52, C.wood, { rough: 0.7 }).box(0.04, 0.15, 1.06, s * 0.52, 0.04 + i * 0.22, 0, C.wood, { rough: 0.7 });
+        q2.box(1.1, 0.06, 1.1, 0, 0, 0, C.dkwood).box(1.1, 0.06, 1.1, 0, 1.1, 0, C.dkwood);
+        q2.panel(0.7, 0.24, 0, 0.6, 0.545, 0xffffff, { mat: 'sign', uvs: this.sheet.enamel('THIS WAY OUT', 200, 60, { bg: '#ecdfbf', fg: '#7d2b1c', scale: 0.7 }), rough: 0.6 });
+        for (const a of [-1, 1]) for (const b of [-1, 1]) q2.bar([a * 0.45, 1.14, b * 0.45], [0, 1.75, 0], 0.012, C.black, { seg: 5 });
+      }, 0.3, 0.55, -1.7);
+      const silk = new T.Mesh(new T.SphereGeometry(1.7, 32, 10, 0, 6.2832, 0, 1.25), new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: T.DoubleSide, vertexColors: true })), sp = silk.geometry.attributes.position, col = [];
+      for (let i = 0; i < sp.count; i++) col.push(...(Math.floor((Math.atan2(sp.getX(i), sp.getZ(i)) / 6.2832 + 1) * 12) % 2 ? [0.72, 0.16, 0.09] : [0.9, 0.82, 0.66]));
+      silk.geometry.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+      silk.position.y = 1.9;
+      silk.visible = false;
+      crate_.add(silk);
+      const home = crate_.position.clone();
+      m.drop = -1;
+      this.movers.push((dt, t) => {
+        if (m.drop < 0) {
+          crate_.visible = true;
+          crate_.position.copy(home);
+          crate_.rotation.set(Math.sin(t * 1.1) * 0.03, 0.15, Math.cos(t * 0.9) * 0.03);
+          silk.visible = false;
+          return;
+        }
+        m.drop += dt;
+        const s = m.drop, open = smooth(0.9, 1.7, s), fall = s < 1 ? 4.9 * s * s : 4.9 + (s - 1) * 9.8 * Math.exp(-(s - 1) * 1.2) + (s - 1) * 3.2 * open;
+        silk.visible = s > 0.9;
+        silk.scale.set(0.2 + 0.8 * open, 0.5 + 0.5 * open, 0.2 + 0.8 * open);
+        crate_.position.set(home.x + Math.sin(s * 0.8) * open * 0.8, home.y - fall, home.z - s * (0.5 + s * 0.35));
+        crate_.rotation.set(Math.sin(s * 1.7) * 0.16 * open, 0.15 + s * 0.2, Math.cos(s * 1.4) * 0.13 * open);
+        crate_.visible = s < 60;
+      });
     });
   }
 
@@ -883,7 +1071,7 @@ export class Gallery {
         gun.rotation.x = pitch;
       };
       m.kick = 0;
-      this.moving.push((dt) => {
+      this.movers.push((dt) => {
         m.kick = Math.max(0, m.kick - dt * 3);
         shell.position.z = m.kick * m.kick * 0.35;
       });
@@ -912,7 +1100,7 @@ export class Gallery {
       const g = this.frame(p, x, 1.5, z), o = makeMoon(i, 0.42);
       o.userData.mat.uniforms.uIndoor.value = 1;
       g.add(o);
-      this.moving.push((dt) => (o.rotation.y += dt * 0.12));
+      this.movers.push((dt) => (o.rotation.y += dt * 0.12));
       this.spot(`moons${i}`, p, x, 1.4, z - 0.2);
       return o;
     });
@@ -997,7 +1185,7 @@ export class Gallery {
     for (const f of this.floaters) this.ground.block(p.th, ...this.back(p, f.g.position), 0.55, undefined, 0, () => f.down > 0.5 && f.g.position.y < 0.2);
     k.panel(3.4, 0.8, -2, 3.3, d - 0.07, 0xffffff, { mat: 'sign', uvs: this.sheet.enamel('WHAT GOES UP\nIS NOT OUR DEPARTMENT', 480, 114, { bg: '#7d2b1c', scale: 0.68 }), ry: Math.PI, rough: 0.3 });
     this.gravityOn = false;
-    this.moving.push((dt, t) => {
+    this.movers.push((dt, t) => {
       for (const f of this.floaters) {
         if (!this.gravityOn) {
           f.g.position.y = f.y + Math.sin(t * 0.5 + f.ph) * 0.18;
@@ -1030,7 +1218,7 @@ export class Gallery {
       });
       const b = m.part((q) => q.cyl(0.008, 1.1, 0, -1.1, 0, C.paper, { seg: 5 }).turn([[0, -0.28], [0.09, -0.06], [0.09, 0], [0, 0.03]], 0, -1.1, 0, C.brass, { metal: 0.9, rough: 0.25 }), 0.5, 2.1, 0);
       let a = 0;
-      this.moving.push((dt, t) => {
+      this.movers.push((dt, t) => {
         a += ((this.gravityOn ? 1 : 0) - a) * Math.min(1, dt * 1.4);
         b.rotation.z = (1 - a) * (2.4 + Math.sin(t * 0.4) * 0.5) + Math.sin(t * 2.2) * 0.02;
         b.rotation.x = a * 0.9 + (1 - a) * Math.sin(t * 0.3) * 0.6 + Math.cos(t * 1.9) * 0.03 * a;
@@ -1207,7 +1395,7 @@ export class Gallery {
       k.at(...polar(t, rad), t, () => fn(k, t));
     };
     // Works telescope, pointed at next door.
-    at(4.3, RI + 0.95, (q, t) => {
+    at(3.3, RI + 0.95, (q, t) => {
       q.turn([[0, 0], [0.24, 0], [0.24, 0.06], [0.07, 0.16], [0.055, 1.2], [0, 1.22]], 0, 0, 0, C.dkmint, { rough: 0.4, metal: 0.4 });
       q.at(0, 1.38, 0, [0.1, 0.75, 0], () => {
         q.cyl(0.1, 0.8, 0, 0, -0.2, C.brass, { lie: 'z', metal: 0.95, rough: 0.22, seg: 20 });
@@ -1222,10 +1410,10 @@ export class Gallery {
       this.spots.plate = new T.Vector3(...polar(t, RI + 0.3, 0.9));
     });
     const sign = (deg, text, w, h, bg, y = 2.3) => at(deg, RO, (q) => q.panel(w, h, 0, y, -0.05, 0xffffff, { mat: 'sign', uvs: S.enamel(text, w * 150, h * 150, { bg, scale: 0.7 }), ry: Math.PI, rough: 0.3 }));
-    for (const [deg, text, w, h, bg] of WALL_SIGNS) sign(deg, text, w, h, bg, deg === 17.8 ? 2.5 : 2.4);
+    for (const [deg, text, w, h, bg] of WALL_SIGNS) sign(deg, text, w, h, bg, deg === 18.7 ? 2.5 : 2.4);
     this.spots.incident = new T.Vector3(...polar(27.6 * Math.PI / 180, RO - 0.2, 2));
     // Clutter by the wall and the rail: crates, barrels, benches.
-    for (const [deg, side] of [[-33.2, 0], [-27, 1], [-23.4, 0], [-18, 1], [-14.4, 0], [-9.1, 1], [-5.4, 0], [0, 1], [3.3, 0], [8.7, 1], [12.9, 0], [17.7, 1], [21.9, 0], [28.2, 1], [33.4, 0]]) {
+    for (const [deg, side] of [[-33.2, 0], [-27, 1], [-23.3, 0], [-18.4, 1], [-15.7, 0], [-8.8, 1], [-4.8, 0], [-0.6, 1], [3.4, 0], [7.8, 1], [11, 0], [15, 1], [18.9, 0], [22.4, 1], [28.2, 1], [33.4, 0]]) {
       const rad = side ? RI + 1.3 : RO - 1;
       at(deg, rad, (q, t) => {
         const kind = Math.floor(r() * 4);
@@ -1321,7 +1509,7 @@ export class Gallery {
   }
 
   update(dt, t) {
-    for (const f of this.moving) f(dt, t);
+    for (const f of this.movers) f(dt, t);
   }
 }
 

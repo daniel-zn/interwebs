@@ -1,12 +1,17 @@
 // The job card, and the world as you have made it so far. No drawing in here.
 
+import { Hand } from './hand.js';
+import { DOWN } from './layout.js';
+
 export const JOBS = [
   { id: 'clock', name: 'Clock on', at: 'clock' },
   { id: 'middles', name: 'Middle: light it', at: 'middles' },
   { id: 'heights', name: 'Heights: put some in', at: 'heights' },
   { id: 'seas', name: 'Seas: fill to taste', at: 'seas' },
+  { id: 'shaping', name: 'Shape it. Mind your hands', at: 'shaping' },
   { id: 'air', name: 'Air: pump, then argue', at: 'air' },
   { id: 'growing', name: 'Growing things: sow', at: 'growing' },
+  { id: 'moving', name: 'Moving things: let one out', at: 'moving' },
   { id: 'moons', name: 'Moon: choose and hang', at: 'moons' },
   { id: 'gravity', name: 'Gravity: on', at: 'gravity' },
   { id: 'snags', name: 'Walk it. Clear three snags', at: 'dock' },
@@ -48,6 +53,12 @@ export function suggestName(rnd = Math.random) {
   const n = pick(A) + pick(B) + pick(C);
   return rnd() < 0.16 ? `Upper ${n}` : rnd() < 0.12 ? `${n} Regis` : n;
 }
+/** What the whole planet does about six shots: the landing place, and then everywhere else, given time. */
+export function settle(sown) {
+  const n = SHELLS.map((_, k) => sown.filter((q) => q.shell === k).length), main = n.indexOf(Math.max(...n));
+  return [{ dir: DOWN, shell: main, r: 0.20 }, { dir: [-0.3, -0.35, -0.9], shell: (main + (n.filter(Boolean).length > 1 ? 1 : 0)) % 3, r: 1.7 }];
+}
+
 export const cleanName = (s) => String(s ?? '').replace(/[^\p{L}\p{N} '’.,!?&-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 24);
 
 export class Shift {
@@ -56,9 +67,9 @@ export class Shift {
     this.snags = new Set();
     this.seen = new Set();
     this.world = {
-      seed, heat: 0, heights: 1, lift: 0, dye: 0, sea: 0, air: 0, cloud: 0.5, sown: [], moon: -1, gravity: false, byhand: false, name: '',
+      seed, heat: 0, heights: 1, lift: 0, dye: 0, sea: 0, air: 0, cloud: 0.5, sown: [], moon: -1, gravity: false, byhand: false, name: '', hand: [], beast: null,
     };
-    this.picked = { heights: false, seas: false, growing: 0, moons: false };
+    this.picked = { heights: false, seas: false, growing: 0, moving: false, moons: false };
   }
 
   get now() {
@@ -110,6 +121,7 @@ export class Shift {
     return [
       ['Heights', HEIGHTS[w.heights].name],
       ['Seas', `${DYES[w.dye].name}. ${wet}`],
+      ['Shaped', Hand.describe(w.hand)],
       ['Weather', `Generally ${sky}`],
       ['Growing', tally.length ? tally.map(([n]) => n).join(', ') : 'Not a thing'],
       ['Moon', MOONS[w.moon]?.name ?? 'None'],

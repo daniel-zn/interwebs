@@ -1,4 +1,5 @@
 // The few words on screen: captions, what your hand would do, and the job card.
+import { FEATURES } from './beasts.js';
 import { JOBS } from './state.js';
 
 const $ = (id) => document.getElementById(id);
@@ -32,6 +33,51 @@ export class UI {
     this.set('who', name ?? '');
     this.set('said', text ?? '');
     $('caption').classList.toggle('on', !!text);
+  }
+
+  /** The long arm's tools, along the bottom. Nothing in `o` puts them away. */
+  tools(o) {
+    const el = $('tools');
+    el.hidden = !o;
+    document.body.classList.toggle('shaping', !!o);
+    if (!o) return;
+    [...el.querySelectorAll('[data-tool]')].forEach((b, i) => {
+      b.setAttribute('aria-pressed', String(i === o.tool));
+      if (i === o.tool) this.set('tool-note', o.full ? 'That’s as much as one world will take. Rub something out.' : b.dataset.note);
+    });
+    this.set('tool-size', `${o.size} across`);
+    el.style.setProperty('--wide', o.wide.toFixed(3));
+    $('tool-undo').disabled = !o.some;
+    this.set('tool-done', o.car ? 'Put it away' : 'That’ll do');
+  }
+
+  /** The seven questions an animal has to answer. Nothing in `o` puts them away. */
+  maker(o) {
+    const el = $('maker'), list = $('wheels');
+    el.hidden = !o;
+    document.body.classList.toggle('making', !!o);
+    if (!o) return;
+    if (!list.children.length) {
+      list.replaceChildren(...FEATURES.map((f, i) => {
+        const li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span');
+        b.textContent = f.name;
+        const arrow = (by, t, label) => {
+          const a = document.createElement('button');
+          a.type = 'button';
+          a.textContent = t;
+          a.dataset.wheel = i;
+          a.dataset.by = by;
+          a.setAttribute('aria-label', `${f.name}: ${label}`);
+          return a;
+        };
+        li.append(b, arrow(-1, '‹', 'back'), s, arrow(1, '›', 'on'));
+        return li;
+      }));
+    }
+    [...list.children].forEach((li, i) => {
+      li.classList.toggle('now', i === o.at);
+      li.querySelector('span').textContent = FEATURES[i].options[o.recipe[FEATURES[i].id]];
+    });
   }
 
   note(title, text) {

@@ -6,7 +6,7 @@ export const CLOUD = { lo: 3.1, hi: 6.2 }; // km above the datum
 
 export const AIRGL = /* glsl */`
 const float RK = ${(RAD / 1000).toFixed(1)};
-const vec3 bR = vec3(5.8e-3, 13.5e-3, 33.1e-3); const float bM = 3.6e-3;
+const vec3 bR = vec3(5.8e-3, 13.5e-3, 33.1e-3); const vec3 bO = vec3(.65e-3, 1.881e-3, .085e-3); const float bM = 3.6e-3;
 uniform float uAirAmt, uAlt, uHazy; uniform vec3 uKeyDir, uKey, uSunDir, uSun, uUp;
 // Where a ray from height h, at cosine m to straight up, crosses the ball of height H: near and far.
 vec2 shellAt(float h, float m, float H) {
@@ -27,7 +27,9 @@ vec3 through(float h, float m) {
   vec2 a = exp(-h / vec2(8., 1.3)) * chapman(abs(m));
   // From below the level it dips down through thicker air first, and comes up again.
   if (m < 0.) a = 73. * exp(-max(h - RK * m * m * .5, 0.) / vec2(8., 1.3)) - a;
-  return lit * exp(-uAirAmt * (bR * 8. * a.x + bM * 1.3 * uHazy * a.y));
+  // The ozone, 25 km up, which is what makes dusk blue and not green.
+  float z = RK / (RK + max(25. - h, 0.)), o = (h < 25. || m < 0. ? 1. : 0.) * 15. / sqrt(max(1. - z * z * (1. - m * m), .0078)) * (m < 0. ? 1.6 : 1.);
+  return lit * exp(-uAirAmt * (bR * 8. * a.x + bM * 1.3 * uHazy * a.y + bO * o));
 }
 float phaseR(float c) { return .0597 * (1. + c * c); }
 float phaseM(float c) { const float g = .76; return .1194 * (1. - g * g) * (1. + c * c) / ((2. + g * g) * pow(1. + g * g - 2. * g * c, 1.5)); }

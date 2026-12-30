@@ -8,6 +8,7 @@ export class Input {
     this.stick = this.view = null;
     this.holding = false;
     this.mouse = false;
+    this.hurrying = false;
     this.typing = false;
     this.touch = matchMedia('(pointer: coarse)').matches;
     this.state = { move: [0, 0], look: [0, 0], run: false, hold: false, turn: 0 };
@@ -43,6 +44,10 @@ export class Input {
       this.dragging = false;
     });
     surface.addEventListener('contextmenu', (e) => e.preventDefault());
+    surface.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.onAction('wheel', Math.max(-1, Math.min(1, -e.deltaY / 100)));
+    }, { passive: false });
 
     // Touch: the left side walks, the right side looks, and there's a button for hands.
     surface.addEventListener('touchstart', (e) => {
@@ -99,6 +104,7 @@ export class Input {
     let r = on('KeyD') - on('KeyA', 'KeyQ');
     let run = !!on('ShiftLeft', 'ShiftRight');
     let hold = this.mouse || this.holding || !!on('KeyE', 'Space', 'Enter');
+    let hurry = this.hurrying || !!on('KeyT');
     let lx = this.lookX, ly = this.lookY;
     this.lookX = this.lookY = 0;
     const arrows = on('ArrowRight') - on('ArrowLeft');
@@ -125,6 +131,7 @@ export class Input {
       ly += by * Math.abs(by) * dt * 2.1;
       if (pad.buttons[0]?.pressed || pad.buttons[7]?.pressed) hold = true;
       if (pad.buttons[10]?.pressed || pad.buttons[4]?.pressed || pad.buttons[6]?.pressed) run = true;
+      if (pad.buttons[13]?.pressed) hurry = true;
       pad.buttons.forEach((b, i) => {
         if (b.pressed && !this.padWas?.[i]) this.onAction('pad', i);
       });
@@ -136,7 +143,7 @@ export class Input {
       f /= l;
       r /= l;
     }
-    Object.assign(this.state, { move: [f, r], look: [lx, ly], run, hold, turn: Math.max(-1, Math.min(1, turn)) });
+    Object.assign(this.state, { move: [f, r], look: [lx, ly], run, hold, hurry, turn: Math.max(-1, Math.min(1, turn)) });
     return this.state;
   }
 }

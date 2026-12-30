@@ -10,7 +10,7 @@ import { AIRGL, CLOUD } from './air.js';
 import { AIR, HAZE, NOISE } from './glsl.js';
 import { TEX } from './gfx.js';
 import { PY, U } from './layout.js';
-import { Anchor, OCT, OCTAVES, RAD, SHAPE, STYLES, Shape, add, angle, dot, len, mul, seaMetres, unit } from './sphere.js';
+import { Anchor, MARKS, OCT, OCTAVES, RAD, SHAPE, STYLES, Shape, add, angle, dot, len, mul, seaMetres, unit } from './sphere.js';
 import { DYES, SHELLS, SHOTS } from './state.js';
 
 export const KEYRGB = [3.15, 2.95, 2.62];
@@ -207,6 +207,7 @@ vec4 skyCloud(vec3 rd, float t1, out float tc) {
 
 const GROUND = /* glsl */`
 ${SOWING}
+uniform vec4 uBrush; uniform vec4 uBrushC; uniform vec4 uHit;
 uniform sampler2D uChalk, uSoil, uGrain; uniform sampler2DShadow uShadow; uniform mat4 uShadowM; uniform float uShadowOn;
 ${SKYCLOUD}
 // The same roughness at any distance: whichever size of it suits how far off you are.
@@ -320,7 +321,7 @@ void main() {
       float calm = smoothstep(4000., 20., foot * 900.), ice = smoothstep(.90, .955, abs(dot(d, uPole)) + (wet - .5) * .10 + (g3.g - .5) * .05) * uSnow;
       float foam = smoothstep(.62, .80, g1.r + .35 * sin(dh * 1.9 + uTime * .7)) * smoothstep(-3.5, -.2, dh) * smoothstep(20., 1., foot);
       sea = mix(mix(sea, vec3(.80, .85, .85), foam * .7), vec3(.70, .78, .86), ice);
-      stone = mix(stone, sea, water); nrm = normalize(mix(nrm, d + (E * (w1.r + w2.g - 1. + (s1.r + s2.g + s3.b - 1.5) * .9) + N * (w1.g + w2.r - 1. + (s1.g + s2.r + s3.r - 1.5) * .9)) * mix(.05, .22, calm), water)); rgh = mix(rgh, mix(.30, .16, calm) + ice * .6, water);
+      stone = mix(stone, sea, water); nrm = normalize(mix(nrm, d + (E * (w1.r + w2.g - 1. + (s1.r + s2.g + s3.b - 1.5) * .9) + N * (w1.g + w2.r - 1. + (s1.g + s2.r + s3.r - 1.5) * .9)) * mix(mix(.05, .012, smoothstep(60., 900., foot)), .22, calm), water)); rgh = mix(rgh, mix(mix(.30, .44, smoothstep(60., 900., foot)), .16, calm) + ice * .6, water);
     }
     base = mix(base, stone, rock); met *= 1. - rock;
   }
@@ -344,6 +345,17 @@ void main() {
   vec3 sky = uKey * vec3(.045, .078, .135) * day * uAirAmt * (1. + .5 * cl), fill = mix(uFill * .30, uFill * .06, uAirAmt) + sky * skyv;
   vec3 f0 = mix(vec3(.03), base, met), c = base * (light * .318 + fill * mix(.6, 1., g1.b) * (1. + .35 * min(rel, 0.))) * (1. - met * .5) + spec * mix(f0, vec3(1.), fr) * (1. - rgh) * 1.2 + sky * 2.6 * fr * (1. - rgh);
   c += glow * uLamps;
+  // Where the long arm is pointing, chalked on in light.
+  if (uBrush.w > 0.) {
+    vec3 q = vD - uBrush.xyz; float r = length(q) / uBrush.w, w = max(fwidth(r) * 1.4, .006), a = atan(dot(q, uChartE), dot(q, uChartN)) / 6.2831853;
+    float ring = smoothstep(w * 2., w * .5, abs(r - 1.)), dash = smoothstep(w * 2., w * .6, abs(r - 1.09)) * step(.5, fract(a * 24. + uTime * .06)), mid = smoothstep(w * 2.5, w, r) , in_ = smoothstep(1., .0, r) * (r < 1. ? 1. : 0.);
+    c += uBrushC.rgb * (ring * 1.5 + dash * .9 + mid * 1.2 + in_ * (.04 + uBrushC.a * (.10 + .30 * pow(.5 + .5 * cos((r * 4. - uTime * 1.6) * 6.2831853), 6.))));
+  }
+  // Something has just landed.
+  if (uHit.w > 0.) {
+    float r = length(vD - uHit.xyz) * ${(RAD / 1000).toFixed(1)}, t = uHit.w;
+    c += vec3(9., 4.2, 1.2) * exp(-r * r / (40. + t * 90.) / 60.) * exp(-t * 1.6) + vec3(1.6, 1.1, .7) * (1. - smoothstep(0., 60. + t * 60., abs(r - t * 420.))) * exp(-t * 1.5);
+  }
 
   // --- and all the air between
   vec3 add, keep; float km = dist / 1000.; airAlong(rd, km, add, keep); c = c * keep + add;
@@ -362,7 +374,8 @@ export class Planet {
     this.res = tier.map;
     this.cells = tier.cells;
     this.site = site; // an Anchor: the one place that has been levelled off
-    this.shape = new Shape(1, 1);
+    this.shape = new Shape(1, 1, site.d);
+    this.drawn = 0; // goes up whenever a mark changes, so that the maps know they're out of date
     this.levels = Array.from({ length: LEVELS }, () => ({ a: null }));
     this.range = [0, 0];
     this.eye = { c: [...site.d], alt: 1e6 };
@@ -375,12 +388,14 @@ export class Planet {
     this.quad = new T.Mesh(new T.PlaneGeometry(2, 2));
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
-        this.shaper = new T.ShaderMaterial({
+    this.marks = new T.DataTexture(new Float32Array(MARKS * 16), 4, MARKS, T.RGBAFormat, T.FloatType);
+    this.shaper = new T.ShaderMaterial({
       glslVersion: T.GLSL3, depthTest: false, depthWrite: false,
       uniforms: {
         uOI: { value: new Int32Array(OCTAVES * 3) }, uOF: { value: new Float32Array(OCTAVES * 3) }, uOK: { value: new Array(OCTAVES).fill(1) }, uSeedO: { value: new T.Vector3() }, uStyle: { value: new T.Vector4() },
         uW0: { value: new T.Vector3() }, uWJ: { value: new T.Matrix3() }, uWH: { value: [new T.Matrix3(), new T.Matrix3(), new T.Matrix3()] }, uBent: { value: 0 },
         uD: { value: new T.Vector3() }, uE: { value: new T.Vector3() }, uN: { value: new T.Vector3() }, uHalf: { value: 1 }, uOrigin: { value: new T.Vector2() }, uRes: { value: this.res },
+        uMarks: { value: this.marks }, uMarkN: { value: 0 }, uSpare: { value: new T.Vector3() },
       },
       vertexShader: quadVS,
       fragmentShader: `precision highp float; precision highp int; out vec4 col; uniform vec3 uD, uE, uN; uniform float uHalf, uRes; uniform vec2 uOrigin; ${NOISE} ${SHAPE.replace('uniform ivec3 uOI', 'uniform highp ivec3 uOI')}
@@ -423,6 +438,7 @@ export class Planet {
       uChartE: { value: new T.Vector3() }, uChartN: { value: new T.Vector3() }, uChartC: { value: new T.Vector3() }, uChartF: { value: new T.Vector2() }, uOwn: { value: new T.Matrix3() }, uUp: { value: new T.Vector3(0, 1, 0) }, uAlt: { value: 1000 }, uFar: { value: 0 },
       uKeyDir: { value: new T.Vector3() }, uSunDir: { value: new T.Vector3() }, uKey: LIGHT.uKey, uSun: LIGHT.uSun, uFill: LIGHT.uFill, uTime: AIR.uTime, uLamps: AIR.uLamps,
       uShadow: { value: null }, uShadowM: { value: new T.Matrix4() }, uShadowOn: { value: 0 }, uEye: { value: new T.Vector3() }, uPx: { value: 0.001 }, uSteps: { value: tier.steps },
+      uBrush: { value: new T.Vector4() }, uBrushC: { value: new T.Vector4(1, 0.7, 0.3, 0) }, uHit: { value: new T.Vector4() },
     };
     this.chart = new Anchor(site.d);
     this.build();
@@ -498,7 +514,7 @@ ${LIE}
 
   setSeed(seed) {
     this.shape.seed = seed;
-    this.shape = new Shape(seed, this.shape.style);
+    this.shape = new Shape(seed, this.shape.style, this.site.d);
     this.stale();
   }
 
@@ -506,6 +522,20 @@ ${LIE}
     if (this.shape.style === i) return;
     this.shape.style = i;
     this.stale();
+  }
+
+  /** Chalk a ring on the ground: a direction, metres across half of it, a colour, and how hard it's working. */
+  brush(d, r = 0, color = null, k = 0) {
+    this.ring = d ? { d, r } : null;
+    if (color) this.u.uBrushC.value.set(...color, k);
+  }
+
+  /** Take these marks as they are now, and see to it that the maps catch up. The ones nobody can see can wait. */
+  remark(marks) {
+    this.shape.marks = marks;
+    this.drawn++;
+    this.siteH = this.shape.height(this.site.d);
+    this.u.uSiteH.value = this.siteH;
   }
 
   setDye(i) {
@@ -610,7 +640,8 @@ ${LIE}
     const dip = -Math.sqrt(Math.max(2 * h / (RAD / 1000), 0)), lit = sm(dip - 0.055, dip + 0.035, mu), m = Math.min(1, Math.abs(mu));
     const c = 1 / (m + 0.15 * (93.885 - Math.acos(m) * 180 / Math.PI) ** -1.253), low = Math.max(h - RAD / 1000 * m * m / 2, 0);
     const thick = (H) => (mu < 0 ? 73 * Math.exp(-low / H) - c * Math.exp(-h / H) : c * Math.exp(-h / H));
-    return [5.8e-3, 13.5e-3, 33.1e-3].map((b) => lit * Math.exp(-amt * (b * 8 * thick(8) + 3.6e-3 * 1.3 * thick(1.3))));
+    const z = RAD / (RAD + Math.max(25 - h, 0) * 1000), o = (h < 25 || mu < 0 ? 15 : 0) / Math.sqrt(Math.max(1 - z * z * (1 - m * m), 0.0078)) * (mu < 0 ? 1.6 : 1), O3 = [0.65e-3, 1.881e-3, 0.085e-3];
+    return [5.8e-3, 13.5e-3, 33.1e-3].map((b, i) => lit * Math.exp(-amt * (b * 8 * thick(8) + 3.6e-3 * 1.3 * thick(1.3) + O3[i] * o)));
   }
 
   /** Draw one of the maps again, around `a`. */
@@ -633,6 +664,9 @@ ${LIE}
       U1.uWJ.value.fromArray(bent.J);
       bent.H.forEach((m, i) => U1.uWH.value[i].fromArray(m));
     }
+    U1.uMarkN.value = this.shape.pack(a.d, half(k), this.marks.image.data);
+    if (U1.uMarkN.value) this.marks.needsUpdate = true;
+    U1.uSpare.value.set(...add(this.site.d, a.d, -1));
     U1.uD.value.set(...a.d);
     U1.uE.value.set(...a.e);
     U1.uN.value.set(...a.n);
@@ -680,12 +714,15 @@ ${LIE}
       } else {
         const [x, y] = l.a.to(c), s = half(k) / 8;
         if (Math.max(Math.abs(x), Math.abs(y)) > half(k) * 0.16) due.push([k, new Anchor([0, 1, 0]).copy(l.a).move(Math.round(x / s) * s, Math.round(y / s) * s), Math.max(Math.abs(x), Math.abs(y)) / half(k)]);
+        // Out of date: whichever has been waiting longest.
+        else if (l.v !== this.drawn) due.push([k, l.a, 0.2 + (this.drawn - l.v) * 0.05 + k * 0.001]);
       }
     }
     due.sort((x, y) => y[2] - x[2]);
     for (const [k, a] of due.slice(0, budget)) {
       this.draw(k, a);
       this.levels[k].a = a;
+      this.levels[k].v = this.drawn;
     }
     // Only as fine as there are maps for.
     let low = hi;
@@ -719,6 +756,10 @@ ${LIE}
       near(s.d, u.uSown.value[i]);
       u.uSownR.value[i] = s.r;
     });
+    for (const [v, at, w] of [[u.uBrush.value, this.ring, (this.ring?.r ?? 0) / RAD], [u.uHit.value, this.struck, this.struck?.t ?? 0]]) {
+      if (at) near(add(at.d, c, -1), v);
+      v.w = w;
+    }
     u.uAlt.value = alt / 1000;
     this.above = above;
   }

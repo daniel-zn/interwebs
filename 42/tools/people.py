@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Builds the staff: eleven people, from MakeHuman's CC0 body, clothes, hair and skins, into 42/people/.
+"""Builds the staff: twelve people, and four more who get shared out among everybody else on the deck, from
+MakeHuman's CC0 body, clothes, hair and skins, into 42/people/.
 
 Only needed when somebody's looks change. It wants numpy and Pillow, and two folders of MakeHuman's data:
 
@@ -7,7 +8,7 @@ Only needed when somebody's looks change. It wants numpy and Pillow, and two fol
 
 The program code of MakeHuman isn't used here, only its assets (released as CC0 by the MakeHuman team).
 """
-import argparse, io, json, os, sys, zlib
+import argparse, heapq, io, json, os, sys, zlib
 import numpy as np
 from PIL import Image
 
@@ -364,7 +365,7 @@ def stand(body, v, who):
     X, Y, Z = np.eye(3)
     # Weight on one leg, and everything above it finding the middle again.
     k = o['side']
-    hip = 2.4 * k * rad
+    hip = o.get('hip', 3.6) * k * rad
     p.world('root', turn(Z, hip * 0.6))
     p.world('spine04', turn(Z, -hip * 0.9))
     p.world('spine03', turn(X, (o['lean'] + o['slouch']) * rad))
@@ -375,8 +376,8 @@ def stand(body, v, who):
     p.R['head'] = turn(X, o.get('nod', 0) * rad)
     for s, x in (('L', 1), ('R', -1)):
         free = 1 if (k > 0) == (s == 'L') else 0
-        p.R[f'upperleg01.{s}'] = turn(Z, x * (1.0 * free - o.get('feet', 4.2)) * rad) @ turn(X, -8 * rad * free)
-        p.R[f'lowerleg01.{s}'] = turn(Z, x * (0.5 * free - o.get('feet', 4.2) * 0.55) * rad) @ turn(X, 6 * rad * free)
+        p.R[f'upperleg01.{s}'] = turn(Z, x * (1.0 * free - o.get('feet', 4.2)) * rad) @ turn(X, -12 * rad * free)
+        p.R[f'lowerleg01.{s}'] = turn(Z, x * (0.5 * free - o.get('feet', 4.2) * 0.55) * rad) @ turn(X, 11 * rad * free)
         p.R[f'foot.{s}'] = turn(Y, x * (5 + 6 * free) * rad)
         # Arms.
         sh, el, wr = (p.at[f'{b}.{s}'] for b in ('upperarm01', 'lowerarm01', 'wrist'))
@@ -389,7 +390,8 @@ def stand(body, v, who):
         roll = o.get('roll', 0) * rad * x
         p.R[f'upperarm01.{s}'] = turn(to, roll * 0.5) @ full @ p.now(f'clavicle.{s}')
         p.R[f'upperarm02.{s}'] = turn(to, roll) @ full @ p.now(f'clavicle.{s}')
-        go = np.array([-x * 0.06, -np.cos(bend), np.sin(bend)])
+        into = np.tan(o.get('in' + s, 3.4) * rad)  # how far across in front of them
+        go = np.array([-x * into * max(np.sin(bend), 0.3), -np.cos(bend), np.sin(bend)])
         go /= np.linalg.norm(go)
         p.world(f'lowerarm01.{s}', swing(p.now(f'lowerarm01.{s}') @ fore, go))
         tw = o.get('turn' + s, o['twist']) * rad * x
@@ -464,6 +466,121 @@ class Part:
             setattr(self, k, getattr(self, k)[back])
         self.morphs = {k: m[back] for k, m in self.morphs.items()}
         return self
+
+
+def thin(p, keep, face=None):
+    """Lose points until `keep` of the triangles are left, dullest first. A point is only ever moved onto its neighbour,
+    so everything else that was worked out about the ones that stay is still true. `face` marks points worth more."""
+    key, G = np.unique(np.round(p.v, 6), axis=0, return_inverse=True)
+    G = G.ravel()
+    T = [list(map(int, t)) for t in p.t]
+    g = G.tolist()
+    T = [t for t in T if len({g[i] for i in t}) == 3]
+    goal, N, V = int(len(T) * keep), len(key), key.tolist()
+    nor = np.zeros((N, 3))
+    np.add.at(nor, G, p.n)
+    nor = (nor / np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-9)).tolist()
+    dear = np.ones(N)
+    if face is not None:
+        np.maximum.at(dear, G, face)
+    dear = dear.tolist()
+    near = [set() for _ in range(N)]
+    edges = {}
+    Q = np.zeros((N, 10))
+    A = np.array(T)
+    a, b, c = key[G[A[:, 0]]], key[G[A[:, 1]]], key[G[A[:, 2]]]
+    n = np.cross(b - a, c - a)
+    area = np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-14)
+    n /= area
+    pl = np.concatenate([n, -(n * a).sum(1, keepdims=True)], 1)
+    ij = [(0, 0), (0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3), (2, 2), (2, 3), (3, 3)]
+    q10 = lambda pl, w: np.stack([pl[:, i] * pl[:, j] * w for i, j in ij], 1)
+    for k in range(3):
+        np.add.at(Q, G[A[:, k]], q10(pl, area[:, 0] / 6))
+    for i, t in enumerate(T):
+        for k in range(3):
+            near[g[t[k]]].add(i)
+            u, w = t[k], t[(k + 1) % 3]
+            e = (min(g[u], g[w]), max(g[u], g[w]))
+            edges.setdefault(e, []).append((i, (u, w) if g[u] < g[w] else (w, u)))
+    # An edge of the thing, or of its picture, has to go on looking like one.
+    rim_ = [set() for _ in range(N)]
+    for (x, y), list_ in edges.items():
+        if len(list_) != 2 or list_[0][1] != list_[1][1]:
+            rim_[x].add(y)
+            rim_[y].add(x)
+            d = key[y] - key[x]
+            for i, _ in list_:
+                m = np.cross(d, n[i])
+                m /= max(np.linalg.norm(m), 1e-12)
+                q = q10(np.array([[*m, -(m @ key[x])]]), float(d @ d) * 1.5)[0]
+                Q[x] += q
+                Q[y] += q
+    Q = Q.tolist()
+    alive, stamp, left = [True] * len(T), [0] * N, len(T)
+
+    def cost(x, y):
+        a, b, (X, Y, Z) = Q[x], Q[y], V[y]
+        q = [i + j for i, j in zip(a, b)]
+        e = X * X * q[0] + 2 * X * Y * q[1] + 2 * X * Z * q[2] + 2 * X * q[3] + Y * Y * q[4] + 2 * Y * Z * q[5] + 2 * Y * q[6] + Z * Z * q[7] + 2 * Z * q[8] + q[9]
+        d2 = sum((i - j) ** 2 for i, j in zip(V[x], V[y]))
+        return (abs(e) + d2 * d2 * (0.02 + 0.10 * sum((i - j) ** 2 for i, j in zip(nor[x], nor[y])))) * dear[x]
+    round_ = lambda x: {g[k] for i in near[x] for k in T[i]} - {x}
+    heap = []
+
+    def ask(x):
+        stamp[x] += 1
+        if rim_[x] and len(rim_[x]) != 2:
+            return
+        for y in rim_[x] or round_(x):
+            heapq.heappush(heap, (cost(x, y), x, y, stamp[x]))
+    for x in range(N):
+        ask(x)
+    sub, dot = lambda a, b: (a[0] - b[0], a[1] - b[1], a[2] - b[2]), lambda a, b: a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    cross = lambda a, b: (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    while left > goal and heap:
+        _, x, y, s = heapq.heappop(heap)
+        if s != stamp[x]:
+            continue
+        gone = [i for i in near[x] if y in (g[T[i][0]], g[T[i][1]], g[T[i][2]])]
+        if not gone or len(round_(x) & round_(y)) != len(gone):
+            continue
+        to = {}
+        for i in gone:
+            u, w = [k for k in T[i] if g[k] == x][0], [k for k in T[i] if g[k] == y][0]
+            to[u] = w
+        stay = [i for i in near[x] if i not in gone]
+        ok = all(k in to for i in stay for k in T[i] if g[k] == x)
+        for i in stay if ok else ():
+            P = [V[g[k]] for k in T[i]]
+            R = [V[y] if g[k] == x else V[g[k]] for k in T[i]]
+            m, o = cross(sub(P[1], P[0]), sub(P[2], P[0])), cross(sub(R[1], R[0]), sub(R[2], R[0]))
+            if dot(m, o) < 0.35 * (dot(m, m) * dot(o, o)) ** 0.5 or dot(o, o) < 1e-20:
+                ok = False
+                break
+        if not ok:
+            continue
+        for i in gone:
+            alive[i] = False
+            for k in T[i]:
+                near[g[k]].discard(i)
+        left -= len(gone)
+        for i in stay:
+            T[i] = [to[k] if g[k] == x else k for k in T[i]]
+            near[y].add(i)
+        near[x] = set()
+        Q[y] = [i + j for i, j in zip(Q[x], Q[y])]
+        dear[y] = max(dear[x], dear[y])
+        for z in rim_[x]:
+            rim_[z].discard(x)
+            if z != y:
+                rim_[z].add(y)
+                rim_[y].add(z)
+        rim_[y].discard(y)
+        stamp[x] += 1
+        for z in {y} | round_(y):
+            ask(z)
+    p.t = np.array([t for t, a in zip(T, alive) if a])
 
 
 class Box:
@@ -772,15 +889,20 @@ def scatter(v, t, per_area, seed=2):
 
 # ---------------------------------------------------------------- one of them
 
+# What a face can do. A shape that ends in L or R is only that side's half of it, because nobody smiles evenly.
 MORPHS = {
     'blinkL': [('eye-left-closure', 1)], 'blinkR': [('eye-right-closure', 1)],
-    'open': [('mouth-open', 0.75), ('mouth-parling', 0.2)], 'part': [('mouth-parling', 0.6)],
-    'wide': [('mouth-retraction', 0.6)], 'round': [('mouth-protusion', 0.55), ('mouth-pursing', 0.45)],
-    'press': [('mouth-compression', 0.7)],
-    'smile': [('mouth-corner-puller', 0.8), ('eye-left-slit', 0.25), ('eye-right-slit', 0.25)],
-    'sad': [('mouth-depression', 0.7), ('eyebrows-left-inner-up', 0.6), ('eyebrows-right-inner-up', 0.6)],
-    'up': [('eyebrows-left-up', 0.8), ('eyebrows-right-up', 0.8), ('eye-left-opened-up', 0.35), ('eye-right-opened-up', 0.35)],
-    'down': [('eyebrows-left-down', 0.8), ('eyebrows-right-down', 0.8)],
+    'slitL': [('eye-left-slit', 0.7)], 'slitR': [('eye-right-slit', 0.7)],
+    'upL': [('eyebrows-left-up', 1), ('eye-left-opened-up', 0.2)], 'upR': [('eyebrows-right-up', 1), ('eye-right-opened-up', 0.2)],
+    'downL': [('eyebrows-left-down', 1)], 'downR': [('eyebrows-right-down', 1)],
+    'inL': [('eyebrows-left-inner-up', 1)], 'inR': [('eyebrows-right-inner-up', 1)],
+    'smileL': [('mouth-corner-puller', 1)], 'smileR': [('mouth-corner-puller', 1)],
+    # A smile backwards, mostly. The proper one shows people's teeth.
+    'frownL': [('mouth-corner-puller', -0.75), ('mouth-depression-retraction', 0.22), ('mouth-compression', 0.35)], 'frownR': [('mouth-corner-puller', -0.75), ('mouth-depression-retraction', 0.22), ('mouth-compression', 0.35)],
+    'grin': [('mouth-upward-retraction', 0.9)],
+    'open': [('mouth-open', 0.8), ('mouth-parling', 0.15)], 'part': [('mouth-parling', 0.7)],
+    'wide': [('mouth-retraction', 0.8)], 'round': [('mouth-protusion', 0.6), ('mouth-pursing', 0.5)],
+    'press': [('mouth-compression', 0.8)], 'teeth': [('mouth-elevation', 0.45), ('mouth-parling', 0.2)],
 }
 
 
@@ -820,10 +942,15 @@ class Maker:
             fits.append(('hair', self.get('hair', who['hair']), {}))
         fits += [('eye', self.get('eyes', 'high-poly'), {}), ('lash', self.get('eyelashes', who.get('lash', 'eyelashes01')), {}), ('brow', self.get('eyebrows', who['brow']), {}),
                  ('mouth', self.get('teeth', who.get('teeth', 'teeth_base')), {}), ('mouth', self.get('tongue', 'tongue01'), {})]
-        done = []
+        done, rolled = [], np.zeros(len(v0), bool)
         for kind, w, spec in fits:
             W = w.weights(B.W)
             q = w.fit(v0)
+            f, ft = w.f, w.ft
+            if spec.get('roll'):  # up past the elbow, so the arms come out
+                q, keep, bare = self.roll(q, v0, spec['roll'], pose)
+                f, ft = f[keep[f].any(1)], ft[keep[f].any(1)]
+                rolled |= bare
             if kind == 'hair':  # hair hangs from a head and lies on a back; it doesn't shrug
                 n = pose.at['neck02'][1]
                 k = np.clip((q[:, 1] - n + 1.0) / 1.3, 0, 1)
@@ -831,8 +958,9 @@ class Maker:
                 W = np.zeros_like(W)
                 W[:, B.names.index('head')], W[:, B.names.index('spine01')] = k, 1 - k
             if kind == 'eye':  # eyes look straight ahead, whatever the head is up to
-                for s, x in (('L', 1), ('R', -1)):
-                    side, c = q[:, 0] * x > 0, pose.at['eye.' + s]
+                left = q[:, 0] > 0
+                for s, side in (('L', left), ('R', ~left)):
+                    c = pose.at['eye.' + s]
                     q[side] += pose.point('eye.' + s, c) - c
             else:
                 q = pose.move(q, W)
@@ -844,8 +972,8 @@ class Maker:
                 on = (d > 0) & (d < 2.4)
                 q[on, 1] += (d * 0.86 * k)[on]
                 q[on, 2] += (np.minimum(d, 0.7) * 0.10 * k)[on]
-            done.append((kind, w, spec, W, q))
-        floor = min(q[:, 1].min() for k, _, _, _, q in done if k == 'cloth')
+            done.append((kind, w, spec, W, q, f, ft))
+        floor = min(d[4][:, 1].min() for d in done if d[0] == 'cloth')
         size = who['tall'] / (posed[:13380, 1].max() - floor)
         feet = (pose.point('foot.L', pose.at['foot.L']) + pose.point('foot.R', pose.at['foot.R'])) / 2
         base = np.array([feet[0], floor, feet[2] + 0.45])
@@ -855,6 +983,7 @@ class Maker:
         hide = np.zeros(len(v0), bool)
         for _, w, _ in fits:
             hide[list(w.hide)] = True
+        hide &= ~rolled
         on = (B.group == 'body') & ~hide[B.f].all(1)
         f, ft = self.visible(B.f[on], B.ft[on])
         P = Part('skin', place(posed), f, ft, B.vt, B.W)
@@ -865,10 +994,11 @@ class Maker:
         P.morphs = self.moves(P.src, None, B.W, who)
         self.skin_mask(P)
         parts = [P]
-        for kind, w, spec, W, p in done:
-            f, ft = w.f, w.ft
+        for kind, w, spec, W, p, f, ft in done:
             if kind == 'eye':  # the iris is worked out from the ray that gets to it, so only the outside is wanted
                 f, ft = self.outside(w, v0)
+            if kind == 'lash' and who['male'] > 0.5:  # the bottom ones are there, but you'd have to be told
+                f, ft = f[p[f][:, :, 1].mean(1) > (pose.point('eye.L', pose.at['eye.L'])[1])], ft[p[f][:, :, 1].mean(1) > (pose.point('eye.L', pose.at['eye.L'])[1])]
             if kind == 'mouth' and 'teeth' in w.name:  # nobody has ever seen the backs of them
                 t, _ = triangles(f, ft)
                 piece = np.zeros(len(p), int)
@@ -886,6 +1016,7 @@ class Maker:
             if kind in ('lash', 'brow', 'mouth'):
                 q.morphs = self.moves(q.src, w, W, who)
             parts.append(q)
+        self.tight = who.get('tight', 1.0)
         self.tuck(P, [q for q in parts if q.kind == 'cloth'])
         self.shorten([q for q in parts if q.kind == 'cloth'])
         for q in parts:
@@ -894,26 +1025,90 @@ class Maker:
         parts += self.extras(id, who, P, parts, v0)
         self.light(parts)
         core = [OUR.index(n) for n in ('hips', 'waist', 'chest', 'top')]
+        collar = place(pose.point('spine01', B.joint(v0, 'spine01____head'))[None])[0, 1] + 0.02
         for p in parts:  # linings, and the shirt behind the bib
             if p.kind == 'cloth':
-                p.t = p.t[((p.ao > 0.004) | (~np.isin(p.JW[0], core) & (p.JW[1] > 4)).any(1))[p.t].any(1)]
+                p.t = p.t[((np.maximum(p.ao, p.mask[:, 0]) > 0.004) | (p.v[:, 1] > collar) | (~np.isin(p.JW[0], core) & (p.JW[1] > 4)).any(1))[p.t].any(1)]
         joints = [[n, OUR.index(p) if p else -1, *[round(float(x), 5) for x in place(pose.point((theirs or ['head'])[0], B.joint(v0, at)))]] for n, p, at, theirs in OURS]
-        head = dict(id=id, size=round(float(size), 5), tall=round(float(P.v[:, 1].max()), 4), joints=joints)
-        for k in ('mood', 'lids'):
-            if k in who:
-                head[k] = who[k]
+        head = dict(id=id, side=who.get('stand', {}).get('side', 1), size=round(float(size), 5), tall=round(float(P.v[:, 1].max()), 4), joints=joints)
+        head['lids'] = self.lids(P, {s: place(pose.point('eye.' + s, pose.at['eye.' + s])) for s in 'LR'}, 0.155 * size)
         if hasattr(self, 'grip') and who.get('hat'):
             head['grip'] = [round(float(x), 4) for x in self.grip]
         return head, parts
 
+    def roll(self, q, v0, at, pose):
+        """Cuts a sleeve off part way down the forearm. Gives where its points go, which are wanted, and what skin that bares."""
+        keep, bare, q = np.ones(len(q), bool), np.zeros(len(v0), bool), q.copy()
+        for s, x in (('L', 1), ('R', -1)):
+            el, wr = pose.at['lowerarm01.' + s], pose.at['wrist.' + s]
+            d = wr - el
+            t = lambda p: (p - el) @ d / (d @ d)
+            far = lambda p: np.linalg.norm(p - el - t(p)[:, None] * d, axis=1) < 0.9
+            k = t(q)
+            off = (k > at) & far(q)
+            keep &= ~off
+            q[off] -= ((k[off] - at)[:, None]) * d
+            bare |= (t(v0) > at - 0.18) & far(v0) & (v0[:, 0] * x > 0)
+        return q, keep, bare
+
     def moves(self, src, w, W, who):
         B, out = self.body, {}
         for name, list_ in MORPHS.items():
+            if name not in who.get('moves', MORPHS):
+                continue
             d = sum(B.delta(f'expression/units/{max(who["race"], key=who["race"].get)}/{n}') * k for n, k in list_)
             if w is not None:
                 d = (d[w.ref] * w.bary[:, :, None]).sum(1)
+            if name[-1] in 'LR':
+                x = B.v[:, :1] if w is None else (B.v[w.ref] * w.bary[:, :, None]).sum(1)[:, :1]
+                k = np.clip(0.5 + x / 0.5 * (1 if name[-1] == 'L' else -1), 0, 1)
+                d = d * (k * k * (3 - 2 * k))
             M = np.einsum('ij,jkl->ikl', W, self.pose.M)
             out[name] = np.einsum('ikl,il->ik', M, d)[src] * self.size
+        # Somebody who's going to be four people needs more than one nose.
+        for i, face in enumerate(who.get('faces', [])):
+            d = sum(B.delta(path) * k for name, k in face.items() for path in B.sides(*name.split('/')))
+            if w is not None:
+                d = (d[w.ref] * w.bary[:, :, None]).sum(1)
+            out[f'who{i}'] = np.einsum('ikl,il->ik', np.einsum('ij,jkl->ikl', W, self.pose.M), d)[src] * self.size
+        return out
+
+    def lids(self, P, eyes, r):
+        """Where the edges of the lids are across each eye, open, half shut and screwed up: a curve for the top and one for
+        the bottom, in balls of an eye from its middle. The light needs to know, or a face stares."""
+        out, N = {}, 72
+        gx = (np.arange(N) + 0.5) / N * 2 - 1
+        X, Y = np.meshgrid(gx, gx)
+        ball = np.sqrt(np.clip(1 - X * X - Y * Y, 0, None))
+        for s, c in eyes.items():
+            rows = []
+            for name in (None, 'blink' + s, 'slit' + s):
+                v = (P.v + (P.morphs[name] * 0.5 if name else 0) - c) / r
+                q = v[P.t]
+                q = q[(np.abs(q[..., :2]).min(1) < 1.05).all(1) & (q[..., 2].max(1) > -0.2)]
+                deep = np.full((N, N), -9.0)
+                for a, b, d in q:
+                    x0, y0 = np.clip(((np.minimum(np.minimum(a, b), d)[:2] + 1) / 2 * N - 1).astype(int), 0, N)
+                    x1, y1 = np.clip(((np.maximum(np.maximum(a, b), d)[:2] + 1) / 2 * N + 2).astype(int), 0, N)
+                    k = (b[0] - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (b[1] - a[1])
+                    if x1 <= x0 or y1 <= y0 or abs(k) < 1e-12:
+                        continue
+                    xx, yy = X[y0:y1, x0:x1], Y[y0:y1, x0:x1]
+                    w1 = ((xx - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (yy - a[1])) / k
+                    w2 = ((b[0] - a[0]) * (yy - a[1]) - (xx - a[0]) * (b[1] - a[1])) / k
+                    ok = (w1 > -0.02) & (w2 > -0.02) & (w1 + w2 < 1.02)
+                    z = np.where(ok, a[2] + w1 * (b[2] - a[2]) + w2 * (d[2] - a[2]), -9)
+                    deep[y0:y1, x0:x1] = np.maximum(deep[y0:y1, x0:x1], z)
+                seen = (deep < ball) & (X * X + Y * Y < 0.98)
+                xs, hi, lo = [], [], []
+                for i in np.nonzero(np.abs(gx) < 0.72)[0]:
+                    on = np.nonzero(seen[:, i] & (np.abs(gx) < 0.8))[0]
+                    if len(on) > 1:
+                        xs.append(gx[i])
+                        hi.append(gx[on.max()])
+                        lo.append(gx[on.min()])
+                rows += [[round(float(x), 3) for x in np.polyfit(xs, y, 2)[::-1]] if len(xs) > 8 else None for y in (hi, lo)]
+            out[s] = rows
         return out
 
     def outside(self, w, v0):
@@ -973,7 +1168,7 @@ class Maker:
                 j = d.argmin(1)
                 near = d[np.arange(len(k)), j] < 0.016 ** 2
                 out = ((P.v[k] - c[j]) * n[j]).sum(1)
-                push = np.where(near, np.clip(0.0035 + out, 0, 0.012), 0)
+                push = np.where(near, np.clip(0.0035 * self.tight + out, 0, 0.012 * self.tight), 0)
                 P.v[k] -= P.n[k] * push[:, None]
         # Points that are the same point have to have gone to the same place.
         _, inv = np.unique(P.src, return_inverse=True)
@@ -1012,18 +1207,26 @@ class Maker:
     def light(self, parts):
         solid = [p for p in parts if p.kind in ('skin', 'cloth', 'hair', 'prop')]
         solid = [p for p in solid if not (p.kind == 'hair' and p.spec.get('strands'))]
-        shadow = [p for p in solid if p.name != 'hat']  # a hat comes off, so it only half counts
+        shadow = [p for p in solid if not p.name.startswith('hat')]  # a hat comes off, so it only half counts
         spread = lambda list_, k, where=None: np.concatenate([scatter(p.v, p.t if where is None else p.t[(p.v[p.t][:, :, 1] > where).all(1)], k) for p in list_])
         cloud = spread(shadow, 60000)
         neck = parts[0].v[:, 1].max() - 0.30
-        fine, hatted = spread(shadow, 900000, neck), spread(solid, 900000, neck) if len(solid) > len(shadow) else None
+        fine, hatted = spread(shadow, 900000, neck), spread(shadow + [p for p in solid if p.name.startswith('hat')][:1], 900000, neck) if len(solid) > len(shadow) else None
         mouth = [p for p in parts if p.kind == 'mouth']
         front = max(p.v[:, 2].max() for p in mouth)
         limb = [i for i, n in enumerate(OUR) if n[:-1] in ('arm', 'elbow', 'fore', 'hand') or n[:-2] in FINGERS]
         arms = [np.isin(p.JW[0][:, 0], limb) for p in parts]
         alone = np.concatenate([scatter(p.v, p.t[a[p.t].all(1)], 60000) for p, a in zip(parts, arms) if p in shadow])
+        torso = np.concatenate([scatter(p.v, p.t[~a[p.t].any(1)], 60000) for p, a in zip(parts, arms) if p in shadow])
         for p, a in zip(parts, arms):
-            p.ao, p.bent = shade(p.v, p.n, cloud, 0.012)
+            p.ao, p.bent = shade(p.v, p.n, torso if p.name == 'apron' else cloud, 0.012)
+            if p.kind == 'cloth' and p.name != 'hat':  # how light it'd be with the arm up and out of the way, and whose arm
+                free = np.zeros(len(p.v))
+                free[~a] = shade(p.v[~a], p.n[~a], torso, 0.012)[0]
+                if a.any():
+                    free[a] = shade(p.v[a], p.n[a], alone, 0.012)[0]
+                side = np.clip(0.5 + p.v[:, 0] / 0.08, 0, 1)
+                p.mask = np.stack([free, side, 1 - side], 1)
             if a.any():  # an arm isn't always beside its body, and mustn't look as if it were
                 ao, bent = shade(p.v[a], p.n[a], alone, 0.012)
                 p.ao[a] = np.maximum(p.ao[a] * 0.35 + ao * 0.65, 0.35)
@@ -1034,10 +1237,15 @@ class Maker:
                 p.bent = p.n * 0.3 + [0, 0.1, 1.0]
                 p.bent /= np.linalg.norm(p.bent, axis=1, keepdims=True)
                 continue
+            if p.name in ('straw', 'bandage', 'apron'):  # too thin to be in their own way
+                least = 0.55 if p.name == 'apron' else 0.7
+                k = np.clip((least - p.ao) / 0.3, 0, 1)[:, None]
+                p.ao, p.bent = np.maximum(p.ao, least), p.bent * (1 - k) + p.n * k
+                continue
             up = p.v[:, 1] > neck + 0.02
             if up.any():
                 a, b = shade(p.v[up], p.n[up], fine, 0.0028)
-                if hatted is not None and p.name != 'hat':
+                if hatted is not None and not p.name.startswith('hat'):
                     a2, b2 = shade(p.v[up], p.n[up], hatted, 0.0028)
                     a, b = (a + a2) / 2, b + b2
                 p.ao[up] = np.minimum(p.ao[up] + 0.12, 1) * a
@@ -1056,6 +1264,57 @@ class Maker:
         W = np.zeros((len(v), 4), np.uint8)
         W[:, 0] = 255
         return Part.made(name, 'prop', v, u, t, normals(v, t), (J, W), colour=c, mask=m, **more)
+
+    def soft(self, name, s, near, hips=0.0, arms=True, **more):
+        """Something that goes with whatever it's lying against, instead of being fixed to one bone."""
+        v, u, t, c, m = s.done()
+        q, J, W = np.concatenate([p.v for p in near]), np.concatenate([p.JW[0] for p in near]), np.concatenate([p.JW[1] for p in near]).astype(float)
+        if arms is not True:  # it's worn, not held; or it's round one arm and nothing else
+            ok = ~np.isin(J[:, 0], [OUR.index(b + s_) for b in ('collar', 'shoulder', 'arm', 'elbow', 'fore', 'hand') for s_ in 'LR']) if not arms else np.isin(J[:, 0], [OUR.index(b + arms) for b in ('arm', 'elbow', 'fore')])
+            q, J, W = q[ok], J[ok], W[ok]
+        w = np.zeros((len(v), len(OURS)))
+        for a in range(0, len(v), 400):
+            d = ((v[a:a + 400, None] - q[None]) ** 2).sum(2)
+            j = np.argpartition(d, 8, axis=1)[:, :8]
+            k = 1 / (np.take_along_axis(d, j, 1) + 1e-5)
+            k /= k.sum(1, keepdims=True)
+            for b in range(8):
+                for e in range(4):
+                    np.add.at(w, (np.arange(a, a + len(j)), J[j[:, b], e]), k[:, b] * W[j[:, b], e] / 255)
+        if not arms:
+            w[:, [i for i, b in enumerate(OUR) if b[:-1] in ('collar', 'shoulder', 'arm', 'elbow', 'fore', 'hand')]] = 0
+            w /= np.maximum(w.sum(1, keepdims=True), 1e-9)
+            # It hangs across both legs, so it's shared out between them gradually, and it doesn't care about shins.
+            legs = [[OUR.index(b + s_) for b in ('thigh', 'shin', 'foot')] for s_ in 'LR']
+            both, mid = w[:, legs[0] + legs[1]].sum(1), v[:, 0].mean()
+            side = np.clip((v[:, 0] - mid) / 0.30 + 0.5, 0, 1)
+            side = side * side * (3 - 2 * side)
+            w[:, legs[0] + legs[1]] = 0
+            w[:, legs[0][0]], w[:, legs[1][0]] = both * side, both * (1 - side)
+        if hips:
+            w *= 1 - hips
+            w[:, OUR.index('hips')] += hips * (v[:, 1] < self.waist)
+            w /= w.sum(1, keepdims=True)
+        if arms:
+            arms = arms if arms is not True else ''
+            for i, b in enumerate(OUR) if arms else ():
+                w[:, i] *= b in ('arm' + arms, 'elbow' + arms, 'fore' + arms)
+            w /= w.sum(1, keepdims=True)
+        top = np.argsort(-w, axis=1)[:, :4]
+        k = np.take_along_axis(w, top, 1)
+        k = np.round(k / k.sum(1, keepdims=True) * 255).astype(int)
+        k[:, 0] += 255 - k.sum(1)
+        return Part.made(name, 'prop', v, u, t, normals(v, t), (top.astype(np.uint8), k.astype(np.uint8)), colour=c, mask=m, **more)
+
+    def palm(self, J, s):
+        """The middle of a closed hand, and its axes: towards the thumb, out of the palm, along the fingers."""
+        wr, index, little, mid = (J(f'{b}.{s}', f'{b}.{s}____head') for b in ('wrist', 'finger2-1', 'finger5-1', 'finger3-1'))
+        z = (mid - wr) / np.linalg.norm(mid - wr)
+        x = index - little
+        x -= z * (x @ z)
+        x /= np.linalg.norm(x)
+        y = np.cross(z, x) * (1 if s == 'R' else -1)
+        return mid, x, y, z
 
     def extras(self, id, who, P, parts, v0):
         out, B = [], self.body
@@ -1081,6 +1340,9 @@ class Maker:
                 h = self.solid('hat', props.HATS[kind](H, **more[0]), 'hat')
             out.append(h)
             # Where a right hand takes hold of it.
+            for other, o in who.get('hats', []):
+                h.name = f'hat-{kind}'
+                out.append(self.solid(f'hat-{other}', props.HATS[other](H, **o), 'hat'))
             front = h.v[(h.v[:, 0] < H.c[0] - H.r[0] * 0.35) & (h.v[:, 2] > H.c[2] + H.r[1] * 0.35) & (h.v[:, 1] < H.y + 0.03)]
             self.grip = front[np.argmax((front - H.c) @ [-0.75, 0, 0.66])]
         for thing in who.get('has', []):
@@ -1107,6 +1369,79 @@ class Maker:
                 foot = np.array([k[0] - 0.03, 0.0, k[2] + 0.05])
                 top = k + (k - foot) / np.linalg.norm(k - foot) * 0.03
                 out.append(self.solid('brolly', props.umbrella(top, foot, np.array([0.25, 0, 1.0])), 'handR'))
+            if name in ('mug', 'pot', 'lantern', 'swatches'):
+                m, x, y, z = self.palm(J, 'L')
+                up = np.array([0, 1.0, 0])
+                far = np.array([z[0], 0, z[2]]) / np.hypot(z[0], z[2])
+                A = np.stack([np.cross(up, far), up, far], 1)
+                off = more.get('off', {'mug': (0.0, 0.010, 0.040), 'pot': (0.0, 0.012, 0.040), 'lantern': (0.0, 0.0, 0.016), 'swatches': (0.0, 0.004, 0.012)}[name])
+                at = m + x * off[1] + y * off[2] + z * off[0]
+                if name == 'lantern':
+                    A = np.stack([y, up, np.cross(y, up)], 1)
+                    A -= up[:, None] * (up @ A) * [1, 0, 1]
+                    A /= np.linalg.norm(A, axis=0)
+                if name == 'swatches':  # fanned out for whoever's holding them
+                    f = np.array([0.10, 0.42, -0.90]) / np.linalg.norm([0.10, 0.42, -0.90])
+                    u_ = up - f * (up @ f)
+                    u_ = u_ / np.linalg.norm(u_) + np.array([-0.35, 0, 0])
+                    u_ /= np.linalg.norm(u_)
+                    A = np.stack([np.cross(u_, f), u_, f], 1)
+                out.append(self.solid(name, {'mug': props.mug, 'pot': props.seedling, 'lantern': props.lantern, 'swatches': props.swatches}[name](at, A), 'handL'))
+            if name == 'ledger':
+                m, x, y, z = self.palm(J, 'L')
+                coat = max((q for q in parts if q.kind == 'cloth'), key=lambda q: q.v[:, 1].max())
+                core = coat.v[~np.isin(coat.JW[0][:, 0], [OUR.index(b + 'L') for b in ('arm', 'elbow', 'fore', 'hand', 'shoulder')])]
+                c = np.array([m[0] + 0.030, m[1] + 0.055, 0])
+                front = core[(np.abs(core[:, 0] - c[0]) < 0.10) & (np.abs(core[:, 1] - c[1]) < 0.13)][:, 2].max()
+                c[2] = front + 0.020
+                f = np.array([0.10, 0.05, 1.0]) / np.linalg.norm([0.10, 0.05, 1.0])
+                u_ = np.array([0.16, 1.0, -0.05])
+                u_ -= f * (u_ @ f)
+                u_ /= np.linalg.norm(u_)
+                out.append(self.solid('ledger', props.ledger(c, np.stack([np.cross(u_, f), u_, f], 1)), 'handL'))
+                self.book = (c, front)
+            if name == 'apron':
+                coat = [q for q in parts if q.kind == 'cloth' and not q.name.startswith('shoes')]
+                arm = [OUR.index(b + s) for b in ('shoulder', 'arm', 'elbow', 'fore', 'hand') for s in 'LR']
+                body_ = [q.v[~np.isin(q.JW[0][:, 0], arm)] for q in coat]
+                self.waist = J('spine04', 'spine04____head')[1] + 0.035
+                neck = J('neck01', 'neck01____head')
+                skin = np.concatenate([P.v] + [q.v for q in coat])
+                nor = np.concatenate([P.n] + [q.n for q in coat])
+
+                def round_neck(a, b):
+                    """Up from one corner, over the shoulder, round the back of the neck and down to the other."""
+                    half = [[0.095, -0.055, 0.05], [0.088, 0.010, 0.0], [0.055, 0.045, -0.055]]
+                    s = np.sign(a[0] - b[0])
+                    pts = np.array([a, *[neck + np.array(h) * [s, 1, 1] for h in half], neck + [0, 0.052, -0.075], *[neck + np.array(h) * [-s, 1, 1] for h in half[::-1]], b])
+                    t = np.linspace(0, len(pts) - 1, 41)
+                    q = np.stack([np.interp(t, np.arange(len(pts)), pts[:, k]) for k in range(3)], 1)
+                    for _ in range(4):
+                        j = ((q[:, None] - skin[None]) ** 2).sum(2).argmin(1)
+                        up = ((q - skin[j]) * nor[j]).sum(1)
+                        q[1:-1] += (nor[j] * (0.0065 - up)[:, None])[1:-1] * np.where(up < 0.0065, 1, 0.55)[1:-1, None]
+                        q[1:-1] = (q[:-2] + 2 * q[1:-1] + q[2:]) / 4
+                    return q
+                knee = J('lowerleg01.L', 'lowerleg01.L____head')[1]
+                ap = props.apron(np.concatenate(body_), None, round_neck, self.waist, knee + 0.02, J('spine01', 'spine01____head')[1] - 0.02)
+                out.append(self.soft('apron', ap, coat, 0.10, arms=False))
+            if name == 'straw':
+                r = np.random.default_rng(12)
+                hair = [q for q in parts if q.kind == 'hair']
+                hv, hn = np.concatenate([q.v for q in hair]), np.concatenate([q.n for q in hair])
+                i = r.choice(np.nonzero(hv[:, 1] > hv[:, 1].max() - 0.13)[0], 17, replace=False)
+                hc = hv[i].mean(0) - [0, 0.05, 0]
+                nn = hv[i] - hc
+                nn /= np.linalg.norm(nn, axis=1, keepdims=True)
+                out.append(self.solid('straw', props.straws(hv[i] + nn * 0.004, nn), 'head'))
+            if name == 'bandage':
+                a, b = J('finger2-2.L', 'finger2-2.L____head'), J('finger2-3.L', 'finger2-3.L____head')
+                d = (b - a) / np.linalg.norm(b - a)
+                q = P.v[np.abs((P.v - (a + b) / 2) @ d) < np.linalg.norm(b - a) * 0.4]
+                q = q[np.linalg.norm(q - (a + b) / 2, axis=1) < 0.017]
+                rr = np.linalg.norm(q - a - ((q - a) @ d)[:, None] * d, axis=1)
+                mid = q.mean(0)
+                out.append(self.solid('bandage', props.bandage([mid - d * 0.013, mid + d * 0.013], float(np.percentile(rr, 90)) + 0.0016), 'indexBL'))
             if name == 'earrings':
                 out.append(self.solid('earrings', props.earrings([P.v[np.argmin(((B.v[P.src] - [x * 0.80, 6.985, 0.42]) ** 2).sum(1))] + [x * 0.0015, 0.002, 0] for x in (1, -1)]), 'head'))
             if name == 'medal':
@@ -1119,6 +1454,24 @@ class Maker:
                 x = np.cross([0, 1, 0], z)
                 x /= np.linalg.norm(x)
                 out.append(self.solid('medal', props.medal(coat.v[i] + z * 0.004, np.stack([x, np.cross(z, x), z], 1)), 'top'))
+        for q in parts:
+            if q.kind == 'cloth' and q.spec.get('roll'):
+                for s in 'LR':
+                    el, wr = J('lowerarm01.' + s, 'lowerarm01.' + s + '____head'), J('wrist.' + s, 'wrist.' + s + '____head')
+                    d = wr - el
+                    ln = np.linalg.norm(d)
+                    d /= ln
+                    k = (q.v - el) @ d / ln
+                    end = q.v[(np.abs(k - q.spec['roll']) < 0.07) & (np.linalg.norm(q.v - el - (k * ln)[:, None] * d, axis=1) < 0.09)]
+                    x = np.cross(d, [0, 0, 1])
+                    x /= np.linalg.norm(x)
+                    y = np.cross(d, x)
+                    a = props.rim(28)
+                    o = np.cos(a)[:, None] * x + np.sin(a)[:, None] * y
+                    e = (end - el) - ((end - el) @ d)[:, None] * d
+                    ring = np.array([(e @ w_).max() for w_ in o])
+                    lo, hi = q.spec['tone'][0][1:3]
+                    out.append(self.soft('cuff' + s, props.cuff(el, wr, ring * 0.98, (props.rgb(lo) * 0.45 + props.rgb(hi) * 0.55), q.spec['roll'] * ln), [q], arms=s))
         for thing in who.get('grows', []):
             out.append(self.grow(P, who, **thing))
         return out
@@ -1163,8 +1516,11 @@ class Maker:
             w = self.whiskers(q) > 0.5
             w &= ~((ax < 0.33) & (y > A['under'][1] - 0.01)) & (y > A['chin'][1] - 0.18)
             way = lambda q: np.stack([q[:, 0] * 0.35, np.full(len(q), -1.0), 0.30 + 0 * q[:, 0]], 1)
+        elif where == 'fringe':
+            w = (np.abs(y - A['line'][1] - 0.02) < 0.13) & (ax < 0.52) & (z > 0.7)
+            way = lambda q: np.stack([0.55 + q[:, 0] * 0.6, np.full(len(q), 0.10), np.full(len(q), 0.95)], 1)
         else:  # all over the top
-            w = self.scalp(q) > 0.5
+            w = (self.scalp(q) > 0.5) & (y > k.get('above', 0))
             c = np.array([0, 7.35, 0.15])
             way = lambda q: (q - c) / np.linalg.norm(q - c, axis=1, keepdims=True) * [1.25, k.get('up', 0.55), 1.1] + [0, 0, k.get('back', -0.25)]
         ok = w[P.t].all(1)
@@ -1183,8 +1539,7 @@ class Maker:
         V, U, N, T, S = props.locks(root - nn * 0.001, nn, d, ln, wide * (0.7 + 0.6 * r.random(n)), r, seg=seg, **{a: b for a, b in k.items() if a in ('fall', 'curl', 'cols', 'roll', 'flat')})
         own = t[i, 0][S]
         p = Part.made(where, 'hair', V, U, T, N, tuple(x[own] for x in P.JW), spec={'strands': True, 'tint': tint})
-        if where != 'wild':
-            u = np.zeros(len(V))
+        if where not in ('wild', 'fringe'):
             p.morphs = {name: m[own] for name, m in P.morphs.items() if np.abs(m[own]).max() > 1e-4}
             p.src = np.arange(len(V))
         return p
@@ -1249,6 +1604,44 @@ class Maker:
                 g = g * np.clip(0.45 + 0.75 * dots[ok], 0, 1.3)
                 g = np.clip(g, 0, 0.93)[:, None]
                 c = c * (1 - g) + (np.array(who['hairc']) * 0.45 if col is None else lin(props.rgb(col))) * g
+        if who.get('brow'):  # an eyebrow has skin under it, and hairs too fine to be worth a triangle
+            w = self.get('eyebrows', who['brow'])
+            t, u = triangles(w.f, w.ft)
+            q, uv_ = w.fit(self.body.v), w.vt
+            i = r.integers(0, len(t), 9000)
+            a1, b1 = r.random((2, len(i), 1))
+            a1, b1 = np.where(a1 + b1 > 1, 1 - a1, a1), np.where(a1 + b1 > 1, 1 - b1, b1)
+            mix = lambda X, T: X[T[i, 0]] * (1 - a1 - b1) + X[T[i, 1]] * a1 + X[T[i, 2]] * b1
+            at, h = mix(q, t), mix(uv_, u)
+            area = np.linalg.norm(np.cross(q[t[i, 1]] - q[t[i, 0]], q[t[i, 2]] - q[t[i, 0]]), axis=1)
+            pic = load(f'{self.extra}/eyebrows/{w.name}/{w.name}.png', 512, 'RGBA')[..., 3]
+            hair = pic[np.clip(((1 - h[:, 1]) * 512).astype(int), 0, 511), np.clip((h[:, 0] * 512).astype(int), 0, 511)] * area
+            at, hair = at[hair > 0], hair[hair > 0]
+            j = np.nonzero((p[:, 1] > at[:, 1].min() - 0.1) & (p[:, 1] < at[:, 1].max() + 0.1) & (np.abs(p[:, 0]) < np.abs(at[:, 0]).max() + 0.1) & (p[:, 2] > at[:, 2].min() - 0.15))[0]
+            g = np.zeros(len(p))
+            for a0 in range(0, len(j), 1500):
+                k = j[a0:a0 + 1500]
+                g[k] = (np.exp(-((p[k, None, :2] - at[None, :, :2]) ** 2).sum(2) / (2 * 0.021 ** 2)) * hair).sum(1)
+            g = np.clip(g / max(np.percentile(g[j], 97), 1e-9), 0, 1)[:, None] * who.get('browk', 0.45)
+            c = c * (1 - g) + np.array(who.get('browc') or who['hairc']) * g
+        if who.get('scratches'):  # by things with claws, mostly, on the way out of boxes
+            n = np.zeros((S, S), np.float32)
+            t = P.t[np.isin(np.argmax(self.body.W, 1)[P.src], [i for i, b in enumerate(self.body.names) if b.startswith('lowerarm')])[P.t].all(1)]
+            for i in r.choice(len(t), 26):
+                at, d = uv[t[i]].mean(0) * [S, -S] + [0, S], uv[t[i, 1]] - uv[t[i, 0]]
+                d = np.array([d[0], -d[1]]) / max(np.linalg.norm(d), 1e-9)
+                if r.random() < 0.7:
+                    d = np.array([d[1], -d[0]])
+                bow, long = r.normal(0, 0.12), r.uniform(9, 26)
+                for m in range(r.choice([1, 1, 2, 3])):
+                    for e in np.linspace(-1, 1, 60):
+                        x, y = at + d * e * long + np.array([-d[1], d[0]]) * (m * 4.2 + bow * long * e * e)
+                        X, Y = int(x), int(y)
+                        if 0 <= X < S and 0 <= Y < S and hit[Y, X]:
+                            n[Y, X] = max(n[Y, X], (1 - e * e) * r.uniform(0.6, 1.0))
+            n = np.clip(blur(n, 0.6) * 1.7, 0, 1)[..., None] * who['scratches']
+            c = c * (1 - n[ok] * [0.10, 0.46, 0.50])
+            a = a * (1 - n * [0.10, 0.46, 0.50])
         if who.get('freckles'):
             n = np.zeros((S, S), np.float32)
             for rad, thr in ((1.6, 2.35), (2.6, 2.6)):
@@ -1317,8 +1710,11 @@ class Maker:
                     soft = (l - blur(l, 3)) * (1 - badge) * (1 - blur(orange, 2))
                     x = np.clip(0.5 + soft / max(soft[on & hit].std(), 1e-3) * 0.06, 0.2, 0.8)
                 col = props.rgb(lo) + (props.rgb(hi) - props.rgb(lo)) * x[..., None]
+                if self.who.get('dye'):  # how light it is, in red, green or blue for which of three dyes it gets
+                    col = np.clip(0.48 + 0.27 * x, 0, 1)[..., None] * np.eye(3)[i]
+                    o = {k: v for k, v in o.items() if k not in ('trim', 'dirt')}
                 if 'trim' in o:
-                    k = blur(orange * (1 - badge), 0.7)
+                    k = blur(orange * (1 - badge) * (blur(orange, 5) > 0.22), 0.7)  # piping, not the odd stray thread
                     col = col * (1 - k[..., None]) + props.rgb(o['trim']) * k[..., None]
                 if 'keep' in o:
                     lit = a if 'light' not in o else props.rgb(o['light']) * np.clip(l / 0.82, 0, 1.1)[..., None]
@@ -1332,6 +1728,8 @@ class Maker:
             a = out
         if not hat and os.path.exists(f'{w.dir}/{w.name}_ao.png'):
             a = srgb(lin(a) * np.clip(load(f'{w.dir}/{w.name}_ao.png', S) * 0.85 + 0.15, 0, 1))
+        if self.who.get('dye'):
+            return self.shared(f'dye-{w.name}.webp', lambda: a, 80), self.shared(f'{w.name}-n.webp', lambda: self.folds(load(f'{w.dir}/{w.name}_normal.png', S)), 82) if os.path.exists(f'{w.dir}/{w.name}_normal.png') else None, 0
         name = f'{id}-{p.name}.webp'
         n = webp(a, f'{self.out}/{name}', 78)
         bump = None
@@ -1373,7 +1771,13 @@ class Maker:
 
     def finish(self, id, who):
         box = Box()
+        self.who = who
         head, parts = self.make(id, who)
+        for p in parts:
+            k = who.get('thin', {}).get('hat' if p.name.startswith('hat') else p.kind)
+            if k:
+                hand = np.array([OUR[i][:4] in ('hand', 'thum', 'inde', 'midd', 'ring', 'litt') for i in p.JW[0][:, 0]])
+                thin(p, k, np.where(np.max([np.abs(m).max(1) for m in p.morphs.values()], 0) > 0.0008, 6.0, 1.0) * np.where(hand, 0.5, 1) if p.morphs else None)
         box.head.update(head)
         total, mats = 0, []
         lum = np.array([0.3, 0.55, 0.15])
@@ -1387,7 +1791,7 @@ class Maker:
                 def scale(t):
                     i = np.unique(t)
                     return 0.25 if np.mean(p.ao[i]) < 0.06 else 1.0 if heady[p.src[i]].mean() > 0.4 else 0.62
-                uv, sheet, k = repack(p.t, p.uvi[p.t], self.body.vt, 1024, scale, self.skin_picture(who))
+                uv, sheet, k = repack(p.t, p.uvi[p.t], self.body.vt, who.get('sheet', 1024), scale, self.skin_picture(who))
                 p.uv = uv[p.uvi]
                 sheet = self.paint(p, sheet, p.uv, who, len(id) * 7 + ord(id[1]))
                 m['map'] = f'{id}-skin.webp'
@@ -1445,10 +1849,10 @@ def main():
     a.add_argument('--out', default=os.path.join(HERE, '..', 'people'))
     a.add_argument('who', nargs='*')
     a = a.parse_args()
-    from people_cast import CAST
+    from people_cast import CAST, EXTRAS
     m = Maker(a.core, a.extra, a.out)
-    for id in a.who or CAST:
-        print(id, m.finish(id, CAST[id]))
+    for id in a.who or [*CAST, *EXTRAS]:
+        print(id, m.finish(id, {**CAST, **EXTRAS}[id]))
 
 
 if __name__ == '__main__':

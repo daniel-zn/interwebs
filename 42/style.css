@@ -59,6 +59,15 @@ button.quiet { background: transparent; padding-inline: 0.3em; box-shadow: none;
 #place, #place-sub { opacity: 0; transition: opacity 1.4s; }
 #place.on, #place-sub.on { opacity: 1; }
 
+/* Worlds you've finished, on the front page. */
+#shelf { margin-top: 1.6rem; }
+#shelf p { font-size: 1rem; margin-bottom: 0.5rem; }
+#worlds { display: flex; flex-wrap: wrap; gap: 0.7rem; max-width: 34rem; }
+#worlds button { padding: 0; width: 4.9rem; background: none; box-shadow: none; text-shadow: inherit; font-size: 0.9rem; line-height: 1.15; }
+#worlds img { display: block; width: 4.9rem; height: 4.9rem; border-radius: 50%; object-fit: cover; margin-bottom: 0.35rem; }
+#worlds span { display: block; overflow: hidden; text-overflow: ellipsis; }
+#worlds button:hover img, #worlds button:focus-visible img { box-shadow: 0 0 0 3px var(--lamp); }
+
 /* What's next: a tag in the corner. */
 #next.empty { visibility: hidden; }
 #next { position: absolute; top: calc(env(safe-area-inset-top) + 0.9rem); left: calc(env(safe-area-inset-left) + 0.9rem); display: flex; gap: 0.9em; align-items: baseline; padding: 0.45em 0.85em; font-size: 0.98rem; background: #143b34d9; text-align: left; max-width: calc(100vw - 6rem); }
@@ -84,6 +93,43 @@ kbd { font: inherit; font-size: 0.95em; min-width: 1.75em; text-align: center; p
 #help { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 10.6vh); transform: translateX(-50%); color: var(--lamp); text-shadow: 0 0 3px #000, 0 1px 12px #000; white-space: nowrap; pointer-events: none; }
 #use { display: none; position: absolute; right: calc(env(safe-area-inset-right) + 1.1rem); bottom: calc(env(safe-area-inset-bottom) + 1.6rem); min-width: 7rem; min-height: 4rem; max-width: 46vw; font-size: 1.12rem; opacity: 0; pointer-events: none; touch-action: none; }
 #use.on { opacity: 1; pointer-events: auto; }
+/* The long arm's tools. */
+#tools { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 2.4vh); transform: translateX(-50%); display: grid; gap: 0.5rem; justify-items: center; max-width: 96vw; text-shadow: 0 0 3px #000, 0 1px 12px #000; }
+#tools .row { justify-content: center; flex-wrap: nowrap; }
+#tools button { text-shadow: none; padding: 0.42em 0.85em; white-space: nowrap; }
+#tools button.quiet { text-shadow: inherit; padding-inline: 0.3em; }
+#tools button:disabled { opacity: 0.4; cursor: default; }
+#tools [data-tool] kbd { display: inline-block; margin: 0 0.55em 0 -0.25em; font-size: 0.8em; min-width: 1.5em; padding: 0.02em 0.3em; }
+#tools [aria-pressed="true"] { background: var(--lamp); color: #22180c; box-shadow: inset 0 0 0 2px var(--lamp), inset 0 0 0 3.5px #22180c; }
+#tool-note { opacity: 0.94; text-align: center; }
+#tools .width { display: flex; align-items: center; gap: 0.45rem; margin-right: 0.6rem; }
+#tools .width button { width: 2.1em; padding: 0.2em 0; }
+#tools .width i { width: 6.5rem; height: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--lamp) calc(var(--wide) * 100%), #fff6dd40 0); box-shadow: 0 0 4px #0008; }
+#tool-size { min-width: 7.2em; font-variant-numeric: tabular-nums; }
+.shaping #prompt, .shaping #help { display: none; }
+.shaping #caption { bottom: calc(env(safe-area-inset-bottom) + 21vh); }
+
+/* The wheels on the counter in Moving Things. */
+#maker { position: absolute; left: calc(env(safe-area-inset-left) + 1.6rem); top: 50%; transform: translateY(-46%); width: 18.5rem; padding: 0.9rem 1rem 1rem; background: #0f2d28e0; }
+#wheels { list-style: none; }
+#wheels li { display: grid; grid-template-columns: 1fr 2rem 6.4rem 2rem; align-items: center; min-height: 2.35rem; }
+#wheels b { font-weight: 400; color: var(--lamp); }
+#wheels span { text-align: center; }
+#wheels button { padding: 0.15em 0; background: none; box-shadow: none; opacity: 0.55; font-size: 1.15rem; }
+#wheels .now { background: linear-gradient(90deg, #ffb35a00, #ffb35a2e 30%, #ffb35a2e); }
+#wheels .now button { opacity: 1; }
+#maker .row { margin-top: 0.8rem; }
+#maker kbd { display: inline-block; margin: 0 0.55em 0 -0.25em; font-size: 0.8em; min-width: 1.5em; padding: 0.02em 0.3em; }
+.making #prompt, .making #dot, .making #use { display: none; }
+@media (max-width: 640px) {
+  #maker { left: 0.6rem; right: 0.6rem; width: auto; top: auto; bottom: calc(env(safe-area-inset-bottom) + 0.6rem); transform: none; padding: 0.5rem 0.8rem 0.7rem; }
+}
+@media (max-height: 520px) {
+  #maker { padding: 0.4rem 0.8rem 0.6rem; }
+  #wheels li { min-height: 1.95rem; }
+  #maker .row { margin-top: 0.4rem; }
+}
+
 #dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #fff6dd; opacity: 0; transition: opacity 0.2s, transform 0.2s; box-shadow: 0 0 4px #000; }
 .playing #dot { opacity: 0.4; }
 .playing.aim #dot { opacity: 1; transform: scale(1.9); }
@@ -125,14 +171,23 @@ input { width: 100%; font: 400 1.7rem/1.2 var(--sign); color: var(--type); backg
 .menu svg { display: block; width: 100%; height: 100%; }
 .sorry { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(86vw, 26rem); background: var(--paper); color: var(--type); padding: 1.2rem 1.4rem; font-family: var(--typed); }
 
+#sun { display: none; position: absolute; right: calc(env(safe-area-inset-right) + 4.3rem); top: calc(env(safe-area-inset-top) + 0.8rem); min-height: 2.9rem; background: #143b34d9; touch-action: none; }
+#sun.on { background: var(--lamp); color: #22180c; }
+body:not(.abroad) .out, .abroad .in { display: none !important; }
 .coarse { display: none !important; }
 @media (pointer: coarse) {
   .fine { display: none !important; }
   .coarse { display: grid !important; }
   #use { display: block; }
+  .abroad.playing #sun { display: block; }
   #prompt { display: none; }
   #caption { bottom: calc(env(safe-area-inset-bottom) + 7.2rem); }
   #dial { top: calc(env(safe-area-inset-top) + 4rem); font-size: 1.25rem; }
+  #tools { left: calc(env(safe-area-inset-left) + 0.7rem); right: calc(env(safe-area-inset-right) + 8.6rem); transform: none; justify-items: start; bottom: calc(env(safe-area-inset-bottom) + 1rem); }
+  #tools .row { flex-wrap: wrap; justify-content: flex-start; }
+  #tools [data-tool] kbd, #tool-note, #tools .width i { display: none; }
+  #tools button { min-height: 2.75rem; min-width: 2.75rem; }
+  .shaping #caption { bottom: calc(env(safe-area-inset-bottom) + 13rem); }
 }
 @media (pointer: fine) { .menu { display: none; } }
 @media (max-width: 640px), (max-height: 520px) {

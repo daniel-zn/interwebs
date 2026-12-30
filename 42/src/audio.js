@@ -17,6 +17,13 @@ const TUNES = {
     [0, 4, [50, 57]], [1, 1.5, [78]], [2.5, 1.5, [76]], [4, 4, [47, 54]], [4.5, 1.5, [74]], [6, 2, [69]], [8, 4, [43, 55]], [9, 1.5, [71]], [10.5, 1.5, [74]], [12, 5, [45, 52]], [12.5, 4, [73]],
     [17, 4, [50, 57]], [18, 1.5, [78]], [19.5, 1.5, [81]], [21, 4, [47, 54]], [21.5, 3, [79]], [25, 4, [43, 50]], [25.5, 1.5, [76]], [27, 2, [74]], [29, 6, [38, 50, 57]], [29.5, 5, [74, 78]],
   ] },
+  // The first morning it ever has. It takes its time, and then there's the sun.
+  dawn: { bpm: 52, voice: 'brass', notes: [
+    [0, 8, [38, 45], 0.7], [3, 3, [57], 0.5], [5, 3, [62], 0.5], [8, 6, [43, 50, 59], 0.7], [8.5, 2.5, [66], 0.6], [11, 3, [64], 0.6],
+    [14, 5, [40, 47, 55, 59], 0.8], [14, 2, [67], 0.7], [16, 1.5, [69], 0.7], [17.5, 1.5, [71], 0.8], [19, 4, [45, 52, 57, 61], 0.9], [19, 1.5, [73], 0.9], [20.5, 1.5, [76], 0.9],
+    [22, 7, [38, 50, 57, 62, 66], 1.3], [22, 4, [78], 1.2], [26, 1.5, [76]], [27.5, 1.5, [74]], [29, 5, [43, 55, 59, 62], 1.1], [29, 3, [83], 1.1], [32, 2, [81], 0.9],
+    [34, 4, [40, 52, 55, 59], 0.9], [34, 4, [79], 0.8], [38, 9, [38, 50, 57, 62, 66], 0.8], [38, 8, [78], 0.6],
+  ] },
   // Letting the cloud go.
   letgo: { bpm: 46, voice: 'reed', notes: [
     [0, 4, [43, 59]], [0.5, 2, [74]], [2.5, 1.5, [78]], [4, 4, [42, 57]], [4, 3, [81]], [8, 4, [40, 55]], [8, 2, [79]], [10, 2, [76]], [12, 6, [38, 54, 57]], [12, 5, [74]],
@@ -314,6 +321,43 @@ export class Sound {
       this.tone({ f: up[0] * (1 + i * 0.12), to: up[1] * (1 + i * 0.12), a: 0.05, d: 0.24, g: 0.045, at: i * 0.2, wet: 0.35, type: 'sine' });
       this.puff({ f: up[0] * 2.4, to: up[1] * 2.4, q: 5, a: 0.05, d: 0.22, g: 0.05, at: i * 0.2, wet: 0.2 });
     }
+  }
+
+  /** Whatever one of these says: a low one for a big one, and the head it's got decides the rest. */
+  cry(kind, { size = 1, small = false, head = 0 } = {}, g = 1, pan = 0) {
+    if (!this.ctx || g < 0.01) return;
+    const f = [760, 300, 165, 66][size] * (small ? 1.7 : 1) * (0.94 + Math.random() * 0.12), v = 0.14 * g, wet = 0.25;
+    if (kind === 'huff') this.puff({ f: 300 + f * 2, to: 160 + f, q: 0.8, a: 0.03, d: 0.35, g: v * 1.6, wet, pan });
+    else if (kind === 'alarm') {
+      for (const at of [0, 0.24]) {
+        this.tone({ f: f * 1.5, to: f * 0.9, type: 'sawtooth', cut: f * 6, a: 0.01, d: 0.15, g: v, at, wet, pan });
+        this.puff({ f: f * 5, to: f * 2.5, q: 1, a: 0.005, d: 0.14, g: v, at, wet, pan });
+      }
+    } else if (kind === 'happy') {
+      for (let i = 0; i < 9; i++) this.tone({ f: Math.max(48, f * 0.42) * (1 + 0.05 * Math.sin(i)), type: 'triangle', cut: 420, a: 0.03, d: 0.11, g: v * 0.9, at: i * 0.085, wet: 0.1, pan });
+    } else if (head === 0) {
+      // A bleat is one note that can't make its mind up.
+      for (let i = 0; i < 8; i++) this.tone({ f: f * (1.15 - i * 0.02), to: f * (1.02 - i * 0.02), type: 'sawtooth', cut: f * 5, a: 0.012, d: 0.085, g: v * (0.6 + 0.4 * Math.sin((i + 1) / 9 * Math.PI)), at: i * 0.08, wet, pan });
+    } else if (head === 1) {
+      this.tone({ f: f * 0.8, to: f * 1.25, type: 'sawtooth', cut: f * 3.2, a: 0.12, d: 0.5, g: v, wet, pan });
+      this.tone({ f: f * 1.25, to: f * 0.7, type: 'sawtooth', cut: f * 2.8, a: 0.08, d: 0.8, g: v * 0.9, at: 0.42, wet, pan });
+    } else if (head === 2) {
+      for (const d of [1, 1.503]) this.tone({ f: f * 2.2 * d, to: f * 4.1 * d, type: 'sawtooth', cut: f * 16, a: 0.05, d: 0.75, g: v * 0.6 / d, wet: 0.5, pan });
+      this.puff({ f: f * 8, to: f * 14, q: 2, a: 0.05, d: 0.6, g: v * 0.5, wet: 0.4, pan });
+    } else for (let i = 0; i < 3; i++) this.tone({ f: f * (2 - i * 0.28), to: f * (1.5 - i * 0.24), type: 'square', cut: f * 7, a: 0.015, d: 0.2 + i * 0.09, g: v * 0.5, at: i * 0.27, wet, pan });
+  }
+
+  /** Birds, which start before it's light and don't stop to ask. */
+  bird(kind, g = 1, pan = 0) {
+    if (!this.ctx || g < 0.01) return;
+    const r = Math.random, v = 0.05 * g;
+    if (kind === 'twitter') {
+      const f = 2600 + r() * 1500;
+      for (let i = 0, at = 0; i < 4 + r() * 6; i++, at += 0.06 + r() * 0.09) this.tone({ f: f * (0.85 + r() * 0.4), to: f * (0.8 + r() * 0.55), a: 0.008, d: 0.05 + r() * 0.05, g: v, at, wet: 0.3, pan });
+    } else if (kind === 'mew') for (let i = 0; i < 3; i++) this.tone({ f: 1250 - i * 60, to: 820 - i * 50, type: 'sawtooth', cut: 3200, a: 0.04, d: 0.3, g: v * 0.7, at: i * 0.38, wet: 0.4, pan });
+    else if (kind === 'honk') for (let i = 0; i < 2; i++) this.tone({ f: 330 + i * 110, to: 300 + i * 110, type: 'sawtooth', cut: 1500, a: 0.02, d: 0.2, g: v, at: i * 0.2, wet: 0.45, pan });
+    else if (kind === 'chack') this.puff({ f: 2100, to: 1300, q: 3, a: 0.004, d: 0.09, g: v * 2.4, wet: 0.3, pan });
+    else if (kind === 'flush') for (let i = 0; i < 14; i++) this.puff({ f: 900 + r() * 900, to: 500, q: 0.8, a: 0.008, d: 0.05, g: v * (1.6 - i * 0.1), at: i * 0.045 + r() * 0.02, wet: 0.2, pan });
   }
 
   crackle() {
