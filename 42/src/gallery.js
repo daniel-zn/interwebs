@@ -1046,7 +1046,7 @@ export class Gallery {
 
   // ------------------------------------------------------------ the rest of the gallery
 
-  /** The platform for the car that goes over the top. The car itself is in ride.js. */
+  /** The platform for the car that goes down to the ground. The car itself is in car.js. */
   dock(k, p) {
     const z0 = RI - RO;
     k.box(6.4, 0.3, 1.2, 0, 0, z0 + 0.9, 0x6f7c80, { mat: 'plates', uv: 0.5, metal: 0.25, rough: 0.6 });
@@ -1057,7 +1057,7 @@ export class Gallery {
     }
     k.box(7.6, 0.7, 0.7, 0, 6.1, z0 + 0.7, C.red, { rough: 0.45, metal: 0.3 });
     k.panel(5.2, 1.1, 0, 5.2, z0 + 1.1, 0xffffff, { mat: 'sign', uvs: this.sheet.enamel(SIGNS.dock, 480, 102, { bg: '#143b34', fg: '#ffe9bd', scale: 0.7 }), rough: 0.3, glow: 0.45 });
-    k.panel(2, 0.8, 4.9, 1.5, z0 + 0.35, 0xffffff, { mat: 'sign', uvs: this.sheet.enamel('PASSENGERS MUST\nCOME BACK DOWN', 300, 120, { bg: '#7d2b1c' }), rough: 0.3 });
+    k.panel(2, 0.8, 4.9, 1.5, z0 + 0.35, 0xffffff, { mat: 'sign', uvs: this.sheet.enamel('PASSENGERS MUST\nCOME BACK UP', 300, 120, { bg: '#7d2b1c' }), rough: 0.3 });
     this.ground.block(p.th, 0, z0 + 0.7, 6, 0.4, 0, () => true);
     this.spot('dock', p, 0, 1.3, z0 + 0.4);
     this.lamp(p, 0, 4.6, z0 + 2.4, 1.3);

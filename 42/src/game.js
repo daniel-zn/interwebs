@@ -1,13 +1,22 @@
 // The shift, start to finish: where you are, what your hand can do, who's talking, and what each job
 // does to the world on the slip.
+//
+// Three things are drawn one over another. The yard, in units of twenty-one kilometres. The planet, measured
+// from your eye. And whatever's near you, in metres, from a spot nearby (see frame.js).
 import * as T from '../vendor/three.js';
 import { Cloud } from './cloud.js';
 import { Gallery } from './gallery.js';
 import { AIR } from './glsl.js';
-import { LANDING, PULPIT, R, RI, RO, Ground, PLACES, into, out, place, polar, toPolar } from './layout.js';
+import { DOWN, END, HANG, LANDING, POST, PULPIT, PY, RI, RO, U, Ground, PLACES, into, out, place, polar, toPolar } from './layout.js';
+import { CEILING, Car, FLOOR, far, fast } from './car.js';
+import { Frame } from './frame.js';
+import { Line } from './line.js';
+import { Meadow } from './meadow.js';
 import { CREW, Person } from './people.js';
-import { LIGHT, MIDDLE, Planet, makeMoon, seaLevel } from './planet.js';
-import { Ride, STEP_OFF } from './ride.js';
+import { KEY, KEYRGB, LIGHT, Planet, makeMoon } from './planet.js';
+import { PX, motes } from './points.js';
+import { Anchor, RAD, add as plus, angle, dot, findSeed, len, mul, seaMetres, unit } from './sphere.js';
+import { rng } from './gfx.js';
 import { EARLY, LATE, NOTES, NO_PORTRAITS, SNAG_NOTES, STAFF, TALK, TANNOY } from './script.js';
 import { CURIOS, DYES, HEIGHTS, JOBS, MOONS, SHELLS, SHOTS, SNAGS, Shift } from './state.js';
 import { CROWN, Top, topY } from './top.js';
@@ -20,38 +29,57 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 const near = (a, b, dt, k) => a + (b - a) * (1 - Math.exp(-dt * k));
+const swing = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const V3 = (x, y, z) => new T.Vector3(x, y, z);
+const dockTh = place('dock').th;
+const DOCK = polar(dockTh, RI - 2.2, 0.32); // where the car's floor sits when it's in
+const STEP_OFF = out(dockTh, 0, -11.2);
+/** The gallery's own directions are the yard's. It hangs a thousand kilometres over the landing place. */
+const HOME = new Frame(plus(mul(DOWN, RAD + HANG), [0, 0, 470], -1));
+// Where the moon's hung to begin with, and where it's got to by the time you're down there looking up.
+const MOON = { at: [-309, 418, -105], later: [-223, 499, 100], size: 60 }; // in yard units, from the middle of the world
 
 export class Game {
-  constructor({ scene, camera, baker, tier, sheet, sound, ui, calm, worlds }) {
-    Object.assign(this, { scene, camera, baker, tier, sheet, sound, ui, calm, worlds });
+  constructor({ renderer, scene, camera, yard, tier, sheet, sound, ui, calm, worlds }) {
+    Object.assign(this, { renderer, scene, camera, yard, tier, sheet, sound, ui, calm, worlds });
     this.phase = 'title';
     this.time = 0;
     this.fade = 0;
     this.fadeTo = 1;
     this.ground = new Ground();
     this.shift = new Shift();
-    this.yard = new Yard(scene, baker, tier);
-    this.top = new Top(scene, tier, sheet);
-    this.gallery = new Gallery(scene, this.ground, sheet);
+    // Everything on the gallery, so that it can be left behind.
+    this.hall = new T.Group();
+    scene.add(this.hall);
+    this.frame = HOME;
+    this.away_ = [0, 0, 0]; // how far the world has gone, in metres
+    this.planet = new Planet(renderer, tier, new Anchor(DOWN));
+    this.far = { scene: new T.Scene(), camera: new T.PerspectiveCamera(68, 1, 1000, 3e7) };
+    this.far.scene.add(this.planet.sky);
+    this.yardCam = new T.PerspectiveCamera(68, 1, 0.5, 14000);
+    this.meadow = new Meadow(renderer, this.planet, tier);
+    scene.add(this.meadow.g);
+    this.top = new Top(scene, this.planet, this.meadow, sheet);
+    this.gallery = new Gallery(this.hall, this.ground, sheet);
     this.gallery.onThump = (k) => {
       sound.thump(k);
       this.shake = Math.max(this.shake, k * 0.5);
     };
-    this.ride = new Ride(scene);
+    this.motes = motes(tier.dust, rng(8));
+    this.hall.add(this.motes);
+    this.car = new Car(scene);
+    this.wire = new Line(scene);
     this.cloud = new Cloud(scene);
-    this.planet = new Planet(baker, { seed: this.shift.world.seed, face: tier.face });
-    this.planet.group.position.copy(MIDDLE);
-    scene.add(this.planet.group);
     sheet.finish();
 
     this.crew = {};
     for (const id of CREW) {
       const p = (this.crew[id] = new Person(id));
-      scene.add(p.g);
+      this.hall.add(p.g);
     }
     this.lights = Array.from({ length: tier.lights }, () => {
       const l = new T.PointLight(0xffb060, 0, 17, 1.7);
-      scene.add(l);
+      this.hall.add(l);
       return { l, lamp: null, k: 0 };
     });
     this.sun = new T.DirectionalLight(0xffe2ba, 2.2);
@@ -64,7 +92,7 @@ export class Game {
     this.sky = new T.HemisphereLight(0x8fb6c8, 0x6a4a30, 0.55);
     scene.add(this.sky);
 
-    this.shell = new T.Mesh(new T.SphereGeometry(1, 12, 8), new T.MeshBasicMaterial({ color: 0xffd890 }));
+    this.shell = new T.Mesh(new T.SphereGeometry(1, 16, 12), new T.MeshBasicMaterial({ color: 0xffd890 }));
     this.shell.visible = false;
     scene.add(this.shell);
     this.things = this.hands();
@@ -74,33 +102,32 @@ export class Game {
   /** Back to the start of a shift, on a new world. */
   reset() {
     const s = (this.shift = new Shift());
+    s.world.seed = findSeed(DOWN);
     const p = this.planet, u = p.u;
-    p.seed = s.world.seed;
-    this.baker.bake(p.landMap, 'land', p.seed, 1, 1);
-    this.baker.bake(p.skinMap, 'skin', p.seed, 1, 1);
-    Object.assign(p, { turn: 0, drift: 0 });
-    p.group.position.copy(MIDDLE);
-    p.group.scale.setScalar(1);
-    p.group.visible = true;
+    p.setSeed(s.world.seed);
+    p.setStyle(s.world.heights);
+    p.from = [...DOWN];
+    this.away_ = [0, 0, 0];
+    this.planetOut = 0;
     for (const [k, v] of Object.entries({ uPlates: 0.7, uHeat: 0, uRaise: 0, uRock: 0, uSea: 0, uWet: 0, uAirAmt: 0, uCloud: 0, uSnow: 0 })) u[k].value = v;
-    for (const v of u.uSown.value) v.w = 0;
-    this.want = { heat: 0, plates: 0.7, rock: 0, raise: 0, sea: 0, air: 0, cloud: 0, snow: 0, spin: 0.006, lever: {} };
-    this.spin = 0.006;
+    for (const v of p.sown) v.r = 0;
+    this.want = { heat: 0, plates: 0.7, rock: 0, raise: 0, sea: 0, air: 0, cloud: 0, snow: 0, lever: {} };
     this.growing = [];
     this.shots = [];
-    if (this.moon) this.scene.remove(this.moon);
-    if (this.chain) this.scene.remove(this.chain);
+    if (this.moon) this.yard.group.remove(this.moon);
+    if (this.chain) this.yard.group.remove(this.chain);
     this.moon = this.chain = null;
     this.moonK = this.moonGo = this.moonAng = 0;
-    this.still = this.sowing = false;
+    this.sowing = false;
     this.flash = 0;
     this.falling = 0;
     this.blend = undefined;
     this.done = {};
     const S = this.sound;
     for (const n of [S.motor, S.quake?.g, S.water?.g, S.deep?.g]) S.level(n, 0, 0.2);
+    this.hall.visible = true;
     LIGHT.uSun.value.setRGB(0, 0, 0);
-    LIGHT.uKey.value.setRGB(3.1, 2.75, 2.25);
+    LIGHT.uKey.value.setRGB(...KEYRGB);
     LIGHT.uFill.value.setRGB(0.16, 0.24, 0.33);
     AIR.uLamps.value = 1;
     const g = this.gallery;
@@ -117,8 +144,17 @@ export class Game {
     for (const m of g.moonStock) m.visible = true;
     for (const m of g.models) m.scale.setScalar(1);
     this.top.clear();
-    this.ride.place(0);
-    this.ride.dir = 0;
+    this.frame = HOME;
+    this.car.put(HOME.out(V3(...DOCK)));
+    this.docked = true;
+    this.flying = false;
+    this.driving = null;
+    this.trips = 0;
+    this.beenThere = this.warned = false;
+    this.haze = 0.00062;
+    this.fresh = true;
+    this.hall.matrixAutoUpdate = true;
+    this.ui.set('dial', '');
     this.cloud.mode = 'hidden';
     this.cloud.g.visible = false;
     this.cloud.rise = 0;
@@ -152,6 +188,7 @@ export class Game {
     this.yaw = c.th - 0.12;
     this.pitch = 0;
     this.vx = this.vz = 0;
+    this.idle = 9;
     this.bob = 0;
     this.spot = null;
     this.places();
@@ -227,9 +264,9 @@ export class Game {
     let [title, text] = NOTES[id];
     if (id === 'telescope') {
       this.zoomed = true;
-      const [x, z] = [this.x, this.z];
-      this.yaw = Math.atan2(-(1250 - x), z);
-      this.pitch = 0.02;
+      // Next door is so far off that where you're standing makes no odds.
+      this.yaw = 0.07 - Math.atan2(1250, HOME.o[2] / U);
+      this.pitch = -Math.atan2(HOME.o[1], Math.hypot(1250 * U, HOME.o[2]));
       text = 'Slip 43. They’ve run out of plates and are too proud to say so.';
     }
     if (id === 'portraits') text = this.worlds.length ? `${this.worlds.slice(-6).map((w) => w.name).join(', ')}. Somebody up there is having a Wednesday, thanks to you.` : NO_PORTRAITS;
@@ -329,12 +366,13 @@ export class Game {
     add(bobAt, 2.6, walk, () => 'Look: a plumb line', () => this.show('A plumb line', this.gallery.gravityOn ? 'It’s pointing at the world. So are you, slightly.' : 'It’s pointing wherever it likes. Nobody’s told it yet.'), { low: true });
 
     // The car, both ways, and what's at the top.
-    add(sp.dock, 3, () => walk() && this.ride.t === 0, () => (S().is('snags') || S().is('byhand') ? 'Step in' : 'Look: the car over the top'), () => {
+    add(sp.dock, 3, () => walk() && this.docked, () => (S().is('snags') || S().is('byhand') || (S().done('byhand') && this.launchT < 0) ? 'Step in' : 'Look: the car over the side'), () => {
       if (S().is('snags')) this.ascend();
-      else this.show('Topside car', S().done('byhand') ? 'It’s ticking as it cools. You can smell grass on it.' : 'CLOSED UNTIL THERE’S GRAVITY. (There was an incident. They came down eventually.)');
+      else if (S().done('byhand') && this.launchT < 0) this.ascend();
+      else this.show('The surface car', S().done('byhand') ? 'It’s ticking as it cools. You can smell grass on it.' : 'CLOSED UNTIL THERE’S GRAVITY. (There was an incident. They came down eventually.)');
     });
     for (const id of SNAGS) {
-      add(null, 3, () => this.phase === 'top' && S().is('snags') && !S().snags.has(id), () => ({ ticket: 'Take the ticket', ladder: 'Fold the ladder', level: 'Take the spirit level' }[id]), () => {
+      add(null, 3, () => this.phase === 'top' && this.atSite && S().is('snags') && !S().snags.has(id), () => ({ ticket: 'Take the ticket', ladder: 'Fold the ladder', level: 'Take the spirit level' }[id]), () => {
         this.top.take(id);
         this.sound.pick();
         this.show(...SNAG_NOTES[id]);
@@ -345,11 +383,8 @@ export class Game {
         }
       }, { snag: id });
     }
-    add(CROWN.clone().setY(CROWN.y + 1.9), 5.5, () => this.phase === 'top' && S().is('byhand') && this.cloud.mode === 'follow' && !this.lines.length, () => 'Let it go', () => this.letGo());
-    add(new T.Vector3(LANDING.x, topY(LANDING.x, LANDING.z) + 1.4, LANDING.z), 3.6, () => this.phase === 'top' && this.ride.dir === 0, () => (S().done('byhand') ? 'Ride down' : 'Look: the car'), () => {
-      if (S().done('byhand')) this.descend();
-      else this.show('The car', 'It’ll wait. There’s still something up here to do.');
-    });
+    add(CROWN.clone().setY(CROWN.y + 1.9), 5.5, () => this.phase === 'top' && this.atSite && S().is('byhand') && this.cloud.mode === 'follow' && !this.lines.length, () => 'Let it go', () => this.letGo());
+    add(null, 4.2, () => this.phase === 'top', () => 'Get in', () => this.getIn(), { car: true, low: true });
     return list;
   }
 
@@ -366,6 +401,7 @@ export class Game {
         p = g.g.position.clone();
         p.y += g.free ? -0.9 : g.headY * 0.92;
       } else if (h.snag) p = this.top.snags?.[h.snag]?.p;
+      else if (h.car) p = this.frame.in(this.car.p).add(V3(0, 1.4, 0));
       if (!p) continue;
       d.copy(p).sub(eye);
       const l = d.length();
@@ -383,6 +419,10 @@ export class Game {
     if (this.phase === 'title' || this.phase === 'end') return;
     if (this.grip) {
       this.grip.use?.();
+      return;
+    }
+    if (this.phase === 'ride') {
+      this.bell();
       return;
     }
     const h = this.reach();
@@ -570,15 +610,15 @@ export class Game {
   }
 
   fire(m) {
-    if (this.shotsLeft <= 0 || (this.shots.length && this.shots.at(-1).t < 0.45)) return;
+    const last = this.shots.at(-1);
+    if (this.shotsLeft <= 0 || (last && last.t * last.long < 0.55)) return;
     const from = new T.Vector3(...polar(place('growing').th, RI - PULPIT.d - 0.4, 1.5)), dir = new T.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
-    const eye = this.camera.position, oc = eye.clone().sub(MIDDLE), b = oc.dot(dir), disc = b * b - oc.lengthSq() + (R + 2) ** 2;
+    const eye = this.frame.out(this.camera.position), ray = this.frame.turn(dir), b = dot(eye, ray), disc = b * b - (dot(eye, eye) - RAD * RAD);
     m.kick = 1;
     this.sound.cannon();
     this.shake = 0.35;
-    const hit = disc > 0;
-    const to = hit ? eye.clone().addScaledVector(dir, -b - Math.sqrt(disc)) : eye.clone().addScaledVector(dir, 900);
-    this.shots.push({ from, to, hit, t: 0, shell: this.shell_, long: hit ? 1.6 : 3 });
+    const hit = disc > 0 && b < 0, dist = hit ? -b - Math.sqrt(disc) : 9e6, to = hit ? unit(plus(eye, ray, dist)) : null;
+    this.shots.push({ from, dir, dist, to, hit, t: 0, shell: this.shell_, long: hit ? 2.4 : 3 });
     if (hit) this.shotsLeft--;
     else this.say([['pipit', 'That’s gone into Slip 43. They’ll think it’s theirs.']]);
   }
@@ -590,23 +630,24 @@ export class Game {
       q.t += dt / q.long;
       if (q.t < 1) continue;
       if (q.hit) {
-        const own = this.planet.own(q.to.clone().sub(MIDDLE).normalize()), i = this.shift.world.sown.length;
-        this.shift.sow([own.x, own.y, own.z], q.shell);
-        this.planet.sow(i, own, q.shell, 0.001);
-        this.growing.push({ i, r: 0.001, to: 0.60 });
+        const i = this.shift.world.sown.length;
+        this.shift.sow(q.to, q.shell);
+        this.planet.sow(i, q.to, q.shell, 0.001);
+        this.growing.push({ i, r: 0.001, to: 0.25 });
         this.sound.land();
       }
     }
     this.shots = this.shots.filter((q) => q.t < 1);
     if (s && this.shots.length) {
-      const q = this.shots[0], p = this.shell.position.lerpVectors(q.from, q.to, q.t);
-      p.y += Math.sin(q.t * Math.PI) * 34;
-      this.shell.scale.setScalar(0.35 + q.t * 2.4);
+      // Straight there, a thousand kilometres and more, and it never quite stops being visible.
+      const q = this.shots[0], d = Math.exp(Math.log(1.5) + (Math.log(q.dist) - Math.log(1.5)) * q.t), k = Math.min(1, 24000 / d);
+      this.shell.position.copy(q.from).addScaledVector(q.dir, d * k);
+      this.shell.scale.setScalar((0.12 + d * 0.0032 * (1 - 0.3 * q.t)) * k);
       this.shell.material.color.set(SHELLS[q.shell].b[0] * 6, SHELLS[q.shell].b[1] * 6, SHELLS[q.shell].b[2] * 6);
     }
     for (const g of this.growing) {
       g.r = near(g.r, g.to, dt, 0.34);
-      this.planet.u.uSown.value[g.i].w = g.r;
+      this.planet.sown[g.i].r = g.r;
     }
     if (this.shift.is('growing') && this.shotsLeft === 0 && !this.shots.length && !this.sowing) {
       this.sowing = true;
@@ -614,9 +655,9 @@ export class Game {
         this.sowing = false;
         this.grip = null;
         const n = [0, 1, 2].map((k) => this.shift.world.sown.filter((q) => q.shell === k).length), main = n.indexOf(Math.max(...n));
-        this.planet.sow(SHOTS, new T.Vector3(0, 1, 0), main, 0.01);
-        this.planet.sow(SHOTS + 1, new T.Vector3(-0.3, -0.35, -0.9).normalize(), (main + (n.filter(Boolean).length > 1 ? 1 : 0)) % 3, 0.01);
-        this.growing.push({ i: SHOTS, r: 0.01, to: 0.85 }, { i: SHOTS + 1, r: 0.01, to: 0.95 });
+        this.planet.sow(SHOTS, DOWN, main, 0.01);
+        this.planet.sow(SHOTS + 1, [-0.3, -0.35, -0.9], (main + (n.filter(Boolean).length > 1 ? 1 : 0)) % 3, 0.01);
+        this.growing.push({ i: SHOTS, r: 0.01, to: 0.20 }, { i: SHOTS + 1, r: 0.01, to: 1.7 });
         this.finish('growing');
         this.say('growing_done');
       });
@@ -624,36 +665,40 @@ export class Game {
   }
 
   hangMoon(i) {
-    if (this.moon) this.scene.remove(this.moon);
-    this.moon = makeMoon(i, 27);
-    const k = new T.Mesh(new T.CylinderGeometry(0.25, 0.25, 1, 6), new T.MeshBasicMaterial({ color: 0x0c1012 }));
+    const g = this.yard.group;
+    if (this.moon) g.remove(this.moon);
+    if (this.chain) g.remove(this.chain);
+    this.moon = makeMoon(i, MOON.size);
+    const k = new T.Mesh(new T.CylinderGeometry(0.16, 0.16, 1, 6), new T.MeshBasicMaterial({ color: 0x0c1012 }));
     k.position.y = 0.5;
     this.chain = new T.Group();
     this.chain.add(k);
-    this.scene.add(this.chain);
+    g.add(this.chain, this.moon);
     this.moonK = 0;
     this.moonGo = 0;
-    this.scene.add(this.moon);
     this.setMoon(0);
   }
 
-  /** The moon's way up: out of the cellar on a chain, then round to its place. */
+  /** The moon's way up: out of the cellars under the gallery on a chain, then round to its place. */
   setMoon(dt) {
     if (!this.moon) return;
     this.moonK = clamp(this.moonK + dt * this.moonGo / 15);
-    const th = place('moons').th, k = this.moonK, a = smooth(0, 0.55, k), b = smooth(0.42, 1, k);
-    const [x0, , z0] = polar(th, RI - 78), up = -62 + a * 128;
-    const pc = this.planet.group.position, s = this.planet.group.scale.x;
-    this.moonAng = (this.moonAng ?? 0) + (this.shift.done('gravity') && !this.still ? dt * 0.011 : 0);
-    const ang = -0.62 + Math.sin(this.moonAng) * 0.5, orb = [Math.cos(ang) * 452 * s, (205 + 50 * Math.sin(this.moonAng * 0.7)) * s, Math.sin(ang) * 452 * s];
-    const m = this.moon.position;
-    m.set(x0 + (pc.x + orb[0] - x0) * b, up + (pc.y + orb[1] - up) * b + Math.sin(b * Math.PI) * 60, z0 + (pc.z + orb[2] - z0) * b);
-    this.moon.scale.setScalar((0.55 + 0.45 * smooth(0, 0.7, k)) * s);
-    this.moon.rotation.y += dt * 0.05;
+    const k = this.moonK, a = smooth(0, 0.62, k), b = smooth(0.40, 1, k), w = this.worldAt(), m = this.moon.position;
+    this.moonAng += this.shift.done('gravity') ? dt * 0.004 : 0;
+    // From off to the side and well below, up past the edge of the world, and in beside the top of it.
+    const s = smooth(0, 0.24, this.moonAng), at = MOON.at.map((v, i) => v + (MOON.later[i] - v) * s), from = [-400, 20 + a * 440, 40];
+    m.set(w.x + from[0] + (at[0] - from[0]) * b, w.y - PY + from[1] + (at[1] + PY - from[1]) * b, w.z + from[2] + (at[2] - from[2]) * b);
+    this.moon.scale.setScalar(1);
+    this.moon.rotation.y += dt * 0.02;
     const c = this.chain;
     c.position.copy(m);
-    c.scale.set(1, Math.max(1, 560 - m.y), 1);
+    c.scale.set(1, Math.max(1, 640 - m.y), 1);
     c.visible = this.launchT < 0 && k > 0;
+  }
+
+  /** Where the middle of the world is, in the yard. */
+  worldAt() {
+    return V3(-this.away_[0] / U, PY - this.away_[1] / U, -this.away_[2] / U);
   }
 
   hoist() {
@@ -682,7 +727,6 @@ export class Game {
     });
     this.wait(3, () => {
       this.finish('gravity');
-      this.want.spin = 0.016;
       this.say('gravity_done', () => {
         const [x, z] = out(place('dock').th, 4.6, -11.3);
         this.crew.dunnock.stand(x, 0, z, place('dock').th - 0.3);
@@ -693,54 +737,295 @@ export class Game {
     });
   }
 
+  // ------------------------------------------------------------ the car
+
+  /** Measure everything near from a different spot, without anything seeming to move. */
+  reframe(f) {
+    const a = this.frame;
+    if (a === f) return;
+    const go = (p) => p && p.copy(f.in(a.out(p)));
+    const c = Math.cos(this.pitch), l = f.unturn(a.turn(V3(-Math.sin(this.yaw) * c, Math.sin(this.pitch), -Math.cos(this.yaw) * c))), p = go(V3(this.x, this.y, this.z));
+    [this.x, this.y, this.z] = [p.x, p.y, p.z];
+    this.yaw = Math.atan2(-l.x, -l.z);
+    this.pitch = Math.asin(clamp(l.y, -1, 1));
+    go(this.from);
+    go(this.cloud.g.position);
+    this.camera.position.copy(go(this.camera.position.clone()));
+    this.cloud.v.copy(f.unturn(a.turn(this.cloud.v)));
+    this.frame = f;
+  }
+
+  /** The landing place, as a spot to measure from. */
+  get site() {
+    const P = this.planet, up = P.siteH * P.u.uRaise.value;
+    if (!this.site_ || this.site_.up !== up || this.site_.seed !== P.shape) this.site_ = Object.assign(Frame.on(P.site, RAD + up), { up, seed: P.shape });
+    return this.site_;
+  }
+
+  get atSite() {
+    return this.frame === this.site_;
+  }
+
+  /** Height of the ground in the present frame. */
+  groundY(x, z) {
+    const p = this.frame.out(V3(x, 0, z)), r = len(p);
+    return RAD + this.planet.height(mul(p, 1 / r)) - r;
+  }
+
+  land = (d) => Math.max(this.planet.height(d), this.planet.sea);
+
+  /** Feet on the new world: not through trees, not up cliffs, and only a little way into the sea. */
+  tread = {
+    free: (x, z) => {
+      if (this.atSite && Math.hypot(x, z) < 90 && !this.top.free(x, z)) return false;
+      const car = this.frame.in(this.car.p);
+      if ((x - car.x) ** 2 + (z - car.z) ** 2 < 1.95 ** 2) return false;
+      const p = this.frame.out(V3(x, 0, z)), d = unit(p), [cx, cy] = this.planet.toChart(d);
+      if (this.meadow.hits(cx, cy)) return false;
+      const h = this.planet.height(d);
+      if (h < this.planet.sea - 0.45) return false;
+      const was = this.stood ?? h, step = Math.hypot(x - this.x, z - this.z);
+      if (step > 1e-4 && step < 1 && h - was > 0.03 + step * 1.5) return false;
+      this.next = h;
+      return true;
+    },
+    move: (x, z, dx, dz) => {
+      for (const [a, b] of [[dx, dz], [dx, 0], [0, dz]]) {
+        if ((a || b) && this.tread.free(x + a, z + b)) {
+          this.stood = this.next;
+          return [x + a, z + b];
+        }
+      }
+      return [x, z];
+    },
+  };
+
+  /** Walking far enough moves the spot that everything's measured from. */
+  follow_() {
+    const near_ = len(plus(this.frame.out(V3(this.x, this.y, this.z)), this.site.o, -1)) < 300;
+    if (near_ !== this.atSite) this.reframe(near_ ? this.site : this.patch());
+    else if (!this.atSite && Math.hypot(this.x, this.z) > 350) this.reframe(this.patch());
+    this.top.g.visible = this.atSite;
+  }
+
+  /** A spot to measure from, under your feet. */
+  patch() {
+    const p = this.frame.out(V3(this.x, this.y, this.z)), d = unit(p);
+    return Frame.on(new Anchor(d, this.planet.site.n), RAD + this.planet.height(d));
+  }
+
+  /** How far the car is from the nearest bit of gallery. */
+  roomBy(P) {
+    const p = HOME.in(P), [th, r] = toPolar(p.x, p.z), a = clamp(th, -END, END), b = clamp(r, RI - PULPIT.d, RO + 14), [x, , z] = polar(a, b);
+    return Math.hypot(p.x - x, p.y - clamp(p.y, -3, 9), p.z - z);
+  }
+
+  /** Get in at the gallery. */
   ascend() {
-    this.say('dock_hello');
+    const first = !this.trips;
+    if (first) this.say('dock_hello');
     this.top.build(this.shift.world);
-    this.top.g.visible = true;
-    this.phase = 'ride';
-    this.still = true;
-    this.want.spin = 0;
-    this.from = this.camera.position.clone();
-    this.blend = 0;
-    this.off = new T.Vector2();
-    this.wait(2.2, () => {
-      this.ride.start(1);
-      this.sound.level(this.sound.motor, 0.07, 1);
-      this.wait(4, () => this.say('ride_up'));
-      this.wait(13, () => this.sound.tune('top'));
+    this.getIn(first ? 2.2 : 0.9);
+    this.driving = first ? 'site' : null;
+    this.wait(first ? 2.2 : 0.9, () => {
+      this.docked = false;
+      if (!first) return;
+      this.wait(9, () => this.sound.tune('top'));
     });
   }
 
-  descend() {
+  getIn(after = 0.8) {
     this.phase = 'ride';
+    this.flying = false;
+    this.car.stop();
+    this.car.wound = 0;
     this.from = this.camera.position.clone();
     this.blend = 0;
     this.off = new T.Vector2();
-    this.gather();
-    this.wait(1.2, () => {
-      this.ride.start(-1);
-      this.still = false;
-      this.want.spin = 0.016;
-      this.sound.level(this.sound.motor, 0.07, 1);
-    });
-  }
-
-  arrive() {
-    this.sound.level(this.sound.motor, 0, 0.8);
+    this.trips++;
+    this.gotIn = [...this.car.p];
+    this.left = unit(this.car.p);
+    const f = this.frame.copy();
+    f.o = this.car.p;
+    this.reframe(f);
+    this.stepped = null;
+    this.driving = null;
+    this.idle = 0;
     this.sound.clang(180, 0.12, 0, 1);
+    this.wait(after, () => (this.flying = true));
+  }
+
+  /** Where it would take you if you asked it. */
+  get errand() {
+    return this.shift.done('byhand') ? 'dock' : 'site';
+  }
+
+  target(what) {
+    return what === 'dock' ? HOME.out(V3(...DOCK)) : this.site.out(V3(LANDING.x, topY(LANDING.x, LANDING.z) + FLOOR, LANDING.z));
+  }
+
+  /** What E does in here: [what it says, what happens]. */
+  bellFor() {
+    const c = this.car, dock = this.roomBy(c.p);
+    if (this.driving) return ['Take the controls', () => this.take()];
+    if (dock < 60 && len(plus(c.p, this.target('dock'), -1)) < 45) return ['Dock', () => (this.driving = 'dock')];
+    const errand = [this.errand === 'dock' ? 'Take me back up' : 'Take me to the landing', () => this.send(this.errand)], wanted = this.shift.is('snags') || this.shift.is('byhand') || this.shift.is('launch');
+    // Having only just got in, you'll be wanting to go somewhere.
+    if (wanted && len(plus(c.p, this.gotIn, -1)) < 12 && len(plus(c.p, this.target(this.errand), -1)) > 60) return errand;
+    if (c.high < 16 && dock > 400) {
+      const d = unit(c.p), h = this.planet.height(d);
+      if (h < this.planet.sea + 0.2) return ['', () => {}];
+      return c.speed < 40 ? ['Get out here', () => this.setDown()] : ['', () => {}];
+    }
+    return wanted ? errand : ['', () => {}];
+  }
+
+  bell() {
+    if (this.flying) this.bellFor()[1]();
+  }
+
+  send(what) {
+    this.driving = what;
+    this.car.wound = 0.2;
+    this.sound.lever();
+  }
+
+  take() {
+    this.driving = null;
+    this.sound.tick(0.9);
+  }
+
+  /** Put it down where it is. */
+  setDown() {
+    const d = unit(this.car.p);
+    this.spot_ = mul(d, RAD + this.planet.height(d) + FLOOR);
+    this.driving = 'spot';
+    this.car.wound = 1;
+  }
+
+  flight(dt, input) {
+    const c = this.car, S = this.sound, [f, r] = input.move, push = Math.hypot(f, r);
+    this.off.multiplyScalar(Math.exp(-dt * 2));
+    if (this.flying) {
+      const dock = this.roomBy(c.p), room = Math.max(0, dock - 2.2) * 2.2;
+      if (this.driving && this.driving !== 'spot' && push > 0.35 && this.trips && c.wound > 0.3) this.take();
+      let there = false;
+      if (this.driving) {
+        const to = this.driving === 'spot' ? this.spot_ : this.target(this.driving);
+        c.rate = this.driving === 'site' && this.trips === 1 && c.alt < 700e3 ? 0.8 : 1;
+        there = c.drive(dt, to, this.land, this.driving === 'dock' ? Infinity : Math.max(1, room));
+      } else {
+        const p = this.pitch, dir = V3(-Math.sin(this.yaw) * Math.cos(p) * f + Math.cos(this.yaw) * r, Math.sin(p) * f, -Math.cos(this.yaw) * Math.cos(p) * f - Math.sin(this.yaw) * r);
+        const was = [...c.p];
+        c.fly(dt, mul(this.frame.turn(dir), input.run ? 2.5 : 1), this.land, room);
+        if (this.roomBy(c.p) < 2 && this.roomBy(c.p) < dock) {
+          c.p = was;
+          c.n = [0, 0, 0];
+        }
+      }
+      // Up is up, near the gallery. Everywhere else it's away from the ground.
+      const w = smooth(20e3, 420e3, dock), up = unit(plus(mul(unit(c.p), w), [0, 1, 0], 1 - w));
+      this.frame.tip(up, dt * (0.12 + 0.35 * Math.min(1, dock / 40e3)));
+      this.frame.o = c.p;
+      if (this.driving && this.idle > 1.6 && !this.calm) this.glance(dt);
+      if (there) {
+        this.arrive(this.driving);
+        return;
+      }
+    }
+    const air = clamp(1 - c.alt / 60e3) * this.planet.u.uAirAmt.value, quick = Math.log10(1 + c.speed);
+    this.rattle = this.calm ? 0 : air * smooth(300, 6000, c.speed) * 0.10;
+    if (S.wind) {
+      S.level(S.wind.g, this.flying ? 0.04 + air * quick * 0.20 : 0.05, 0.4);
+      S.level(S.motor, this.flying ? 0.025 + Math.min(0.06, quick * 0.012) : 0, 0.5);
+      S.pitch?.(quick);
+    }
+    this.hall.visible = this.roomBy(c.p) < 90e3;
+    if (this.hall.visible) this.frame.hold(this.hall, HOME);
+    if (c.high < 60e3 && this.trips === 1 && !this.warned && this.driving) {
+      this.warned = true;
+      this.say('ride_down');
+    }
+    const site = len(plus(c.p, this.site.o, -1));
+    this.top.g.visible = this.top.built && site < 25e3;
+    if (this.top.g.visible) this.frame.hold(this.top.g, this.site);
+    c.show(dt, this.frame, this.flying ? 0.35 + Math.min(0.65, len(c.n)) : 0);
+  }
+
+  /** While it drives itself, look where it's going, unless you'd rather not. */
+  glance(dt) {
+    const c = this.car, to = this.frame.in(this.driving === 'spot' ? this.spot_ : this.target(this.driving)), d = Math.hypot(to.x, to.z), k = 1 - Math.exp(-dt * 0.7 * Math.min(1, (this.idle - 1.6) * 0.5));
+    if (d > 3000 && d > Math.abs(to.y) * 0.4) this.yaw += swing(Math.atan2(-to.x, -to.z) - this.yaw) * k;
+    const down = this.driving === 'dock' ? (c.alt > 60e3 ? 0.35 : 0.12) : c.alt > 250e3 ? -0.62 : c.alt > 12e3 ? -0.42 : -0.16;
+    this.pitch += (down - this.pitch) * k;
+  }
+
+  arrive(where) {
+    const S = this.sound, c = this.car;
+    this.driving = null;
+    this.flying = false;
+    this.rattle = 0;
+    S.level(S.motor, 0, 0.8);
+    S.clang(180, 0.12, 0, 1);
     this.from = this.camera.position.clone();
-    this.blend = 0;
-    if (this.ride.t === 1) {
-      this.phase = 'top';
-      this.x = LANDING.x;
-      this.z = LANDING.z - 2.6;
-      this.say('landed');
-    } else {
+    if (where === 'dock') {
+      this.reframe(HOME);
+      this.hall.matrixAutoUpdate = true;
+      this.hall.matrix.identity();
+      this.hall.visible = true;
       this.phase = 'shift';
+      this.docked = true;
       this.top.g.visible = false;
       [this.x, this.z] = STEP_OFF;
       this.y = 0;
+      if (this.shift.is('launch')) this.gather();
+    } else {
+      const d = unit(c.p), site = angle(d, this.planet.site.d) * RAD < 260, yaw = this.yaw;
+      this.phase = 'top';
+      this.hall.visible = false;
+      this.reframe(site ? this.site : Frame.on(new Anchor(d, this.planet.site.n), RAD + this.planet.height(d)));
+      const p = this.frame.in(c.p);
+      this.stood = undefined;
+      // Out of whichever side you were facing, or the next one round that isn't a tree.
+      const face = where === 'site' ? 0 : this.yaw;
+      for (let i = 0; i < 12; i++) {
+        const a = face + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.5;
+        [this.x, this.z] = [p.x - Math.sin(a) * 2.7, p.z - Math.cos(a) * 2.7];
+        if (this.tread.free(this.x, this.z)) break;
+      }
+      void yaw;
+      this.y = this.groundY(this.x, this.z);
+      this.top.g.visible = this.atSite;
+      if (this.atSite) {
+        this.frame.hold(this.top.g, this.site);
+        if (!this.beenThere) this.say('landed');
+        this.beenThere = true;
+      } else {
+        const m = angle(d, this.left) * RAD, days = m / 1000 / 4 / 24;
+        if (m > 400) this.ui.title(`${far(m)} from where you got in`, days < 0.05 ? 'You could have walked it.' : `On foot: ${days < 1 ? `${Math.max(2, Math.round(days * 24))} hours` : `${Math.round(days)} day${Math.round(days) === 1 ? '' : 's'}`}, without stopping.`);
+      }
     }
+    this.blend = 0;
+    c.show(1, this.frame, 0);
+  }
+
+  reading() {
+    const c = this.car, up = Math.max(0, c.high ?? 0);
+    return `${far(up)} up  ·  ${fast(this.driving && c.speed < 1 ? 0 : c.speed)}`;
+  }
+
+  hint(touch) {
+    if (this.driving || this.line || this.trips > 5) return '';
+    return touch ? 'Left side to fly the way you’re looking. Lower is slower' : 'W flies the way you’re looking. Lower is slower. Shift hurries';
+  }
+
+  /** Which way, and how far, to wherever the job is. */
+  wayTo(j) {
+    const to = this.phase === 'top' ? this.car.p : this.target(this.shift.done('byhand') ? 'dock' : 'site'), p = this.frame.in(to), here = this.phase === 'top' ? V3(this.x, this.y, this.z) : V3(0, 0, 0);
+    void j;
+    const a = swing(Math.atan2(-(p.x - here.x), -(p.z - here.z)) - this.yaw), m = p.distanceTo(here), flat = Math.hypot(p.x - here.x, p.z - here.z), k = Math.round(a / (Math.PI / 4));
+    const sign = flat < Math.abs(p.y - here.y) * 0.25 ? (p.y > here.y ? '▲' : '▼') : { 0: '↑', 1: '↖', 2: '←', 3: '↙', 4: '↓', '-1': '↗', '-2': '→', '-3': '↘', '-4': '↓' }[k];
+    return `${sign} ${far(m)}`;
   }
 
   letGo() {
@@ -810,7 +1095,7 @@ export class Game {
         fn();
       }
     };
-    const S = this.sound, y = this.yard, p = this.planet;
+    const S = this.sound, y = this.yard;
     this.zoomed = false;
     y.open = smooth(3.5, 17, t);
     AIR.uLamps.value = 1 - 0.62 * smooth(1.5, 7, t) + 0.62 * smooth(64, 74, t);
@@ -826,15 +1111,13 @@ export class Game {
       for (const c of Object.values(this.crew)) c.hatWant = c.id === 'niece' ? 0 : 1;
     });
     const go = Math.max(0, t - 13.5);
-    // Down the slip, over the sill, and out; then it's let out to its proper size.
-    const z = -(go < 26 ? 1.42 * go * go : 1.42 * 26 * 26 + (go - 26) * 73.8 * Math.max(0.4, 1 - (go - 26) * 0.012));
-    const out_ = smooth(-820, -2700, z), s = 1 + out_ * 1.15;
-    p.group.position.set(MIDDLE.x + out_ * 60, MIDDLE.y + out_ * 200, Math.max(z, -4300));
-    p.group.scale.setScalar(s);
-    y.bogie.position.z = Math.max(-520, z);
-    const lit = smooth(-250, -1100, z);
+    // Down the slip, over the sill, and out. It takes its time until you remember how big it is.
+    const z = go < 20 ? 2.9 * go * go : 1160 + 116 * 12 * (1 - Math.exp(-(go - 20) / 12)), gone = smooth(700, 2400, z);
+    this.away_ = [-gone * 40 * U, -gone * 170 * U, z * U];
+    y.bogie.position.z = -Math.min(560, z);
+    const lit = smooth(250, 1100, z);
     LIGHT.uSun.value.setRGB(4.2 * lit + 1.6 * y.open, 3.9 * lit + 1.4 * y.open, 3.5 * lit + 1.25 * y.open);
-    LIGHT.uKey.value.setRGB(3.1, 2.75, 2.25).multiplyScalar(1 - lit);
+    LIGHT.uKey.value.setRGB(...KEYRGB).multiplyScalar(1 - lit);
     LIGHT.uFill.value.setRGB(0.16, 0.24, 0.33).multiplyScalar(1 - lit * 0.86);
     once('quiet', 24, () => S.level(S.quake?.g ?? S.hum, 0, 5));
     once('horns', 27.5, () => [[45, 0, -0.8], [43, 0.9, 0.7], [47, 1.5, -0.3], [40, 2.4, 0.9], [38, 3.3, 0], [45, 4.2, 0.5]].forEach(([n, a, q]) => S.horn(n, a, q, 0.10)));
@@ -865,9 +1148,9 @@ export class Game {
   // ------------------------------------------------------------ every frame
 
   light(dt, snap) {
-    const eye = this.camera.position, day = this.yard.open;
+    const eye = this.camera.position, day = this.yard.open, home = this.frame === HOME;
     // The nearest few lamps are real. They fade as they hand over.
-    const near_ = this.gallery.lamps.map((q) => ({ q, d: q.p.distanceTo(eye) - q.w * 1.5 })).filter((q) => q.d < 34).sort((a, b) => a.d - b.d).slice(0, this.lights.length).map((q) => q.q);
+    const near_ = !home ? [] : this.gallery.lamps.map((q) => ({ q, d: q.p.distanceTo(eye) - q.w * 1.5 })).filter((q) => q.d < 34).sort((a, b) => a.d - b.d).slice(0, this.lights.length).map((q) => q.q);
     for (const s of this.lights) {
       const keep = near_.includes(s.lamp);
       s.k = snap ? 1 : clamp(s.k + (keep ? 1 : -1) * dt * 3.2);
@@ -880,19 +1163,32 @@ export class Game {
       }
       s.l.intensity = s.lamp ? s.lamp.w * 15 * s.k * AIR.uLamps.value : 0;
     }
-    // One light from the hall, which swings round to the doors when they open.
-    const top = this.phase === 'top' || (this.phase === 'ride' && this.ride.t > 0.5);
-    const from = top ? LIGHT.uKeyDir.value.clone() : new T.Vector3(0.24, 0.84, -0.48).lerp(new T.Vector3(0.05, 0.40, -0.92), smooth(0.05, 0.7, day)).normalize();
-    this.sun.color.setRGB(1, 0.86 + day * 0.06, 0.70 + day * 0.18);
-    this.sun.intensity = top ? 3.4 : 1.9 + day * 2.0;
-    this.sky.intensity = 0.55 - day * 0.12;
-    const c = eye.clone().addScaledVector(new T.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), 13);
-    c.set(Math.round(c.x), top ? Math.round(eye.y) : 0, Math.round(c.z));
+    // One light from the hall, which swings round to the doors when they open. Away from the gallery it's
+    // the big lamp itself, through however much air there is.
+    const out_ = home ? 0 : this.phase === 'top' ? 1 : smooth(200, 40e3, this.roomBy(this.car.p)), P = this.planet, high = Math.max(0, home ? HANG : P.eye.alt) / 1000, thick = P.u.uAirAmt.value;
+    const here = home ? DOWN : P.eye.c, mu = dot(here, KEY.toArray()), [kr, kg, kb] = P.through(high, mu, thick), day2 = smooth(-0.12, 0.45, mu);
+    this.sunlight ??= { key: V3(0, 0, 0), sky: V3(0, 0, 0), mist: V3(0, 0, 0) };
+    const L = this.sunlight, [a, b, d] = KEYRGB, open = thick * Math.exp(-high / 9);
+    L.key.set(a * kr, b * kg, d * kb).multiplyScalar(0.318);
+    L.sky.set(a * 0.045, b * 0.078, d * 0.135).multiplyScalar(day2 * open).add(V3(0.010, 0.014, 0.020));
+    L.mist.set(a * 0.13, b * 0.17, d * 0.22).multiplyScalar(day2);
+    const from = V3(0.24, 0.84, -0.48).lerp(V3(0.05, 0.40, -0.92), smooth(0.05, 0.7, day)).normalize().lerp(this.frame.unturn(KEY.toArray()), out_).normalize();
+    this.sun.color.setRGB(1, 0.86 + day * 0.06, 0.70 + day * 0.18).lerp(new T.Color(1, kg / Math.max(kr, 0.02) * 0.94, kb / Math.max(kr, 0.02) * 0.84), out_);
+    this.sun.intensity = (1.9 + day * 2.0) * (1 - out_) + a * kr * out_;
+    this.sky.intensity = (0.55 - day * 0.12) * (1 - out_) + out_ * (0.25 + open * day2 * 1.1);
+    this.sky.color.set(0x8fb6c8).lerp(new T.Color(0.45, 0.72, 1.0), out_);
+    this.sky.groundColor.set(0x6a4a30).lerp(new T.Color(0.16, 0.17, 0.10), out_);
+    this.scene.environment = out_ > 0.5 && this.outdoors ? this.outdoors : this.indoors ?? this.scene.environment;
+    this.scene.environmentIntensity = 0.62 * (1 - out_) + out_ * (0.12 + 0.55 * open * day2);
+    this.nearHaze = home ? 1 : 1 - smooth(300, 9000, this.roomBy(this.car.p));
+    const c = eye.clone().addScaledVector(V3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), home ? 13 : 11);
+    const snapTo = home ? 1 : 0.25;
+    c.set(Math.round(c.x / snapTo) * snapTo, home ? 0 : Math.round(eye.y), Math.round(c.z / snapTo) * snapTo);
     this.sun.target.position.copy(c);
     this.sun.position.copy(c).addScaledVector(from, 70);
     // Once it's out, the glare goes and it's just the dark, and the stars, and one more thing in it.
     const clear = this.launchT > 0 ? smooth(25, 39, this.launchT) : 0;
-    AIR.uHzD.value = 0.00062 * (1 - 0.55 * clear);
+    this.haze = 0.00062 * (1 - 0.55 * clear);
     AIR.uHzGlow.value.setRGB(0.95, 0.80, 0.62).multiplyScalar(day * 0.62 * (1 - 0.86 * clear));
     AIR.uHzLow.value.set(0x3a2a1c).multiplyScalar(1 - day * 0.45);
     AIR.uHzHigh.value.set(0x24506b).multiplyScalar(1 - day * 0.35);
@@ -902,15 +1198,14 @@ export class Game {
     const u = this.planet.u, W = this.want, S = this.sound;
     u.uHeat.value = near(u.uHeat.value, W.heat * (0.9 + 0.1 * Math.sin(this.time * 2.1)), dt, 0.8);
     u.uPlates.value += clamp(W.plates - u.uPlates.value, -dt * 0.13, dt * 0.13);
-    if (W.rock && u.uRock.value === 0) u.uFrom.value.copy(this.planet.own(new T.Vector3(...polar(place('heights').th, 1))));
-    u.uRock.value = clamp(u.uRock.value + W.rock * dt / 11);
+        u.uRock.value = clamp(u.uRock.value + W.rock * dt / 11);
     u.uRaise.value = near(u.uRaise.value, W.raise * smooth(0, 0.3, u.uRock.value), dt, 1.1);
-    const lvl = seaLevel(W.sea), was = u.uSea.value;
     if (W.sea > 0) {
+      const lvl = seaMetres(W.sea);
+      if (!u.uWet.value) u.uSea.value = -4300;
       u.uWet.value = 1;
-      const v = clamp(lvl - (was || 0.1), -dt * 0.055, dt * 0.055);
-      u.uSea.value = (was || 0.1) + v;
-      const flow = clamp((lvl - u.uSea.value) * 22);
+      u.uSea.value += clamp(lvl - u.uSea.value, -dt * 420, dt * 640);
+      const flow = clamp((lvl - u.uSea.value) / 160);
       this.yard.fill = flow;
       if (S.water) {
         S.level(S.water.g, flow * 0.045, 0.5);
@@ -920,8 +1215,6 @@ export class Game {
     u.uAirAmt.value = near(u.uAirAmt.value, W.air, dt, 1.4);
     u.uCloud.value = near(u.uCloud.value, W.cloud, dt, 0.7);
     u.uSnow.value = near(u.uSnow.value, W.snow, dt, 0.4);
-    this.spin = near(this.spin, W.spin, dt, 0.6);
-    this.planet.update(dt, this.spin);
     for (const [id, v] of Object.entries(W.lever)) {
       const m = this.gallery.machines[id];
       m.at = near(m.at ?? 0, v, dt, 9);
@@ -930,13 +1223,15 @@ export class Game {
   }
 
   people(dt) {
+    if (this.frame !== HOME) return;
     const eye = this.camera.position;
+    this.gazeAt = HOME.in(mul(this.away_, -1)).setLength(4000);
     for (const p of Object.values(this.crew)) {
       if (!p.g.visible) continue;
       const far = p.g.position.distanceTo(eye);
       p.hatUp = near(p.hatUp, p.hatWant ?? 0, dt, 2.2);
       p.wave = near(p.wave, p.waveWant ?? 0, dt, 2.5);
-      if (this.launchT > 4 && this.phase !== 'end') p.gaze = p.id === 'niece' && this.line?.who === 'niece' ? null : this.planet.group.position;
+      if (this.launchT > 4 && this.phase !== 'end') p.gaze = p.id === 'niece' && this.line?.who === 'niece' ? null : this.gazeAt;
       if (p.walk) {
         const [th, r] = toPolar(p.g.position.x, p.g.position.z), d = p.walk.th - th, l = Math.hypot(d * r, p.walk.r - r);
         if (l < 0.15) {
@@ -947,13 +1242,11 @@ export class Game {
           const face = Math.atan2(x - p.g.position.x, z - p.g.position.z);
           p.turns = false;
           p.yaw += Math.atan2(Math.sin(face - p.yaw), Math.cos(face - p.yaw)) * Math.min(1, dt * 6);
-          p.g.position.set(x, Math.abs(Math.sin(this.time * 7)) * 0.045, z);
-          p.g.rotation.z = Math.sin(this.time * 7) * 0.075;
+          p.g.position.set(x, 0, z);
           p.striding = true;
         }
       }
       if (far < 40 || this.launchT >= 0) p.update(dt, eye);
-      if (p.walk) p.g.rotation.z = Math.sin(this.time * 7) * 0.075;
     }
     // Stint, on the ceiling and then not.
     const s = this.crew.stint;
@@ -998,7 +1291,7 @@ export class Game {
     if (Math.hypot(this.vx, this.vz) > 0.02) {
       // Small steps, so that running can't take you through a crate.
       const n = Math.ceil(Math.hypot(this.vx, this.vz) * dt / 0.12);
-      for (let i = 0; i < n; i++) [this.x, this.z] = (top ? this.top : this.ground).move(this.x, this.z, this.vx * dt / n, this.vz * dt / n);
+      for (let i = 0; i < n; i++) [this.x, this.z] = (top ? this.tread : this.ground).move(this.x, this.z, this.vx * dt / n, this.vz * dt / n);
     }
     const d = Math.hypot(this.x - before[0], this.z - before[1]);
     this.pace = g ? 0 : d / Math.max(dt, 1e-3);
@@ -1010,7 +1303,8 @@ export class Game {
       this.sound.step(top ? 'grass' : inside ? 'tile' : 'deck', input.run ? 1.25 : 1);
       void th;
     }
-    this.y = top ? near(this.y, topY(this.x, this.z), dt, 14) : 0;
+    this.y = top ? near(this.y, this.groundY(this.x, this.z), dt, 14) : 0;
+    if (top) this.follow_();
   }
 
   update(dt, input) {
@@ -1026,6 +1320,7 @@ export class Game {
     const playing = ['shift', 'top', 'ride'].includes(this.phase);
     if (playing) {
       const slow = this.zoomed ? 0.22 : 1;
+      this.idle = Math.abs(input.look[0]) + Math.abs(input.look[1]) > 1e-4 ? 0 : this.idle + dt;
       this.yaw -= input.look[0] * slow;
       this.pitch = clamp(this.pitch - input.look[1] * slow, -1.45, 1.45);
       this.speak(dt);
@@ -1037,24 +1332,23 @@ export class Game {
       }
       this.launch(dt);
     }
-    if (this.phase === 'ride') {
-      const [f, r] = input.move, s = Math.sin(this.yaw), c = Math.cos(this.yaw);
-      this.off.x = clamp(this.off.x + (-s * f + c * r) * dt * 1.4, -0.7, 0.7);
-      this.off.y = clamp(this.off.y + (-c * f - s * r) * dt * 1.4, -0.7, 0.7);
-      if (this.ride.update(dt, this.ride.dir > 0 ? 40 : 30)) this.arrive();
-      if (this.sound.wind) this.sound.level(this.sound.wind.g, this.ride.dir ? 0.35 : 0.05, 1.5);
-    } else if (this.sound.wind) this.sound.level(this.sound.wind.g, this.phase === 'top' ? 0.16 : this.yard.open * 0.2, 1.5);
+    if (this.phase === 'ride') this.flight(dt, input);
+    else {
+      this.car.show(dt, this.frame, 0);
+      if (this.sound.wind) this.sound.level(this.sound.wind.g, this.phase === 'top' ? 0.16 : this.yard.open * 0.2, 1.5);
+    }
 
     this.world(dt);
     if (this.growing.length || this.shots.length || this.shift.is('growing')) this.fly(dt);
     this.setMoon(dt);
-    this.yard.update(dt, this.camera, this.px ?? 900);
     this.gallery.update(dt, this.time);
     this.see(dt);
+    this.look();
+    this.string(dt);
+    this.yard.update(dt, this.yardCam);
     this.people(dt);
     this.follow(dt);
     this.light(dt);
-    this.top.update(this.camera.position, this.yaw);
     if (playing) this.words(dt);
     this.ui.update(dt);
     if (playing && (this.clankIn -= dt) < 0) {
@@ -1069,11 +1363,65 @@ export class Game {
     if (c.mode === 'hidden') return;
     let goal = null;
     const moving = (this.pace ?? 0) > 0.4 || this.phase === 'ride' || this.grip || this.line;
-    if (this.phase === 'top' && this.shift.is('byhand')) goal = CROWN.clone().add(new T.Vector3(0, 1.9 + Math.sin(this.time * 1.1) * 0.1, 0));
+    if (this.phase === 'top' && this.atSite && this.shift.is('byhand')) goal = CROWN.clone().add(new T.Vector3(0, 1.9 + Math.sin(this.time * 1.1) * 0.1, 0));
     if (this.phase === 'ride') goal = this.camera.position.clone().add(new T.Vector3(-Math.sin(this.yaw) * 0.9 + Math.cos(this.yaw) * 0.55, 0.12, -Math.cos(this.yaw) * 0.9 - Math.sin(this.yaw) * 0.55));
     const was = c.raining;
     c.update(dt, this.camera.position, this.yaw, moving, goal);
     if (c.raining && !was && c.mode === 'follow') this.sound.coo('sad');
+  }
+
+  /** Work out what the other two pictures are taken from, now that it's known where your eyes are. */
+  look(budget = 2) {
+    const cam = this.camera, f = this.frame, P = f.out(cam.position), y = this.yardCam, far_ = this.far.camera, pl = this.planet;
+    if (this.fresh) budget = 99;
+    this.fresh = false;
+    pl.look(plus(P, this.away_), f.b, budget);
+    y.position.set(P[0] / U, PY + P[1] / U, P[2] / U);
+    y.quaternion.setFromRotationMatrix(f.matrix(this.m4 ??= new T.Matrix4())).multiply(cam.quaternion);
+    far_.quaternion.copy(cam.quaternion);
+    far_.near = pl.above > 6000 ? Math.max(500, pl.above * 0.3) : 2500;
+    far_.far = Math.max(2.4e7, pl.eye.alt + RAD * 1.3);
+    for (const c of [y, far_]) {
+      c.fov = cam.fov;
+      c.aspect = cam.aspect;
+      c.updateProjectionMatrix();
+      c.updateMatrixWorld();
+    }
+    this.meadow.update(plus(P, this.away_), f.turn(V3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw))), this.sunlight ?? { key: V3(0, 0, 0), sky: V3(0, 0, 0), mist: V3(0, 0, 0) });
+  }
+
+  /** The line down to the ground, once there's gravity for it to hang by. */
+  string(dt) {
+    const eye = this.frame.out(this.camera.position);
+    if (this.wired !== this.site) {
+      this.wired = this.site;
+      this.wire.span(HOME.out(V3(...polar(dockTh, RI - 9, -2))), this.site.out(V3(POST.x, topY(POST.x, POST.z) + POST.h, POST.z)));
+    }
+    const c = this.phase === 'ride' ? this.car.speed : 0, high = Math.max(0, len(eye) - RAD) / 1000;
+    this.wire.update(dt, this.frame, eye, this.shift.done('gravity') && this.launchT < 0 && this.phase !== 'title', c, Math.exp(-high / 9) * this.planet.u.uAirAmt.value);
+  }
+
+  /** What to draw, furthest first. */
+  layers() {
+    const u = this.planet.u, map = this.sun.shadow.map, on = this.phase === 'top' || (this.phase === 'ride' && (this.car.high ?? 1e9) < 80);
+    return [
+      { scene: this.yard.scene, camera: this.yardCam, before: () => (AIR.uHzD.value = this.haze) },
+      { scene: this.far.scene, camera: this.far.camera, before: () => {
+        u.uShadowOn.value = 0;
+        this.far.scene.add(this.planet.ground);
+        this.planet.show('far', this.far.camera);
+        this.planet.aim(this.far.camera, this.far.camera.matrixWorld);
+      } },
+      { scene: this.scene, camera: this.camera, before: () => {
+        AIR.uHzD.value = this.haze * (this.nearHaze ?? 1);
+        u.uShadow.value = map?.depthTexture ?? null;
+        u.uShadowM.value = this.sun.shadow.matrix;
+        u.uShadowOn.value = on && map?.depthTexture ? 1 : 0;
+        u.uEye.value.copy(this.camera.position);
+        this.scene.add(this.planet.ground);
+        this.planet.show('near', this.camera);
+      } },
+    ];
   }
 
   /** Put the camera where your eyes are. */
@@ -1085,25 +1433,29 @@ export class Game {
       // Out over the drop, looking along the whole curve of the gallery.
       const t = this.time * 0.05, a = -0.60 + Math.sin(t) * 0.012;
       cam.position.set(...polar(a, RI + 4.5 + Math.sin(t * 0.7) * 1.5, 8.4 + Math.sin(t * 1.3) * 0.8));
-      cam.lookAt(50, 72 + Math.sin(t) * 4, 214);
+      cam.lookAt(60, 40 + Math.sin(t) * 4, 214);
       fov = 62;
     } else {
       if (this.phase === 'ride') {
-        e.copy(this.ride.cab.position).add(new T.Vector3(this.off.x, EYE, this.off.y));
-        roll = Math.sin(this.time * 0.9) * 0.006;
+        e.set(this.off.x, EYE, this.off.y);
+        roll = Math.sin(this.time * 0.9) * 0.006 - (this.car.lean?.x ?? 0) * 0.012;
       } else e.set(this.x, this.y + EYE + Math.abs(Math.sin(this.bob)) * 0.045 * (this.calm ? 0 : 1), this.z);
       if (this.blend !== undefined && this.blend < 1) {
         this.blend = Math.min(1, this.blend + dt / 1.6);
         e.lerpVectors(this.from, e, smooth(0, 1, this.blend));
-        if (this.phase === 'top') this.y = topY(this.x, this.z);
+        if (this.phase === 'top') this.y = this.groundY(this.x, this.z);
       }
       if (!this.calm) roll += Math.sin(this.bob) * 0.0022;
       const q = this.calm ? 0 : this.shake * 0.05 + (this.launchT > 3.5 && this.launchT < 26 ? 0.012 : 0);
+      if (this.phase === 'ride') this.shake = Math.max(this.shake, this.rattle ?? 0);
       cam.position.copy(e).add(new T.Vector3(Math.sin(this.time * 41) * q, Math.sin(this.time * 47) * q, Math.sin(this.time * 37) * q));
       cam.rotation.set(this.pitch, this.yaw, roll, 'YXZ');
     }
     this.zoom = near(this.zoom, this.zoomed ? 1 : 0, dt, 7);
-    fov += (9 - fov) * this.zoom;
+    fov += ((this.zoom > 0.5 ? 27 : 9) - fov) * this.zoom;
+    // Through the glass, and out from among the shops, which would only be in the way.
+    if (this.zoom > 0.5) cam.position.set(330, -60, 60);
+    document.body.classList.toggle('scope', this.zoom > 0.5);
     // Tall screens see as far to the sides as they reasonably can.
     if (cam.aspect < 1.1) fov = 2 * Math.atan(Math.tan(fov * Math.PI / 360) * Math.min(1.42, 1.1 / cam.aspect)) * 180 / Math.PI;
     if (Math.abs(cam.fov - fov) > 0.01) {
@@ -1125,7 +1477,10 @@ export class Game {
       }
     }
     let aim = false;
-    if (g) {
+    this.ui.set('dial', this.phase === 'ride' && this.flying ? this.reading() : '');
+    if (this.phase === 'ride') {
+      this.ui.prompt('E', this.flying ? this.bellFor()[0] : '');
+    } else if (g) {
       this.ui.prompt(g.holds ? 'E' : 'E', touch ? g.say : g.holds ? 'Hold to pump' : g.say);
       aim = g.kind === 'gun';
     } else {
@@ -1138,7 +1493,7 @@ export class Game {
       else if (this.told) this.untell();
     }
     document.body.classList.toggle('aim', aim);
-    this.ui.set('help', g ? (touch && !g.holds && g.kind !== 'gun' ? g.help.replace('A and D', 'drag on the left') : g.help) : '');
+    this.ui.set('help', g ? (touch && !g.holds && g.kind !== 'gun' ? g.help.replace('A and D', 'drag on the left') : g.help) : this.phase === 'ride' && this.flying ? this.hint(touch) : '');
     // Which way to the next job.
     const j = this.shift.now;
     let text = '', way = '';
@@ -1148,11 +1503,13 @@ export class Game {
       if (this.phase === 'shift') {
         const [th] = toPolar(this.x, this.z), d = (place(j.at).th - th) * RO;
         way = j.id === 'clock' || Math.abs(d) < 9 ? '' : `${d > 0 ? '→' : '←'} ${Math.round(Math.abs(d) / 5) * 5} m`;
-      } else if (this.phase === 'top' && j.id !== 'launch') {
+      } else if (this.phase === 'ride' || !this.atSite) way = this.wayTo(j);
+      else if (this.phase === 'top' && j.id !== 'launch') {
         const p = j.id === 'byhand' ? CROWN : SNAGS.filter((s) => !this.shift.snags.has(s)).map((s) => this.top.snags[s].p).sort((a, b) => Math.hypot(a.x - this.x, a.z - this.z) - Math.hypot(b.x - this.x, b.z - this.z))[0];
         if (p) way = this.bearing(p);
-      } else if (this.phase === 'top') way = this.bearing(new T.Vector3(LANDING.x, 0, LANDING.z));
-      if (j.id === 'launch' && this.phase === 'top') text = 'Back to the car';
+      } else if (this.phase === 'top') way = this.bearing(this.frame.in(this.car.p));
+      if (j.id === 'launch' && this.phase !== 'shift') text = 'Back to the gallery';
+      if (this.phase === 'top' && !this.atSite) text = 'Back to the car';
     }
     this.ui.next(this.launchT >= 0 ? '' : text, way);
     // The tannoy, when nobody else is talking.
@@ -1222,11 +1579,10 @@ export class Game {
       this.planet.setStyle(w.heights);
       W.rock = u.uRock.value = 1;
       W.raise = u.uRaise.value = 0.8;
-      u.uFrom.value.set(0, 0, 1);
     }
     if (did('seas')) {
       w.sea = W.sea = 0.55;
-      u.uSea.value = seaLevel(0.55);
+      u.uSea.value = seaMetres(0.55);
       u.uWet.value = 1;
       this.planet.setDye(w.dye);
     }
@@ -1236,26 +1592,26 @@ export class Game {
       this.cloud.comeOut(this.gallery.spots.bench);
     }
     if (did('growing')) {
-      const dirs = [[0.1, 0.25, 0.95], [-0.7, 0.1, 0.7], [0.8, 0.3, 0.5], [0.3, -0.5, 0.8], [-0.4, 0.7, 0.6], [0.6, -0.1, -0.8]];
-      dirs.forEach((d, i) => {
-        const v = new T.Vector3(...d).normalize();
-        s.sow([v.x, v.y, v.z], i % 3 === 2 ? 1 : 0);
-        this.planet.sow(i, v, i % 3 === 2 ? 1 : 0, 0.6);
+      const a = new Anchor(DOWN);
+      [[0, 0], [1500e3, 400e3], [-1700e3, 700e3], [600e3, -1300e3], [-900e3, -900e3], [300e3, 1900e3]].forEach(([x, y], i) => {
+        const v = a.at(x, y), k = i % 3 === 2 ? 1 : 0;
+        s.sow(v, k);
+        this.planet.sow(i, v, k, 0.25);
       });
-      this.planet.sow(SHOTS, new T.Vector3(0, 1, 0), 0, 0.85);
-      this.planet.sow(SHOTS + 1, new T.Vector3(-0.3, -0.35, -0.9).normalize(), 1, 0.95);
+      this.planet.sow(SHOTS, DOWN, 0, 0.20);
+      this.planet.sow(SHOTS + 1, [-0.3, -0.35, -0.9], 1, 1.7);
       this.shotsLeft = 0;
     }
     if (did('moons')) {
       w.moon = 1;
       this.hangMoon(1);
       this.moonK = 1;
+      if (did('gravity')) this.moonAng = 0.24;
     }
     if (did('gravity')) {
       this.gallery.gravityOn = true;
       this.falling = 5;
       W.lever.gravity = 1;
-      W.spin = 0.016;
     }
     if (did('snags')) SNAGS.forEach((q) => s.snags.add(q));
     if (did('byhand')) {
@@ -1268,5 +1624,8 @@ export class Game {
     [this.x, this.z] = out(p.th, id === 'clock' ? 0.9 : -3, id === 'clock' ? 9 : -7);
     this.yaw = p.th;
     this.ui.jobs(s);
+    this.fresh = true;
+    this.see(0);
+    this.light(0, true);
   }
 }

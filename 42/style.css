@@ -80,6 +80,7 @@ button.quiet { background: transparent; padding-inline: 0.3em; box-shadow: none;
 #prompt { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 6vh); transform: translateX(-50%); display: flex; align-items: center; gap: 0.6em; opacity: 0; transition: opacity 0.15s; pointer-events: none; text-shadow: 0 0 3px #000, 0 1px 12px #000; font-size: 1.12rem; white-space: nowrap; }
 #prompt.on { opacity: 1; }
 kbd { font: inherit; font-size: 0.95em; min-width: 1.75em; text-align: center; padding: 0.12em 0.45em; border-radius: 3px; background: var(--cream); color: var(--enamel); text-shadow: none; }
+#dial { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 0.95rem); transform: translateX(-50%); font-size: 1.5rem; font-variant-numeric: tabular-nums; text-shadow: 0 0 3px #000, 0 1px 12px #000; white-space: nowrap; pointer-events: none; }
 #help { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 10.6vh); transform: translateX(-50%); color: var(--lamp); text-shadow: 0 0 3px #000, 0 1px 12px #000; white-space: nowrap; pointer-events: none; }
 #use { display: none; position: absolute; right: calc(env(safe-area-inset-right) + 1.1rem); bottom: calc(env(safe-area-inset-bottom) + 1.6rem); min-width: 7rem; min-height: 4rem; max-width: 46vw; font-size: 1.12rem; opacity: 0; pointer-events: none; touch-action: none; }
 #use.on { opacity: 1; pointer-events: auto; }
@@ -131,6 +132,7 @@ input { width: 100%; font: 400 1.7rem/1.2 var(--sign); color: var(--type); backg
   #use { display: block; }
   #prompt { display: none; }
   #caption { bottom: calc(env(safe-area-inset-bottom) + 7.2rem); }
+  #dial { top: calc(env(safe-area-inset-top) + 4rem); font-size: 1.25rem; }
 }
 @media (pointer: fine) { .menu { display: none; } }
 @media (max-width: 640px), (max-height: 520px) {
@@ -151,3 +153,12 @@ input { width: 100%; font: 400 1.7rem/1.2 var(--sign); color: var(--type); backg
 .bleed-top { top: -50vh; }
 .bleed-bottom { bottom: -50vh; }
 @media (prefers-reduced-motion: reduce) { #card, #note, #place, .title { transition-duration: 0.01s; } #jobs .fresh .mark { animation: none; opacity: 0.86; } }
+
+/* Through the works telescope. */
+.scope #note { top: 76%; }
+.scope #scope {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, transparent 43vmin, rgb(0 0 0 / .55) 44.5vmin, #020303 46vmin);
+}

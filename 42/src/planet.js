@@ -1,117 +1,769 @@
-// A world, at every stage of being built. Its shape is worked out once into cube maps (height and
-// slope; plates, damp and cloud), and everything after that is a dial: plates on, middle lit,
-// mountains wound up, sea let in, air pumped, green spreading from wherever the shells landed.
+// The world on the slip, full size, at every stage of being built.
+//
+// The ground is kept as a stack of square maps centred on whoever's looking, each twice as wide as the
+// last: from a hundred metres of it, a hand's breadth to the dot, out to the whole globe. As you move, the
+// maps are drawn again further along. Nothing is ever swapped for a model of itself, so you can start
+// a thousand kilometres up and end with your boots in it. Everything else is a dial: plates on, middle
+// lit, mountains wound up, sea let in, air pumped, green spreading from wherever the shells landed.
 import * as T from '../vendor/three.js';
+import { AIRGL, CLOUD } from './air.js';
 import { AIR, HAZE, NOISE } from './glsl.js';
 import { TEX } from './gfx.js';
-import { AMP, FLAT, PY, R } from './layout.js';
+import { PY, U } from './layout.js';
+import { Anchor, OCT, OCTAVES, RAD, SHAPE, STYLES, Shape, add, angle, dot, len, mul, seaMetres, unit } from './sphere.js';
 import { DYES, SHELLS, SHOTS } from './state.js';
 
-const FACES = `vec3 dir(int f, vec2 q) {
-  if (f == 0) return vec3(1., -q.y, -q.x);
-  if (f == 1) return vec3(-1., -q.y, q.x);
-  if (f == 2) return vec3(q.x, 1., q.y);
-  if (f == 3) return vec3(q.x, -1., -q.y);
-  if (f == 4) return vec3(q.x, -q.y, 1.);
-  return vec3(-q.x, -q.y, -1.);
+export const KEYRGB = [3.15, 2.95, 2.62];
+export const LIGHT = {
+  uKeyDir: { value: new T.Vector3(0.70, 0.66, 0.27).normalize() }, // the big lamp, in the yard's own directions
+  uKey: { value: new T.Color(...KEYRGB) },
+  uFill: { value: new T.Color(0.16, 0.24, 0.33) },
+  uSunDir: { value: new T.Vector3(0.86, 0.30, 0.18).normalize() },
+  uSun: { value: new T.Color(0, 0, 0) },
+};
+export const KEY = LIGHT.uKeyDir.value.clone();
+export const SUN = LIGHT.uSunDir.value.clone();
+
+const LEVELS = 19, TILES = 4, HALF = 64; // level k reaches 64 * 2^k metres either way
+const DOTS = SHOTS + 2;
+const half = (k) => HALF * 2 ** k;
+const sm = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/** Find a place in the maps. `D` is always a step from the point under your feet, on a ball of radius one. */
+export const MAPS = /* glsl */`
+uniform vec3 uLE[${LEVELS}], uLN[${LEVELS}], uLC[${LEVELS}]; uniform vec2 uRange; uniform float uRes;
+vec2 inLevel(int k, vec3 D) {
+  vec3 q = D + uLC[k]; vec2 p = vec2(dot(q, uLE[k]), dot(q, uLN[k])); float s = length(p);
+  float a = s < .02 ? 1. + s * s / 6. : atan(s, 1. - dot(q, q) * .5) / s;
+  return p * a * ${RAD.toFixed(1)};
+}
+float halfOf(int k) { return ${HALF.toFixed(1)} * exp2(float(k)); }
+vec2 tileUv(int k, vec2 q) {
+  vec2 u = clamp(q / halfOf(k) * .5 + .5, .5 / uRes, 1. - .5 / uRes);
+  return (u + vec2(float(k % ${TILES}), float((k / ${TILES}) % ${TILES}))) / ${TILES.toFixed(1)};
+}
+int levelFor(float away, float foot) {
+  float k = max(log2(max(away, 1.) / ${(HALF * 0.74).toFixed(2)}), log2(max(foot, .01) * uRes / ${(HALF * 2).toFixed(1)}));
+  return int(clamp(ceil(k), uRange.x, uRange.y));
 }`;
 
-const SHAPE = /* glsl */`
-uniform vec3 uSeedO; uniform vec4 uStyle; uniform float uPole;
-float shape(vec3 d) {
-  vec3 p = d * 1.55 + uSeedO;
-  vec3 w = vec3(gn(p * 1.1 + 3.1), gn(p * 1.1 + 17.7), gn(p * 1.1 + 41.3));
-  float c = fbm(p * .95 + w * .85, 5) + .05;
-  float land = smoothstep(-.20, .30, c);
-  float m = ridge(p * uStyle.y + w * .7, 6);
-  float mask = smoothstep(-.02, .30, c + .28 * gn(p * 1.9 + 9.));
-  float h = .13 + land * .40 + mask * m * uStyle.x + fbm(p * 7., 4) * uStyle.z;
-  // Argumentative ground goes up in steps and then changes its mind.
-  float st = 13., q = h * st, t = (floor(q) + smoothstep(.55, 1., fract(q))) / st;
-  h = mix(h, t, uStyle.w * mask);
-  // The top is kept level, so that there is somewhere to stand.
-  h = mix(h, ${FLAT.toFixed(3)}, uPole * smoothstep(.885, .945, d.y));
-  return clamp(h, 0., 1.);
+export const BITS = /* glsl */`
+uniform float uPlates, uHeat, uRaise, uRock, uSea, uWet, uCloud, uSnow, uTime, uLamps, uFar;
+uniform vec3 uFrom, uFront, uDeep, uShallow, uFill, uPole, uSeedO;
+uniform vec3 uSiteE, uSiteN, uSiteC; uniform float uSiteH; uniform sampler2D uSiteMap, uSiteTone;
+uniform sampler2D uMap, uGrunge; uniform highp sampler2D uRaw;
+vec2 inSite(vec3 D) { vec3 q = D + uSiteC; return vec2(dot(q, uSiteE), dot(q, uSiteN)) * ${RAD.toFixed(1)}; }
+`;
+
+/** How high the ground is, for a vertex shader. */
+export const LIE = /* glsl */`
+vec3 rawAt(int k, vec2 q) {
+  vec2 p = clamp((q / halfOf(k) * .5 + .5) * uRes - .5, vec2(0.), vec2(uRes - 1.001)), f = fract(p);
+  ivec2 i = ivec2(p) + ivec2(k % ${TILES}, (k / ${TILES}) % ${TILES}) * int(uRes);
+  vec4 a = texelFetch(uRaw, i, 0), b = texelFetch(uRaw, i + ivec2(1, 0), 0), c = texelFetch(uRaw, i + ivec2(0, 1), 0), d = texelFetch(uRaw, i + ivec2(1, 1), 0);
+  vec4 m = mix(mix(a, b, f.x), mix(c, d, f.x), f.y); return vec3(m.x + m.y, m.z, m.w);
+}
+float siteAt(vec2 s) {
+  vec2 p = clamp((s / 192. + .5) * 255., 0., 253.99), f = fract(p); ivec2 i = ivec2(p);
+  return mix(mix(texelFetch(uSiteMap, i, 0).r, texelFetch(uSiteMap, i + ivec2(1, 0), 0).r, f.x), mix(texelFetch(uSiteMap, i + ivec2(0, 1), 0).r, texelFetch(uSiteMap, i + ivec2(1, 1), 0).r, f.x), f.y);
+}
+// It's always damp enough for grass round the landing place. Pipit saw to that.
+float watered(float wet, float away) { return mix(wet, max(wet, .70), smoothstep(16e3, 900., away)); }
+// Height, moisture, and the height with everything counted, at a step \`D\` from under the eye.
+vec3 groundAt(vec3 D) {
+  int k = int(uRange.x); vec2 q = inLevel(k, D); float m = 0.;
+  for (int i = 0; i < 6; i++) { m = max(abs(q.x), abs(q.y)) / halfOf(k); if (m < .90 || k >= int(uRange.y)) break; k++; q = inLevel(k, D); }
+  vec3 h = rawAt(k, q); float edge = smoothstep(.74, .92, m);
+  if (edge > 0. && k < int(uRange.y)) h = mix(h, rawAt(k + 1, inLevel(k + 1, D)), edge);
+  float up = h.x * uRaise; vec2 st = inSite(D); float near = length(st);
+  if (near < 420.) up = mix(up, uSiteH * uRaise + siteAt(st), smoothstep(420., 90., near));
+  return vec3(h.x, watered(h.y, near), up);
+}
+vec2 slopeAt(vec3 D) { int k = int(uRange.x); vec2 q = inLevel(k, D); if (max(abs(q.x), abs(q.y)) > halfOf(k) * .9) { k++; q = inLevel(k, D); } return texture(uMap, tileUv(k, q)).xy * uRaise; }
+`;
+
+/** What's been sown and has taken: its colour, how thick it is, and which shell it came out of. */
+export const SOWING = /* glsl */`
+uniform vec3 uSown[${DOTS}], uSownA[${DOTS}], uSownB[${DOTS}]; uniform float uSownR[${DOTS}], uSownK[${DOTS}];
+// g: three roughnesses, 0..1. How damp, how high, how steep, and how far above the sea.
+vec4 sowing(vec3 d, float wet, float h, float steep, float dh, vec3 g, vec2 f, float rel, out float kind) {
+  float gr = 0.; vec3 gc = vec3(0.); kind = 0.;
+  float fits = smoothstep(1.05, .42, steep + (f.x - .5) * .3) * smoothstep(3600., 1900., h + (g.r - .5) * 900.) * smoothstep(1., 9., dh);
+  float lush = smoothstep(.16, .58, wet + (g.g - .5) * .22 - rel * .16);
+  for (int i = 0; i < ${DOTS}; i++) {
+    float r = uSownR[i]; if (r <= 0.) continue;
+    vec3 c = d - uSown[i]; float t = length(c) + ((wet - .5) * .20 + (g.g - .5) * .05 + (f.y - .5) * .010) * smoothstep(0., .12, r), k = smoothstep(r, r * .80, t) * fits * mix(.22, 1., lush);
+    vec3 cc = mix(uSownA[i], uSownB[i], clamp((1. - lush) * .55 + g.b * .40 + (f.x - .5) * .55, 0., 1.));
+    if (k > gr) kind = uSownK[i];
+    gc = mix(gc, cc, k > gr ? k / (k + gr * .5 + 1e-4) : .3 * k); gr = max(gr, k);
+  }
+  return vec4(gc, gr);
+}
+uniform mat3 uOwn;
+#ifdef CORNERS
+vec4 scuff(vec2 p, vec2 x, vec2 y) { return textureLod(uGrunge, p, 0.); }
+#else
+vec4 scuff(vec2 p, vec2 x, vec2 y) { return textureGrad(uGrunge, p, x, y); }
+#endif
+// The scuffed picture wrapped round the whole world, from three sides, so that it's always the same wherever you came from.
+vec4 around(vec3 o, vec3 x, vec3 y, float tile) {
+  vec3 w = o * o; w *= w; w *= w; w = max(w / (w.x + w.y + w.z) - .03, 0.); w /= w.x + w.y + w.z; float k = ${RAD.toFixed(1)} / tile; o *= k; x *= k; y *= k; vec4 s = vec4(0.);
+  if (w.x > 0.) s += w.x * scuff(o.yz, x.yz, y.yz);
+  if (w.y > 0.) s += w.y * scuff(o.zx, x.zx, y.zx);
+  if (w.z > 0.) s += w.z * scuff(o.xy, x.xy, y.xy);
+  return s;
+}
+/** Patchiness, at every size from a flower bed to a continent. */
+vec4 mottle(vec2 p, vec2 px, vec2 py, vec3 o, vec3 x, vec3 y) {
+  return .5 + .4 * (scuff(p / 61., px / 61., py / 61.) + scuff(p.yx / 930. + .3, px.yx / 930., py.yx / 930.) + around(o, x, y, 9100.) + around(o, x, y, 87e3) + around(o, x, y, 9e5) - 2.5);
+}
+/** Where there are woods: patches a mile across with frayed edges, wherever it's damp enough. */
+float woods(vec3 o, vec3 x, vec3 y, float wet) { return smoothstep(.47, .57, around(o, x, y, 5300.).g * .42 + around(o.yzx, x.yzx, y.yzx, 1270.).r * .30 + wet * .30); }
+`;
+
+export const CLOUDS = /* glsl */`
+float cover(vec3 D, float away, float foot) {
+  int k = levelFor(away, foot); float c = texture(uMap, tileUv(k, inLevel(k, D))).a;
+  // Somebody has had a word about the weather over the landing place.
+  return c - .09 * smoothstep(420e3, 60e3, length(inSite(D)));
+}
+float thick(float c) { return smoothstep(.98 - uCloud * .72, 1.28 - uCloud * .72, c); }
+float shadeOf(vec3 D, float away, float foot) {
+  // The shadow falls away from the light by as much as the cloud is high.
+  vec3 l = uKeyDir - uUp * dot(uKeyDir, uUp); float up = max(dot(uKeyDir, uUp), .12);
+  return thick(cover(D + l / up * ${(2.6 / (RAD / 1000)).toExponential(4)}, away + 4000., max(foot, 180.))) * min(uAirAmt * 2., 1.);
+}
+`;
+
+// ---------------------------------------------------------------- what the ground looks like
+
+const SKYCLOUD = /* glsl */`
+uniform vec3 uChartE, uChartN, uChartC; uniform float uPx; uniform int uSteps;
+vec3 stepTo(vec3 rd, float t, float h) { return (uUp * (uAlt - h) + rd * t) / (RK + h); }
+float puff(vec2 p, float x) {
+  return textureLod(uGrunge, p + x * vec2(.31, .17), 0.).r * .45 + textureLod(uGrunge, vec2(p.y - p.x * .43, p.x + p.y * .43) * 2.37 - x * vec2(.53, .41), 0.).g * .35 + textureLod(uGrunge, vec2(p.x + p.y * .7, p.y - p.x * .7) * .39, 0.).b * .35 - .075;
+}
+/** Lumps, at least \`s\` metres to the tile, and otherwise as big as suits the distance. */
+float fluff(vec3 D, float x, float s, float foot) {
+  vec3 c = D + uChartC; vec2 p = vec2(dot(c, uChartE), dot(c, uChartN)) * ${RAD.toFixed(1)} / s;
+  float l = max(log2(foot * 150. / s), 0.), i = floor(l), k = exp2(-i);
+  return mix(puff(p * k + i * .377, x), puff(p * k * .5 + i * .377 + .377, x), l - i);
+}
+vec3 cloudLight(vec3 d, float h) {
+  float m = dot(d, uKeyDir); vec3 c = uKey * through(h, m);
+  if (uSun.r > .01) c += uSun * through(h, dot(d, uSunDir));
+  return c * vec3(.262, .290, .322);
+}
+/** Colour and cover of the clouds along a ray, before any air is put in front; \`tc\` is how far off they are. */
+vec4 skyCloud(vec3 rd, float t1, out float tc) {
+  tc = 0.; float on = uCloud * min(uAirAmt * 2., 1.);
+  if (on < .01) return vec4(0.);
+  const float lo = ${CLOUD.lo.toFixed(2)}, hi = ${CLOUD.hi.toFixed(2)};
+  float m = dot(rd, uUp), a, b; vec2 o = shellAt(uAlt, m, hi), i = shellAt(uAlt, m, lo);
+  if (uAlt >= hi) { if (o.x < 0. || o.x > o.y) return vec4(0.); a = o.x; b = i.x > 0. && i.x < i.y ? i.x : o.y; }
+  else if (uAlt <= lo) { a = i.y; b = o.y; }
+  else { a = 0.; b = i.x > 0. && i.x < i.y ? i.x : o.y; }
+  b = min(b, t1);
+  if (b <= a) return vec4(0.);
+  vec4 far = vec4(0.), near = vec4(0.); float k = smoothstep(9., 22., uAlt);
+  vec3 amb = (uKey + uSun) * vec3(.050, .068, .095);
+  if (k > 0.) {
+    tc = min(a + (b - a) * .35, a + 40.); vec3 D = stepTo(rd, tc, mix(lo, hi, .6)), d = normalize(uUp + D);
+    float away = length(D) * ${RAD.toFixed(1)}, foot = tc * 1000. * uPx, c = cover(D, away, foot);
+    float th = thick(c + (fluff(D, 0., 9000., foot * 4.) - .5) * .42 + (fluff(D, .7, 2100., foot) - .5) * .22);
+    vec3 l = normalize(uKeyDir - d * dot(uKeyDir, d) + 1e-5); float s = max(foot * 2.4, 5000.) / ${RAD.toFixed(1)};
+    float rise = th - thick(cover(D + l * s, away + s * ${RAD.toFixed(1)}, foot)), deep = th - thick(cover(D + l * s * 5., away + s * 5. * ${RAD.toFixed(1)}, foot * 3.));
+    float path = clamp((b - a) / (hi - lo) * .4, 1., 5.);
+    vec3 lit = cloudLight(d, 5.) * (.80 + .20 * th) * clamp(1. + rise * 1.1 + deep * .45, .35, 1.5) + amb * smoothstep(-.15, .3, dot(d, uKeyDir));
+    far = vec4(lit, 1. - pow(1. - th * .97, path)) * vec4(vec3(1.), min(on * 3., 1.));
+  }
+  if (k < 1.) {
+    b = min(b, a + (uAlt < lo ? 70. : 34.));
+    float keep = 1., sum = 0., ds = (b - a) / float(uSteps), j = .3 + .4 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); vec3 acc = vec3(0.);
+    float at0 = 0.;
+    for (int n = 0; n < uSteps; n++) {
+      float t = a + ds * (float(n) + j), h = heightAt(uAlt, m, t), x = clamp((h - lo) / (hi - lo), 0., 1.);
+      vec3 D = stepTo(rd, t, h), d = normalize(uUp + D); float away = length(D) * ${RAD.toFixed(1)}, foot = max(t * 1000. * uPx, 12.);
+      float th = thick(cover(D, away, foot)) * 1.05;
+      if (th < .02) continue;
+      float f = fluff(D, x * .6, 5300., foot) - .5, fine = fluff(D, x * 3., 760., foot) - .5, e = f * 1.0 + fine * .42;
+      float dens = clamp((th + e * smoothstep(0., .25, th) - x) * 3.4, 0., 1.) * smoothstep(0., .08, x + e * .10);
+      if (dens < .01) continue;
+      vec3 l = uKeyDir - d * dot(uKeyDir, d); float over = thick(cover(D + l * 1.3 / RK, away + 1500., foot)) + e * .5;
+      float shade = exp(-2.1 * max(over - x, 0.) - 1.1 * max(th - x, 0.));
+      vec3 lit = cloudLight(d, h) * (.22 + 1.05 * shade) + amb * (.7 + 1.1 * x) * smoothstep(-.15, .3, dot(d, uKeyDir));
+      float al = 1. - exp(-dens * ds * 3.);
+      acc += keep * al * lit; at0 += keep * al * t; sum += keep * al; keep *= 1. - al;
+      if (keep < .02) break;
+    }
+    if (sum > 0.) near = vec4(acc / sum, min(sum, 1.) * min(on * 3., 1.) * smoothstep(400., 150., a));
+    float tn = sum > 0. ? at0 / sum : a; tc = mix(tn, tc, k);
+  }
+  return mix(near, far, k);
 }`;
 
-/** How far each pattern goes, up and down. */
-const TALL = [0.62, 1.15, 1.95];
-const STYLES = [[0.26, 1.9, 0.10, 0], [0.56, 2.6, 0.17, 0], [0.70, 4.3, 0.15, 0.85]];
+const GROUND = /* glsl */`
+${SOWING}
+uniform sampler2D uChalk, uSoil, uGrain; uniform sampler2DShadow uShadow; uniform mat4 uShadowM; uniform float uShadowOn;
+${SKYCLOUD}
+// The same roughness at any distance: whichever size of it suits how far off you are.
+vec4 detail(vec2 p, float foot, float wide) {
+  float l = log2(max(foot, 2e-4) * wide), i = floor(l), f = l - i, s = exp2(-i); vec2 x = dFdx(p) * s, y = dFdy(p) * s;
+  vec4 a = textureGrad(uGrain, p * s + i * .377, x, y), b = textureGrad(uGrain, p * s * .5 + (i + 1.) * .377, x * .5, y * .5);
+  return mix(a, b, f);
+}
+float line(float x, float every, float w, float foot) { float f = abs(fract(x / every - .5) - .5) * every; return smoothstep(w + foot, w - foot * .5, f) * min(1., w * 2. / foot); }
+// Somebody working late, every so often. Never smaller than a dot, only dimmer.
+float lamps(vec2 p, float cell, float some, float foot) {
+  vec2 i = floor(p / cell), f = p - i * cell; vec3 h = hash33(ivec3(ivec2(i), int(cell)));
+  float r = max(cell * .035, foot * .8), d = length(f - (h.xy * .7 + .15) * cell);
+  return smoothstep(r, r * .3, d) * step(1. - some, h.z) * clamp(cell * .10 / foot, .0, 1.);
+}
+void main() {
+  float H = halfOf(uK); vec2 q = inLevel(uK, vD);
+  if (uK > int(uRange.x)) { vec2 p = abs(inLevel(uK - 1, vD)); if (max(p.x, p.y) < halfOf(uK - 1) * .90) discard; }
+  float dist = length(vV); vec3 v = -vV / dist, rd = -v, d = normalize(uUp + vD);
+  float foot = sqrt(max(length(dFdx(vChart)) * length(dFdy(vChart)), 1e-8));
+  float edge = uK < int(uRange.y) ? smoothstep(.70, .90, max(abs(q.x), abs(q.y)) / H) : 0.;
+  vec4 M = texture(uMap, tileUv(uK, q));
+  float own_ = M.z;
+  if (edge > 0.) M = mix(M, texture(uMap, tileUv(uK + 1, inLevel(uK + 1, vD))), edge);
+  float sharp = max(min(length(dFdx(vChart)), length(dFdy(vChart))) * 1.3, foot * .55);
+  vec3 own = uOwn * d, ox = dFdx(own), oy = dFdy(own); vec2 cx = dFdx(vChart), cy = dFdy(vChart);
+  vec4 g1 = detail(vChart, sharp, 190.), g2 = detail(vChart.yx + 917., foot, 110.), g3 = mottle(vChart, cx, cy, own, ox, oy);
+  // And up close, what it's actually made of.
+  float fine = smoothstep(.12, .015, sharp), turf = .5; vec4 grit = vec4(.5);
+  if (sharp < .5) {
+    vec4 a = texture(uSoil, vFine / 2.3), b = texture(uSoil, vFine.yx / .92 + .37); grit = mix(vec4(.5), (a + b.rbga) * .5, fine);
+    float l = log2(max(sharp, 2e-3) * 420.), i = floor(l), s = exp2(-i); vec2 p = vChart * s, x = dFdx(vChart) * s, y = dFdy(vChart) * s;
+    turf = mix(mix(textureGrad(uSoil, p + i * .377, x, y).a, textureGrad(uSoil, p * .5 + (i + 1.) * .377, x * .5, y * .5).a, l - i), .5, smoothstep(.08, .5, sharp));
+  }
+  float h = uK < 8 ? vH.x : M.z, S = uSea * uRaise, wet = vH.y, up = uK < 8 ? vH.z : M.z * uRaise;
+  vec3 E = uLE[uK], N = uLN[uK]; vec2 sl = M.xy * uRaise; float grassy = 1., sandy = 0.;
+  vec2 st = inSite(vD); float site = smoothstep(420., 90., length(st));
+  if (site > 0.) {
+    vec4 t = texture(uSiteTone, clamp(st / 192. + .5, .002, .998)); float in_ = step(max(abs(st.x), abs(st.y)), 95.);
+    sl = mix(sl, t.xy * in_, site); grassy = mix(1., mix(1., t.z, in_), site); sandy = t.w * in_ * site;
+  }
+  // Whether this is a hollow or a brow, going by the same ground seen more broadly.
+  float rel = 0.;
+  if (uK < 8) rel = (uK < 7 ? M.z : own_) * uRaise * (1. - site);
+  else if (uRock > 0. && uK + 2 <= int(uRange.y)) {
+    float z1 = texture(uMap, tileUv(uK + 1, inLevel(uK + 1, vD))).z, z2 = texture(uMap, tileUv(uK + 2, inLevel(uK + 2, vD))).z, t = halfOf(uK) * 2. / uRes;
+    rel = clamp((M.z - z2) * uRaise / (t * .55 + 1.) + (M.z - z1) * uRaise / (t * .30 + 1.), -1., 1.) * (1. - site);
+  }
+  float steep = length(sl), high = smoothstep(25., 500., uAlt);
+  vec3 tilt = E * sl.x + N * sl.y, bump = E * ((g1.r - .5) + (g2.g - .5) * .6) + N * ((g1.g - .5) + (g2.r - .5) * .6);
+  vec3 pits = -(uChartE * (grit.g - .5) + uChartN * (grit.b - .5));
 
-export class Baker {
-  constructor(renderer, size) {
+  // --- the plates, bolted on over the works
+  float front = 9., a = 0.;
+  if (uRock < 1.) { a = acos(clamp(dot(d, uFrom), -1., 1.)); front = uRock * uRock * 3.7 - a + (g3.r - .5) * .05 + (wet - .5) * .05; }
+  float rock = smoothstep(0., .02, front); vec3 base = vec3(0.), glow = vec3(0.), nrm = d; float rgh = .92, met = 0.;
+  if (rock < 1.) {
+    vec2 big = plates(d * 4.6 + uSeedO), mid = plates(d * 31. + uSeedO.yzx);
+    float seam = big.x, on = step(big.y, uPlates), missing = step(mid.y, .10 + .5 * smoothstep(.10, .03, seam)) * step(big.y, .92); on *= 1. - missing;
+    float tone = fract(big.y * 13.7), tone2 = fract(mid.y * 7.7), join = smoothstep(.020, .010, seam), flange = smoothstep(.075, .060, seam);
+    vec2 p = vChart; float grid = max(line(p.x, 96e3, 700., foot), line(p.y, 96e3, 700., foot)), small = max(line(p.x, 12e3, 160., foot), line(p.y, 12e3, 160., foot));
+    vec3 cell = hash33(ivec3(ivec2(floor(p / 12e3)), 5)), cell2 = hash33(ivec3(ivec2(floor(p / 96e3)), 9));
+    vec3 primer = mix(vec3(.20, .050, .030), vec3(.27, .088, .042), g3.r) * (.72 + .5 * tone);
+    primer = mix(primer, vec3(.15, .17, .18), step(.74, tone)); primer = mix(primer, vec3(.27, .20, .10), step(.95, tone) + step(.90, tone2) * .7);
+    primer *= (.78 + .34 * tone2) * (.86 + .28 * cell2.y) * mix(1., .72 + .5 * cell.x, .6 * smoothstep(9e3, 2e3, foot)) * (.62 + .7 * g2.g) * mix(1., .55, flange) * (1. - .5 * grid) * (1. - .4 * small * smoothstep(3e3, 300., foot)) * mix(.5, 1., smoothstep(.0, .02, mid.x));
+    vec2 e = vec2(atan(d.x, d.z) / 6.2831853 + .5, asin(clamp(d.y, -1., 1.)) / 3.1415927 + .5); float fy = fwidth(e.y);
+    primer = mix(primer, vec3(.66, .64, .58), textureGrad(uChalk, e, vec2(fy * .5, 0.), vec2(0., fy)).r * smoothstep(.95, .8, abs(d.y)) * (.5 + .4 * g2.r));
+    float vein = smoothstep(.35, .75, g3.g) * .6 + g1.b * .5 + g2.b * .3; vec3 fire = mix(vec3(2.2, .26, .02), vec3(7., 2.3, .5), smoothstep(.55, 1.15, vein)) * (.10 + vein * vein * .55);
+    glow = fire * uHeat * (1. - on) + vec3(3.2, .62, .08) * uHeat * join * on * .35;
+    base = mix(vec3(.010, .010, .013), primer, on); nrm = normalize(d + bump * .10 * on); rgh = .55; met = .3 * on;
+    // Camps, cranes and whole towns of riveters: this is what a world looks like with the night shift on it.
+    float busy = smoothstep(.42, .70, g3.b) * (.25 + 1.2 * flange) + .18, crew = lamps(p, 26e3, .55 * busy, foot) * 1.3 + lamps(p + 7e3, 9e3, .6 * busy, foot) + lamps(p, 2600., .5 * busy, foot) * .8 + lamps(p, 400., .4 * busy, foot) * .6;
+    float road = max(line(p.x + p.y * .13, 210e3, 260., foot), line(p.y - p.x * .09, 260e3, 260., foot));
+    glow += vec3(1., .56, .22) * (crew * 2.6 + road * .55) * on * uLamps;
+  }
+
+  // --- bare rock
+  if (rock > 0.) {
+    float calmer = mix(1., .42, smoothstep(60., 900., foot)); g1 = mix(vec4(.5), g1, calmer); g2 = mix(vec4(.5), g2, calmer);
+    vec3 stone = mix(vec3(.155, .112, .080), vec3(.31, .245, .180), g3.r * .5 + wet * .5);
+    stone = mix(stone, vec3(.36, .255, .155), smoothstep(.55, .25, wet) * .55); // the dry parts
+    stone = mix(stone, vec3(.125, .108, .100), smoothstep(.22, .75, steep) * .85);
+    stone = mix(stone, vec3(.27, .255, .24), smoothstep(2200., 5200., h) * .6);
+    float band = smoothstep(.35, .65, fract(up / 74. + g1.r * .8)) * smoothstep(.45, .95, steep) * smoothstep(60., 6., foot);
+    stone *= (.62 + .76 * g1.g) * (.80 + .40 * g3.b) * (1. - .28 * band) * (1. + .42 * rel);
+    stone *= .42 + 1.16 * grit.r;
+    nrm = normalize(d - tilt * mix(1., 5., high) + bump * (.22 + .35 * min(steep, 1.)) + pits * -1.5);
+    glow = mix(glow, vec3(0.), rock) + vec3(3.4, .8, .13) * uHeat * exp(-abs(front - .01) * 55.) * step(.001, uRock) * step(uRock, .999) * (.5 + g2.r);
+
+    // --- sea level, and what's just above it
+    float dh = up - S, wetOn = step(.5, uWet), beach = wetOn * smoothstep(26. + foot * .02, 2., dh) * smoothstep(.35, .08, steep) * step(site, .5);
+    stone = mix(stone, vec3(.42, .345, .235) * (.8 + .4 * g1.r), max(beach * .8, sandy));
+
+    // --- whatever's been sown
+    float kind; vec4 sw = sowing(d, wet, h, steep, dh, g3.rgb, vec2(g1.b, g2.b), rel, kind); vec3 gc = sw.rgb; float gr = sw.a * grassy;
+    // Woods, from far enough off that they're only a darkness on the hills.
+    float wood = woods(own, ox, oy, wet) * smoothstep(.25, 1.4, foot * .5 + dist * .0012) * (1. - site);
+    stone = mix(stone, gc * (.55 + .76 * g1.g) * (.42 + 1.05 * mix(grit.a, turf, .5)) * (1. + .40 * rel) * mix(1., .50 + .35 * g2.g, wood), gr * .93);
+
+    // --- snow, on whatever is high enough or far enough round the top
+    float cold = smoothstep(3300., 4700., h + (g3.r - .5) * 1700. + (g1.r - .5) * 300.) + smoothstep(.86, .95, abs(dot(d, uPole)) + (wet - .5) * .10 + (g3.g - .5) * .05);
+    stone = mix(stone, vec3(.76, .81, .88), clamp(cold, 0., 1.) * uSnow * smoothstep(1.15, .55, steep));
+
+    // --- water
+    float water = wetOn * smoothstep(foot * .02 + .06, -foot * .02 - .06, dh) * step(site, .5), deep = 1. - exp(min(dh, 0.) / 210.);
+    if (water > 0.) {
+      vec3 sea = mix(uShallow * .80, uDeep, deep); sea = mix(sea, vec3(.42, .345, .235) * uShallow * 2.4, exp(min(dh, 0.) / 9.) * .7);
+      sea = mix(sea, sea * vec3(.72, .92, .90), (g3.r - .3) * .8);
+      vec2 w = vChart; vec4 w1 = detail(w + uTime * vec2(1.7, .9), sharp, 170.), w2 = detail(w.yx - uTime * vec2(.9, 1.3), sharp, 110.);
+      vec4 s1 = scuff(w / 53. + uTime * vec2(.021, .013), cx / 53., cy / 53.), s2 = scuff(w.yx / 11. - uTime * vec2(.05, .07), cx.yx / 11., cy.yx / 11.), s3 = scuff(w / 610. + uTime * .004, cx / 610., cy / 610.);
+      float calm = smoothstep(4000., 20., foot * 900.), ice = smoothstep(.90, .955, abs(dot(d, uPole)) + (wet - .5) * .10 + (g3.g - .5) * .05) * uSnow;
+      float foam = smoothstep(.62, .80, g1.r + .35 * sin(dh * 1.9 + uTime * .7)) * smoothstep(-3.5, -.2, dh) * smoothstep(20., 1., foot);
+      sea = mix(mix(sea, vec3(.80, .85, .85), foam * .7), vec3(.70, .78, .86), ice);
+      stone = mix(stone, sea, water); nrm = normalize(mix(nrm, d + (E * (w1.r + w2.g - 1. + (s1.r + s2.g + s3.b - 1.5) * .9) + N * (w1.g + w2.r - 1. + (s1.g + s2.r + s3.r - 1.5) * .9)) * mix(.05, .22, calm), water)); rgh = mix(rgh, mix(.30, .16, calm) + ice * .6, water);
+    }
+    base = mix(base, stone, rock); met *= 1. - rock;
+  }
+
+  // --- light
+  float mk = dot(d, uKeyDir), hk = max(up, 0.) / 1000., cl = 0.;
+  if (uAirAmt * uCloud > .01) cl = shadeOf(vD, length(vD) * ${RAD.toFixed(1)}, foot);
+  float lit = 1.;
+  if (uShadowOn > .5 && dist < 60.) {
+    vec4 s = uShadowM * vec4(uEye + vV + nrm * .05, 1.); vec3 c = s.xyz / s.w; float far = smoothstep(26., 20., dist);
+    if (all(greaterThan(c, vec3(.002))) && all(lessThan(c, vec3(.998)))) { float t = 0.; for (int i = 0; i < 4; i++) t += texture(uShadow, vec3(c.xy + vec2(float(i % 2) - .5, float(i / 2) - .5) * .0011, c.z - .0009)); lit = mix(1., t * .25, far); }
+  }
+  vec3 light = uKey * through(hk, mk) * max(dot(nrm, uKeyDir), 0.) * smoothstep(-.02, .10, mk + .02) * (1. - .80 * cl) * lit, spec = vec3(0.);
+  float shin = exp2(10.5 - 9.5 * rgh); vec3 hv = normalize(uKeyDir + v);
+  spec += uKey * through(hk, mk) * pow(max(dot(nrm, hv), 0.), shin) * (shin + 8.) * .035 * smoothstep(0., .1, mk) * (1. - cl) * lit;
+  if (uSun.r > .01) {
+    float ms = dot(d, uSunDir); vec3 T = uSun * through(hk, ms) * (1. - .7 * cl);
+    light += T * max(dot(nrm, uSunDir), 0.) * smoothstep(-.02, .10, ms + .02); spec += T * pow(max(dot(nrm, normalize(uSunDir + v)), 0.), shin) * (shin + 8.) * .035 * smoothstep(0., .1, ms);
+  }
+  float day = smoothstep(-.12, .45, mk), fr = pow(1. - max(dot(nrm, v), 0.), 5.) * (1. - rgh * .7), skyv = .55 + .45 * dot(nrm, d);
+  vec3 sky = uKey * vec3(.045, .078, .135) * day * uAirAmt * (1. + .5 * cl), fill = mix(uFill * .30, uFill * .06, uAirAmt) + sky * skyv;
+  vec3 f0 = mix(vec3(.03), base, met), c = base * (light * .318 + fill * mix(.6, 1., g1.b) * (1. + .35 * min(rel, 0.))) * (1. - met * .5) + spec * mix(f0, vec3(1.), fr) * (1. - rgh) * 1.2 + sky * 2.6 * fr * (1. - rgh);
+  c += glow * uLamps;
+
+  // --- and all the air between
+  vec3 add, keep; float km = dist / 1000.; airAlong(rd, km, add, keep); c = c * keep + add;
+  if (uAlt * 1000. > up) {
+    float tc; vec4 cc = skyCloud(rd, km, tc);
+    if (cc.a > .003) { if (uAlt < 70.) airAlong(rd, tc, add, keep); c = mix(c, cc.rgb * keep + add, cc.a); }
+  }
+  col = vec4(c, 1.);
+}`;
+
+const quadVS = 'void main() { gl_Position = vec4(position.xy, 0., 1.); }';
+
+export class Planet {
+  constructor(renderer, tier, site) {
     this.renderer = renderer;
-    this.size = size;
+    this.res = tier.map;
+    this.cells = tier.cells;
+    this.site = site; // an Anchor: the one place that has been levelled off
+    this.shape = new Shape(1, 1);
+    this.levels = Array.from({ length: LEVELS }, () => ({ a: null }));
+    this.range = [0, 0];
+    this.eye = { c: [...site.d], alt: 1e6 };
+
+    const size = this.res * TILES, rt = (filter) => new T.WebGLRenderTarget(size, size, { type: T.HalfFloatType, format: T.RGBAFormat, depthBuffer: false, minFilter: filter, magFilter: filter, generateMipmaps: false });
+    this.raw = rt(T.NearestFilter);
+    this.map = rt(T.LinearFilter);
     this.scene = new T.Scene();
     this.cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.quad = new T.Mesh(new T.PlaneGeometry(2, 2));
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
-    const make = (body) => new T.RawShaderMaterial({
+        this.shaper = new T.ShaderMaterial({
       glslVersion: T.GLSL3, depthTest: false, depthWrite: false,
-      uniforms: { face: { value: 0 }, uSeedO: { value: new T.Vector3() }, uStyle: { value: new T.Vector4() }, uPole: { value: 1 } },
-      vertexShader: 'in vec3 position; out vec2 q; void main() { q = position.xy; gl_Position = vec4(position.xy, 0., 1.); }',
-      fragmentShader: `precision highp float; precision highp int; in vec2 q; out vec4 col; uniform int face; ${NOISE} ${FACES} ${SHAPE} void main() { vec3 d = normalize(dir(face, q)); ${body} }`,
+      uniforms: {
+        uOI: { value: new Int32Array(OCTAVES * 3) }, uOF: { value: new Float32Array(OCTAVES * 3) }, uOK: { value: new Array(OCTAVES).fill(1) }, uSeedO: { value: new T.Vector3() }, uStyle: { value: new T.Vector4() },
+        uW0: { value: new T.Vector3() }, uWJ: { value: new T.Matrix3() }, uWH: { value: [new T.Matrix3(), new T.Matrix3(), new T.Matrix3()] }, uBent: { value: 0 },
+        uD: { value: new T.Vector3() }, uE: { value: new T.Vector3() }, uN: { value: new T.Vector3() }, uHalf: { value: 1 }, uOrigin: { value: new T.Vector2() }, uRes: { value: this.res },
+      },
+      vertexShader: quadVS,
+      fragmentShader: `precision highp float; precision highp int; out vec4 col; uniform vec3 uD, uE, uN; uniform float uHalf, uRes; uniform vec2 uOrigin; ${NOISE} ${SHAPE.replace('uniform ivec3 uOI', 'uniform highp ivec3 uOI')}
+        void main() {
+          vec2 q = ((gl_FragCoord.xy - uOrigin) / uRes * 2. - 1.) * uHalf; float l = length(q), t = min(l / ${RAD.toFixed(1)}, 3.1);
+          vec3 a = l > 0. ? (uE * q.x + uN * q.y) / l : vec3(0.); float s = sin(t * .5);
+          vec3 D = a * sin(t) - uD * 2. * s * s, d = normalize(uD + D);
+          float h = height(D, d), hi = floor(h / 8.) * 8.;
+          float wet = fbm(d * 3.4 + uSeedO.yxz, 6) * 1.25 + .5;
+          col = vec4(hi, h - hi, wet, cloud(D, d));
+        }`,
     });
-    this.land = make(`
-      vec3 a = normalize(abs(d.y) < .9 ? cross(d, vec3(0., 1., 0.)) : cross(d, vec3(1., 0., 0.))), b = cross(d, a);
-      float e = .0024, h = shape(d);
-      float ga = (shape(normalize(d + a * e)) - h) / e, gb = (shape(normalize(d + b * e)) - h) / e;
-      col = vec4(h, a * ga + b * gb);`);
-    this.skin = make(`
-      float damp = fbm(d * 3.1 + uSeedO.yxz, 5) * 1.1 + .5;
-      vec3 s = d * vec3(1., 2.1, 1.) * 1.7 + uSeedO;
-      vec3 k = vec3(fbm(s + 2., 4), fbm(s + 8., 4), fbm(s + 13., 4));
-      float cloud = fbm(s * 1.35 + k * 1.9, 7) * 1.25 + .5;
-      col = vec4(k.x, k.y, damp, cloud);`);
+    this.sloper = new T.ShaderMaterial({
+      glslVersion: T.GLSL3, depthTest: false, depthWrite: false,
+      uniforms: { uRaw: { value: this.raw.texture }, uOrigin: { value: new T.Vector2() }, uRes: { value: this.res }, uHalf: { value: 1 } },
+      vertexShader: quadVS,
+      fragmentShader: `precision highp float; precision highp int; out vec4 col; uniform highp sampler2D uRaw; uniform vec2 uOrigin; uniform float uRes, uHalf;
+        float H(ivec2 p) { vec4 v = texelFetch(uRaw, ivec2(uOrigin) + clamp(p, ivec2(0), ivec2(int(uRes) - 1)), 0); return v.x + v.y; }
+        // Up on a brow or down in a hollow, for the near ones. (Metres won't fit in here finely enough.)
+        float brow(ivec2 p, int s) { return H(p) - (H(p + ivec2(s, 0)) + H(p - ivec2(s, 0)) + H(p + ivec2(0, s)) + H(p - ivec2(0, s))) * .25; }
+        void main() {
+          ivec2 p = ivec2(gl_FragCoord.xy - uOrigin); float k = uRes / (uHalf * 4.), t = uHalf * 2. / uRes; vec4 v = texelFetch(uRaw, ivec2(uOrigin) + p, 0);
+          col = vec4((H(p + ivec2(1, 0)) - H(p - ivec2(1, 0))) * k, (H(p + ivec2(0, 1)) - H(p - ivec2(0, 1))) * k, uHalf < ${half(7.5).toFixed(1)} ? clamp(brow(p, 3) / (t * .9 + .04) + brow(p, 9) / (t * 3. + .12), -1., 1.) : v.x + v.y, v.w);
+        }`,
+    });
+
+    const V = (n) => Array.from({ length: n }, () => new T.Vector3());
+    this.sown = Array.from({ length: DOTS }, () => ({ d: [0, 1, 0], r: 0 }));
+    this.siteMap = blank(T.FloatType, T.NearestFilter);
+    this.siteTone = blank(T.HalfFloatType, T.LinearFilter);
+    this.from = [...site.d];
+    this.u = {
+      uPlates: { value: 0.72 }, uHeat: { value: 0 }, uRaise: { value: 0 }, uRock: { value: 0 }, uSea: { value: 0 }, uWet: { value: 0 }, uAirAmt: { value: 0 }, uHazy: { value: 1 },
+      uCloud: { value: 0 }, uSnow: { value: 0 }, uFrom: { value: new T.Vector3() }, uFront: { value: new T.Vector3() }, uPole: { value: new T.Vector3(0, 1, 0) }, uSeedO: { value: new T.Vector3() },
+      uDeep: { value: new T.Vector3(...DYES[0].deep) }, uShallow: { value: new T.Vector3(...DYES[0].shallow) },
+      uSown: { value: V(DOTS) }, uSownA: { value: V(DOTS) }, uSownB: { value: V(DOTS) }, uSownR: { value: new Array(DOTS).fill(0) }, uSownK: { value: new Array(DOTS).fill(0) },
+      uLE: { value: V(LEVELS) }, uLN: { value: V(LEVELS) }, uLC: { value: V(LEVELS) }, uRange: { value: new T.Vector2() }, uRes: { value: this.res },
+      uMap: { value: this.map.texture }, uRaw: { value: this.raw.texture }, uGrunge: { value: TEX.grunge }, uSoil: { value: TEX.soil }, uGrain: { value: TEX.grain }, uChalk: { value: (TEX.chalk ??= chalk()) },
+      uSiteE: { value: new T.Vector3() }, uSiteN: { value: new T.Vector3() }, uSiteC: { value: new T.Vector3(9, 9, 9) }, uSiteH: { value: 0 }, uSiteMap: { value: this.siteMap }, uSiteTone: { value: this.siteTone },
+      uChartE: { value: new T.Vector3() }, uChartN: { value: new T.Vector3() }, uChartC: { value: new T.Vector3() }, uChartF: { value: new T.Vector2() }, uOwn: { value: new T.Matrix3() }, uUp: { value: new T.Vector3(0, 1, 0) }, uAlt: { value: 1000 }, uFar: { value: 0 },
+      uKeyDir: { value: new T.Vector3() }, uSunDir: { value: new T.Vector3() }, uKey: LIGHT.uKey, uSun: LIGHT.uSun, uFill: LIGHT.uFill, uTime: AIR.uTime, uLamps: AIR.uLamps,
+      uShadow: { value: null }, uShadowM: { value: new T.Matrix4() }, uShadowOn: { value: 0 }, uEye: { value: new T.Vector3() }, uPx: { value: 0.001 }, uSteps: { value: tier.steps },
+    };
+    this.chart = new Anchor(site.d);
+    this.build();
   }
 
-  cube(size = this.size) {
-    return new T.WebGLCubeRenderTarget(size, {
-      type: T.HalfFloatType, format: T.RGBAFormat, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, depthBuffer: false,
-    });
-  }
-
-  bake(target, kind, seed, style = 1, pole = 1) {
-    const m = this[kind], was = this.renderer.getRenderTarget();
-    m.uniforms.uSeedO.value.set((seed * 0.731) % 97, (seed * 1.377) % 89, (seed * 2.113) % 83);
-    m.uniforms.uStyle.value.set(...STYLES[style]);
-    m.uniforms.uPole.value = pole;
-    this.quad.material = m;
-    for (let f = 0; f < 6; f++) {
-      m.uniforms.face.value = f;
-      m.uniformsNeedUpdate = true;
-      this.renderer.setRenderTarget(target, f);
-      this.renderer.render(this.scene, this.cam);
+  build() {
+    const n = this.cells, pos = [], idx = [];
+    for (let j = 0; j <= n / 2; j++) for (let i = 0; i <= n / 2; i++) pos.push(i / n * 2, j / n * 2, 0);
+    for (let j = 0; j < n / 2; j++) for (let i = 0; i < n / 2; i++) {
+      const p = j * (n / 2 + 1) + i, q = p + n / 2 + 1;
+      idx.push(p, p + 1, q + 1, p, q + 1, q);
     }
-    this.renderer.setRenderTarget(was);
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.boundingSphere = new T.Sphere(new T.Vector3(), 1);
+    const vertexShader = `precision highp float; precision highp int; ${MAPS} ${BITS}
+      uniform int uK; uniform vec2 uQuad; uniform float uAlt; uniform vec3 uUp, uChartE, uChartN, uChartC;
+      varying vec3 vV; varying vec3 vD; varying vec3 vH; varying vec2 vChart; varying vec2 vFine; uniform vec2 uChartF;
+${LIE}
+      void main() {
+        float H = halfOf(uK); vec2 e = uQuad * position.xy, q = e * H; float l = length(q), t = min(l / ${RAD.toFixed(1)}, 3.05), s = sin(t * .5);
+        vec3 A = cross(uLE[uK], uLN[uK]), a = l > 0. ? (uLE[uK] * q.x + uLN[uK] * q.y) / l : vec3(0.);
+        vec3 dA = a * sin(t) - A * 2. * s * s, D = dA - uLC[uK];
+        vec3 h = rawAt(uK, q); float edge = smoothstep(.74, .92, max(abs(e.x), abs(e.y)));
+        if (edge > 0. && uK < int(uRange.y)) h = mix(h, rawAt(uK + 1, inLevel(uK + 1, D)), edge);
+        float up = h.x * uRaise; vec2 st = inSite(D); float near = length(st);
+        if (near < 420.) up = mix(up, uSiteH * uRaise + siteAt(st), smoothstep(420., 90., near));
+        vH = vec3(h.x, h.y, up);
+        float lift = max(up, uWet > 0. ? uSea * uRaise : -1e6);
+        // A little lower where a finer map lies over it.
+        vD = D; vec3 d = uUp + D; vV = D * ${RAD.toFixed(1)} + d * lift - uUp * uAlt * 1000.;
+        vec3 c = D + uChartC; vFine = vec2(dot(D, uChartE), dot(D, uChartN)) * ${RAD.toFixed(1)} + uChartF; vChart = vec2(dot(c, uChartE), dot(c, uChartN)) * ${RAD.toFixed(1)};
+        gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * vV, 1.);
+      }`;
+    this.ground = new T.Group();
+    this.rings = [];
+    this.uGround = this.u;
+    const fragmentShader = `precision highp float; precision highp int; precision highp sampler2DShadow; out vec4 col;
+      varying vec3 vV; varying vec3 vD; varying vec3 vH; varying vec2 vChart; varying vec2 vFine; uniform int uK; uniform vec3 uEye;
+      ${NOISE} ${AIRGL} ${MAPS} ${BITS} ${CLOUDS} ${GROUND}`;
+    for (let k = 0; k < LEVELS; k++) {
+      const ring = [];
+      for (const [x, y] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+        const m = new T.Mesh(g, new T.ShaderMaterial({ glslVersion: T.GLSL3, side: x * y > 0 ? T.FrontSide : T.BackSide, uniforms: { ...this.u, uK: { value: k }, uQuad: { value: new T.Vector2(x, y) } }, vertexShader, fragmentShader }));
+        m.userData = { k, x, y };
+        m.renderOrder = -50 + k;
+        m.matrixAutoUpdate = m.frustumCulled = false;
+        ring.push(m);
+        this.ground.add(m);
+      }
+      this.rings.push(ring);
+    }
+    this.sky = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
+      glslVersion: T.GLSL3, transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.SrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor,
+      uniforms: { ...this.u, uInv: (this.uInv = { value: new T.Matrix4() }), uTurn: (this.uTurn = { value: new T.Matrix3() }) },
+      vertexShader: 'varying vec3 vR; uniform mat4 uInv; uniform mat3 uTurn; void main() { vec4 p = uInv * vec4(position.xy, 1., 1.); vR = uTurn * (p.xyz / p.w); gl_Position = vec4(position.xy, 1., 1.); }',
+      fragmentShader: `precision highp float; precision highp int; out vec4 col; varying vec3 vR; ${NOISE} ${AIRGL} ${MAPS} ${BITS} ${CLOUDS}
+        ${SKYCLOUD}
+        void main() {
+          vec3 rd = normalize(vR), add, keep; airAlong(rd, 1e8, add, keep);
+          float k = dot(keep, vec3(.3333));
+          float tc; vec4 c = skyCloud(rd, 1e8, tc);
+          if (c.a > .003) { vec3 a2, k2; airAlong(rd, tc, a2, k2); c.rgb = c.rgb * k2 + a2; }
+          // The lamp itself, small and very bright, through whatever's in the way.
+          vec3 disc = uKey * keep * (smoothstep(.99994, .99997, dot(rd, uKeyDir)) * 90. + pow(max(dot(rd, uKeyDir), 0.), 1800.) * .8) * uAirAmt * step(uAlt, 60.);
+          col = vec4(mix(add + disc, c.rgb, c.a), k * (1. - c.a));
+        }`,
+    }));
+    this.sky.frustumCulled = false;
+    this.sky.renderOrder = -1;
+  }
+
+  setSeed(seed) {
+    this.shape.seed = seed;
+    this.shape = new Shape(seed, this.shape.style);
+    this.stale();
+  }
+
+  setStyle(i) {
+    if (this.shape.style === i) return;
+    this.shape.style = i;
+    this.stale();
+  }
+
+  setDye(i) {
+    this.u.uDeep.value.set(...DYES[i].deep);
+    this.u.uShallow.value.set(...DYES[i].shallow);
+  }
+
+  stale() {
+    for (const l of this.levels) l.a = null;
+    this.siteH = this.shape.height(this.site.d);
+    this.u.uSiteH.value = this.siteH;
+    this.u.uSeedO.value.set(...this.shape.o);
+  }
+
+  /** `dir` is a direction from the middle, `r` how many radians it has spread. */
+  sow(i, dir, shell, r) {
+    this.sown[i] = { d: unit(dir), r };
+    this.u.uSownK.value[i] = shell;
+    this.u.uSownA.value[i].set(...SHELLS[shell].a);
+    this.u.uSownB.value[i].set(...SHELLS[shell].b);
+  }
+
+  /** Metres above the datum of the ground in some direction, as it is now. */
+  height(d) {
+    const raise = this.u.uRaise.value;
+    let h = this.shape.height(d) * raise;
+    const [x, y] = this.site.to(d), near = Math.hypot(x, y);
+    if (near < 420) {
+      const t = Math.min(1, Math.max(0, (420 - near) / 330)), w = t * t * (3 - 2 * t);
+      h += (this.siteH * raise + (this.bump?.(x, y) ?? 0) - h) * w;
+    }
+    return h;
+  }
+
+  /** How far the edge of map `k` is from its middle. */
+  halfOf(k) {
+    return half(k);
+  }
+
+  /** Metres east and north on the flat sheet that patterns are printed on, and back again. */
+  toChart(c) {
+    const q = add(c, this.chart.d, -1);
+    return [dot(q, this.chart.e) * RAD, dot(q, this.chart.n) * RAD];
+  }
+
+  fromChart(x, y) {
+    const { d, e, n } = this.chart, a = x / RAD, b = y / RAD;
+    return unit(add(add(mul(d, Math.sqrt(1 - a * a - b * b)), e, a), n, b));
+  }
+
+  /** How damp it is, watering included. */
+  wet(d) {
+    const w = this.shape.wet(d), away = angle(d, this.site.d) * RAD;
+    return away > 16e3 ? w : w + (Math.max(w, 0.70) - w) * sm(16e3, 900, away);
+  }
+
+  /** One channel of the rough picture everything's scuffed with, as the graphics card would read it. */
+  scuff(u, v, ch) {
+    const { data, width: w } = TEX.grunge.image, x = (u - Math.floor(u)) * w - 0.5, y = (v - Math.floor(v)) * w - 0.5, i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j;
+    const at = (a, b) => data[(((b + w) % w) * w + ((a + w) % w)) * 4 + ch] / 255;
+    return (at(i, j) * (1 - f) + at(i + 1, j) * f) * (1 - g) + (at(i, j + 1) * (1 - f) + at(i + 1, j + 1) * f) * g;
+  }
+
+  /** The same sums as `woods` and `sowing`, for things you can walk into. */
+  around(d, tile, ch) {
+    const k = RAD / tile, p = d.map((v) => v ** 8), t = p[0] + p[1] + p[2], w = p.map((v) => Math.max(0, v / t - 0.03)), q = w[0] + w[1] + w[2], [x, y, z] = d.map((v) => v * k);
+    return ((w[0] && w[0] * this.scuff(y, z, ch)) + (w[1] && w[1] * this.scuff(z, x, ch)) + (w[2] && w[2] * this.scuff(x, y, ch))) / q;
+  }
+
+  mottle(x, y, d) {
+    return [0, 1, 2, 3].map((c) => 0.5 + 0.4 * (this.scuff(x / 61, y / 61, c) + this.scuff(y / 930 + 0.3, x / 930 + 0.3, c) + this.around(d, 9100, c) + this.around(d, 87e3, c) + this.around(d, 9e5, c) - 2.5));
+  }
+
+  woods(d, wet) {
+    return sm(0.47, 0.57, this.around(d, 5300, 1) * 0.42 + this.around([d[1], d[2], d[0]], 1270, 0) * 0.30 + wet * 0.30);
+  }
+
+  growth(d, wet, x, y) {
+    const raise = this.u.uRaise.value, up = this.height(d), e = 2 / RAD, sl = Math.hypot(this.height(unit(add(d, this.chart.e, e))) - up, this.height(unit(add(d, this.chart.n, e))) - up) / 2, h = up / Math.max(raise, 0.01), dh = up - this.sea;
+    const [r, g, b, a] = this.mottle(x, y, d);
+    const fits = sm(1.05, 0.42, sl + (a - 0.5) * 0.3) * sm(3600, 1900, h + (r - 0.5) * 900) * sm(1, 9, dh), lush = sm(0.16, 0.58, wet + (g - 0.5) * 0.22);
+    let gr = 0, c = [0, 0, 0], kind = 0;
+    this.sown.forEach((s, i) => {
+      if (s.r <= 0) return;
+      const t = len(add(d, s.d, -1)) + ((wet - 0.5) * 0.20 + (g - 0.5) * 0.05 + (a - 0.5) * 0.01) * sm(0, 0.12, s.r), k = sm(s.r, s.r * 0.8, t) * fits * (0.22 + 0.78 * lush);
+      const m = Math.min(1, Math.max(0, (1 - lush) * 0.55 + b * 0.4 + (a - 0.5) * 0.55)), A = this.u.uSownA.value[i].toArray(), B = this.u.uSownB.value[i].toArray();
+      if (k > gr) kind = this.u.uSownK.value[i];
+      const w = k > gr ? k / (k + gr * 0.5 + 1e-4) : 0.3 * k;
+      c = c.map((v, j) => v + (A[j] + (B[j] - A[j]) * m - v) * w);
+      gr = Math.max(gr, k);
+    });
+    return { c, gr, kind, up };
+  }
+
+  /** The level of the sea, or a long way down if there isn't one. */
+  get sea() {
+    return this.u.uWet.value > 0 ? this.u.uSea.value * this.u.uRaise.value : -1e5;
+  }
+
+  /** What's left of the light, by the time it's come down to `h` kilometres: the same as in air.js. */
+  through(h, mu, amt) {
+    const dip = -Math.sqrt(Math.max(2 * h / (RAD / 1000), 0)), lit = sm(dip - 0.055, dip + 0.035, mu), m = Math.min(1, Math.abs(mu));
+    const c = 1 / (m + 0.15 * (93.885 - Math.acos(m) * 180 / Math.PI) ** -1.253), low = Math.max(h - RAD / 1000 * m * m / 2, 0);
+    const thick = (H) => (mu < 0 ? 73 * Math.exp(-low / H) - c * Math.exp(-h / H) : c * Math.exp(-h / H));
+    return [5.8e-3, 13.5e-3, 33.1e-3].map((b) => lit * Math.exp(-amt * (b * 8 * thick(8) + 3.6e-3 * 1.3 * thick(1.3))));
+  }
+
+  /** Draw one of the maps again, around `a`. */
+  draw(k, a) {
+    const { renderer: r, res } = this, x = (k % TILES) * res, y = (Math.floor(k / TILES) % TILES) * res, U1 = this.shaper.uniforms, U2 = this.sloper.uniforms;
+    const { I, F } = this.shape.lattice(a.d), dotSize = half(k) * 2 / res;
+    U1.uOI.value = I;
+    U1.uOF.value = F;
+    for (let i = 0; i < OCTAVES; i++) {
+      // Octaves too fine for this map fade out of it.
+      U1.uOK.value[i] = Math.min(1, Math.max(0, Math.log2(RAD / this.shape.freq[i] / dotSize) - 0.9));
+    }
+    const st = STYLES[this.shape.style];
+    U1.uStyle.value.set(st.peak, st.hill, st.step, st.sharp);
+    U1.uSeedO.value.set(...this.shape.o);
+    const near = half(k) < 3500, bent = near ? this.shape.bend(a.d) : null;
+    U1.uW0.value.set(...(bent?.w ?? this.shape.warp(a.d)));
+    U1.uBent.value = near ? 1 : 0;
+    if (near) {
+      U1.uWJ.value.fromArray(bent.J);
+      bent.H.forEach((m, i) => U1.uWH.value[i].fromArray(m));
+    }
+    U1.uD.value.set(...a.d);
+    U1.uE.value.set(...a.e);
+    U1.uN.value.set(...a.n);
+    U1.uHalf.value = U2.uHalf.value = half(k);
+    U1.uOrigin.value.set(x, y);
+    U2.uOrigin.value.set(x, y);
+    const was = r.getRenderTarget(), auto = r.autoClear;
+    r.autoClear = false;
+    for (const [t, m] of [[this.raw, this.shaper], [this.map, this.sloper]]) {
+      t.viewport.set(x, y, res, res);
+      t.scissor.set(x, y, res, res);
+      t.scissorTest = true;
+      m.uniformsNeedUpdate = true;
+      this.quad.material = m;
+      r.setRenderTarget(t);
+      r.render(this.scene, this.cam);
+    }
+    r.setRenderTarget(was);
+    r.autoClear = auto;
+  }
+
+  /**
+   * Say where the eye is: `p` in metres from the middle of the world, and `b`, the three directions of
+   * the frame that everything nearby is placed in. `budget` is how many maps may be drawn this frame.
+   */
+  look(p, b, budget = 2) {
+    const u = this.u, r = len(p), c = mul(p, 1 / r), alt = r - RAD, near = (v, t) => t.set(dot(v, b[0]), dot(v, b[1]), dot(v, b[2]));
+    this.eye = { c, alt };
+    const floor = Math.max(this.sea, alt < 60000 ? this.height(c) : 0), above = Math.max(0, alt - floor);
+    const arc = RAD * Math.acos(Math.min(1, RAD / (RAD + Math.max(alt, 0)))) + 360000;
+    const lo = Math.min(16, Math.max(0, Math.floor(Math.log2(Math.max(1, above * 0.42 / HALF))))), hi = Math.min(LEVELS - 1, Math.max(lo + 1, Math.ceil(Math.log2(arc / HALF * 1.2))));
+    // The middle of each map follows along in whole steps, so that the dots stay where they were.
+    const due = [];
+    for (let k = hi; k >= lo; k--) {
+      const l = this.levels[k], tile = this.levels.findIndex((o, j) => j !== k && j % (TILES * TILES) === k % (TILES * TILES) && o.a);
+      if (tile >= 0) this.levels[tile].a = null;
+      if (!l.a) {
+        const a = new Anchor(c, this.site.n), up = this.levels[k + 1]?.a;
+        if (up) {
+          a.copy(up);
+          const [x, y] = a.to(c), s = half(k) / 8;
+          a.move(Math.round(x / s) * s, Math.round(y / s) * s);
+        }
+        due.push([k, a, 9 + k]);
+      } else {
+        const [x, y] = l.a.to(c), s = half(k) / 8;
+        if (Math.max(Math.abs(x), Math.abs(y)) > half(k) * 0.16) due.push([k, new Anchor([0, 1, 0]).copy(l.a).move(Math.round(x / s) * s, Math.round(y / s) * s), Math.max(Math.abs(x), Math.abs(y)) / half(k)]);
+      }
+    }
+    due.sort((x, y) => y[2] - x[2]);
+    for (const [k, a] of due.slice(0, budget)) {
+      this.draw(k, a);
+      this.levels[k].a = a;
+    }
+    // Only as fine as there are maps for.
+    let low = hi;
+    while (low > lo && this.levels[low - 1].a) low--;
+    this.range = [low, hi];
+    this.pending = due.length > budget;
+    u.uRange.value.set(low, hi);
+    for (let k = low; k <= hi; k++) {
+      const a = this.levels[k].a;
+      if (!a) continue;
+      near(a.e, u.uLE.value[k]);
+      near(a.n, u.uLN.value[k]);
+      near(add(c, a.d, -1), u.uLC.value[k]);
+    }
+    if (Math.hypot(...this.chart.to(c)) > Math.max(60000, above * 2)) this.chart = new Anchor(c, this.site.n);
+    near(this.chart.e, u.uChartE.value);
+    near(this.chart.n, u.uChartN.value);
+    near(add(c, this.chart.d, -1), u.uChartC.value);
+    // Never a big number: it's for things a few millimetres across. (36.8 is a whole number of both sizes of soil.)
+    u.uChartF.value.set(...this.toChart(c).map((v) => v - Math.floor(v / 36.8) * 36.8));
+    near(this.site.e, u.uSiteE.value);
+    near(this.site.n, u.uSiteN.value);
+    near(add(c, this.site.d, -1), u.uSiteC.value);
+    near(c, u.uUp.value);
+    u.uOwn.value.fromArray(b.flat());
+    near([0, 1, 0], u.uPole.value);
+    near(KEY.toArray(), u.uKeyDir.value);
+    near(SUN.toArray(), u.uSunDir.value);
+    near(this.from, u.uFrom.value);
+    this.sown.forEach((s, i) => {
+      near(s.d, u.uSown.value[i]);
+      u.uSownR.value[i] = s.r;
+    });
+    u.uAlt.value = alt / 1000;
+    this.above = above;
+  }
+
+  /** Which rings to draw: the ones nearby, that share a picture with your boots, or the rest. */
+  show(which, camera) {
+    const [lo, hi] = this.range, split = this.above < 6000 ? 8 : -1, f = new T.Vector3();
+    camera.getWorldDirection(f);
+    const wide = Math.sin(Math.min(1.5, Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.hypot(1, camera.aspect)) + 0.12)), v = new T.Vector3(), u = this.u;
+    for (const ring of this.rings) for (const m of ring) {
+      const { k, x, y } = m.userData;
+      m.visible = k >= lo && k <= hi && (which === 'near' ? k <= split : k > split);
+      if (!m.visible || k > 13 || this.above > 3e5) continue;
+      // Leave out the quarters that are all behind you.
+      const E = u.uLE.value[k], N = u.uLN.value[k], C = u.uLC.value[k], h = half(k);
+      let best = -9;
+      for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]]) {
+        v.copy(E).multiplyScalar(i * x * h).addScaledVector(N, j * y * h).addScaledVector(C, -RAD).addScaledVector(u.uUp.value, -this.above - (h > 20000 ? h * h / RAD / 4 : 0));
+        best = Math.max(best, v.length() < h * 0.45 ? 9 : v.normalize().dot(f));
+      }
+      m.visible = best > -wide;
+    }
+    return split;
+  }
+
+  /** The cameras used for the far half of the picture sit at the origin; everything is measured from the eye. */
+  aim(camera, turn) {
+    this.uInv.value.copy(camera.projectionMatrixInverse);
+    this.uTurn.value.setFromMatrix4(turn);
+    this.u.uPx.value = 2 * Math.tan(camera.fov * Math.PI / 360) / (this.renderer.getRenderTarget()?.height ?? 720);
   }
 }
 
-/** A ball made of six bent squares, so that no part of it is finer than another. */
-export function cubeBall(n) {
-  const pos = [], idx = [], v = new T.Vector3();
-  for (let f = 0; f < 6; f++) {
-    const base = pos.length / 3;
-    for (let j = 0; j <= n; j++) {
-      for (let i = 0; i <= n; i++) {
-        const a = Math.tan((i / n - 0.5) * Math.PI / 2), b = Math.tan((j / n - 0.5) * Math.PI / 2);
-        v.set(...[[1, b, -a], [-1, b, a], [a, 1, -b], [a, -1, b], [a, b, 1], [-a, b, -1]][f]).normalize();
-        pos.push(v.x, v.y, v.z);
-      }
-    }
-    for (let j = 0; j < n; j++) {
-      for (let i = 0; i < n; i++) {
-        const p = base + j * (n + 1) + i;
-        idx.push(p, p + 1, p + n + 2, p, p + n + 2, p + n + 1);
-      }
-    }
-  }
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new T.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  return g;
+const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+/** A number as sixteen bits, for textures that have to blend between their dots. */
+export function halfFloat(v) {
+  f32[0] = v;
+  const x = u32[0], sign = (x >>> 16) & 0x8000, e = ((x >>> 23) & 255) - 112;
+  return e <= 0 ? sign : e > 30 ? sign | 0x7bff : sign | (e << 10) | ((x >>> 13) & 0x3ff);
+}
+function blank(type, filter) {
+  const n = 256, t = new T.DataTexture(type === T.FloatType ? new Float32Array(n * n * 4) : new Uint16Array(n * n * 4), n, n, T.RGBAFormat, type);
+  t.minFilter = t.magFilter = filter;
+  t.needsUpdate = true;
+  return t;
 }
 
 /** Chalk marks on the bare plates, as the fitters left them. */
@@ -176,275 +828,7 @@ function chalk() {
   return t;
 }
 
-const SURFACE = /* glsl */`
-uniform samplerCube uLand, uSkin; uniform sampler2D uGrunge, uChalk;
-uniform float uTall, uPlates, uHeat, uRaise, uRock, uSea, uWet, uAirAmt, uCloud, uSnow, uRad;
-uniform vec3 uFrom, uDeep, uShallow, uSkyCol;
-uniform vec4 uSown[${SHOTS + 2}]; uniform vec3 uSownA[${SHOTS + 2}], uSownB[${SHOTS + 2}];
-uniform mat3 uTurn, uCloudTurn;
-uniform vec3 uKeyDir, uKey, uFill, uSunDir, uSun;
-`;
 
-export const LIGHT = {
-  uKeyDir: { value: new T.Vector3(0.42, 0.66, 0.62).normalize() },
-  uKey: { value: new T.Color(3.1, 2.75, 2.25) },
-  uFill: { value: new T.Color(0.16, 0.24, 0.33) },
-  uSunDir: { value: new T.Vector3(0.86, 0.30, 0.18).normalize() },
-  uSun: { value: new T.Color(0, 0, 0) },
-};
-
-export class Planet {
-  constructor(baker, { seed = 1, face = 96, radius = R, bake = baker.size, style = 1, pole = 1 } = {}) {
-    this.baker = baker;
-    this.group = new T.Group();
-    this.radius = radius;
-    this.seed = seed;
-    this.landMap = baker.cube(bake);
-    this.skinMap = baker.cube(Math.min(bake, 512));
-    this.pole = pole;
-    baker.bake(this.landMap, 'land', seed, style, pole);
-    baker.bake(this.skinMap, 'skin', seed, style, pole);
-    const none = Array.from({ length: SHOTS + 2 }, () => new T.Vector4(0, 1, 0, 0));
-    this.u = {
-      uLand: { value: this.landMap.texture }, uSkin: { value: this.skinMap.texture }, uGrunge: { value: TEX.grunge }, uChalk: { value: (TEX.chalk ??= chalk()) },
-      uPlates: { value: 0.72 }, uHeat: { value: 0 }, uRaise: { value: 0 }, uRock: { value: 0 }, uSea: { value: 0 }, uWet: { value: 0 }, uAirAmt: { value: 0 },
-      uCloud: { value: 0 }, uSnow: { value: 0 }, uRad: { value: radius }, uFrom: { value: new T.Vector3(0, 0, 1) },
-      uDeep: { value: new T.Vector3(...DYES[0].deep) }, uShallow: { value: new T.Vector3(...DYES[0].shallow) }, uSkyCol: { value: new T.Color(0.22, 0.48, 0.95) },
-      uSown: { value: none }, uSownA: { value: none.map(() => new T.Vector3()) }, uSownB: { value: none.map(() => new T.Vector3()) },
-      uTurn: { value: new T.Matrix3() }, uCloudTurn: { value: new T.Matrix3() }, uSquare: { value: 0 }, uTall: { value: TALL[style] }, uPlateO: { value: new T.Vector3((seed * 1.37) % 61, (seed * 0.73) % 53, (seed * 2.11) % 47) },
-      ...LIGHT,
-    };
-    this.turn = 0;
-    this.drift = 0;
-    const uniforms = { ...AIR, ...this.u };
-    this.ball = new T.Mesh(cubeBall(face), new T.ShaderMaterial({
-      glslVersion: T.GLSL3, uniforms,
-      vertexShader: `${SURFACE} uniform float uSquare; varying vec3 vD; varying vec3 vWorld;
-        void main() {
-          vec3 d = position; vD = d;
-          float h = textureLod(uLand, d, 0.).r;
-          float up = ((max(h, uSea * uWet) - ${FLAT.toFixed(3)}) * uTall + ${(FLAT - 0.5).toFixed(3)}) * ${(2 * AMP).toFixed(1)} * uRaise * uRad / ${R.toFixed(1)};
-          float sq = 1. / max(abs(d.x), max(abs(d.y), abs(d.z)));
-          vec4 w = modelMatrix * vec4(d * (uRad * mix(1., sq * .84, uSquare) + up), 1.);
-          vWorld = w.xyz;
-          gl_Position = projectionMatrix * viewMatrix * w;
-        }`,
-      fragmentShader: `precision highp float; precision highp int; precision highp samplerCube; out vec4 col; varying vec3 vD; varying vec3 vWorld;
-        uniform vec3 uPlateO; ${NOISE} ${SURFACE} ${HAZE}
-        // Two copies at odds with each other, so that the repeat never lines up.
-        vec4 rough(vec3 d, float k) {
-          vec3 p = d * k, q = p.yzx * .731 + p * .317 + 3.7, w = pow(abs(d), vec3(4.)); w /= w.x + w.y + w.z;
-          vec4 a = texture(uGrunge, p.zy) * w.x + texture(uGrunge, p.xz) * w.y + texture(uGrunge, p.xy) * w.z;
-          vec4 b = texture(uGrunge, q.zy) * w.x + texture(uGrunge, q.xz) * w.y + texture(uGrunge, q.xy) * w.z;
-          return clamp((a + b.gbar - 1.) * .74 + .5, 0., 1.);
-        }
-        void main() {
-          vec3 d = normalize(vD), n0 = normalize(uTurn * d), v = normalize(cameraPosition - vWorld);
-          vec4 L = texture(uLand, d), S = texture(uSkin, d);
-          float dist = length(cameraPosition - vWorld);
-          vec4 g1 = rough(d, uRad * .045), g2 = rough(d, uRad * .31);
-          float near = exp(-dist / 260.);
-          vec4 g3 = rough(d, uRad * 1.7);
-          g2 = mix(g2, g3, near * .5);
-          float h = L.r, slope = ${(2 * AMP / R * 2.6).toFixed(5)} * uRaise * uTall;
-          vec3 bump = (vec3(g2.r, g2.g, g2.b) - .5) * .55 + (vec3(g1.b, g1.r, g1.g) - .5) * .5;
-          bump -= d * dot(bump, d);
-
-          // --- the plates, bolted on over the works
-          vec2 pl = uRock < 1. ? plates(d * 4.6 + uPlateO + (vec3(g1.r, g1.g, g1.b) - .5) * .02) : vec2(1., 0.);
-          float seam = pl.x, on = step(pl.y, uPlates);
-          float flange = smoothstep(.085, .06, seam), join = smoothstep(.022, .008, seam);
-          float tone = fract(pl.y * 13.7);
-          vec3 primer = mix(vec3(.25, .058, .030), vec3(.32, .10, .045), g1.r) * (.75 + .5 * tone);
-          primer = mix(primer, vec3(.17, .19, .20), step(.80, tone));
-          primer = mix(primer, vec3(.42, .27, .05), step(.955, tone));
-          primer *= .62 + .7 * g2.g;
-          primer *= mix(1., .6, flange);
-          vec2 e = vec2(atan(d.x, d.z) / 6.2831853 + .5, asin(clamp(d.y, -1., 1.)) / 3.1415927 + .5);
-          vec2 fw = vec2(fwidth(e.y));
-          float ch = textureGrad(uChalk, e, vec2(fw.x * .5, 0.), vec2(0., fw.y)).r * smoothstep(.95, .8, abs(d.y));
-          primer = mix(primer, vec3(.72, .70, .64), ch * (.55 + .45 * g2.r));
-          vec3 inside = vec3(.012, .012, .014);
-          float vein = smoothstep(.45, .8, g1.g) * .6 + g2.b * .6;
-          vec3 fire = mix(vec3(2.6, .34, .03), vec3(7., 2.3, .5), smoothstep(.55, 1.1, vein)) * (.35 + vein);
-          vec3 glow = fire * uHeat * (1. - on) + vec3(3.2, .62, .08) * uHeat * join * on;
-          vec3 base = mix(inside, primer, on);
-          vec3 nrm = d + bump * .12 * on;
-          float rgh = .55, met = .35 * on;
-
-          // --- bare rock follows the press round
-          float a = acos(clamp(dot(d, uFrom), -1., 1.));
-          float front = uRock * 3.7 - a + (g1.r - .5) * .35;
-          float rock = smoothstep(0., .16, front);
-          float steep = length(L.yzw) * slope;
-          vec3 stone = mix(vec3(.16, .115, .082), vec3(.33, .27, .205), g1.r);
-          stone = mix(stone, vec3(.115, .10, .095), smoothstep(.10, .55, steep));
-          stone *= .70 + .65 * g2.g;
-          stone = mix(stone, stone * vec3(1.22, .86, .66), smoothstep(.35, .75, S.b) * .6);
-          stone = mix(stone, vec3(.36, .33, .30) * (.7 + .5 * g2.r), smoothstep(.72, .95, h) * .6);
-          vec3 nr = normalize(d - L.yzw * slope + bump * (.35 + .4 * steep));
-          glow += vec3(3.4, .8, .13) * uHeat * exp(-abs(front - .02) * 16.) * step(.001, uRock) * step(uRock, .999);
-          glow *= 1. - rock * smoothstep(.0, .5, front);
-
-          // --- sea level, and what's just above it
-          float lvl = uSea * uWet, dh = h + (g2.r - .5) * .012 - lvl;
-          float wetOn = step(.0005, uWet * uSea);
-          vec3 sand = vec3(.42, .34, .22) * (.75 + .4 * g2.r);
-          stone = mix(stone, sand, wetOn * smoothstep(.030, .010, dh) * smoothstep(.5, .15, steep));
-
-          // --- whatever's been sown
-          float gr = 0.; vec3 gc = vec3(0.);
-          float fits = smoothstep(1.05, .30, steep) * smoothstep(.94, .74, h) * smoothstep(.012, .034, dh);
-          for (int i = 0; i < ${SHOTS + 2}; i++) {
-            float r = uSown[i].w;
-            if (r <= 0.) continue;
-            float q = acos(clamp(dot(d, uSown[i].xyz), -1., 1.)) + (S.b - .5) * .55 + (g1.g - .5) * .16 + (g2.b - .5) * .05;
-            float k = smoothstep(r, r * .72, q) * fits;
-            vec3 c = mix(uSownA[i], uSownB[i], clamp(g2.r * .75 + (g1.b - .3) * .6, 0., 1.));
-            gc = mix(gc, c, k > gr ? k / (k + gr * .5 + 1e-4) : .3 * k); gr = max(gr, k);
-          }
-          stone = mix(stone, gc * (.6 + .7 * g2.g), gr * (.80 + .2 * g1.r));
-
-          // --- snow, on whatever is high enough or far enough round the bottom
-          float cold = smoothstep(.80, .90, h + (g1.r - .5) * .10) + smoothstep(-.80, -.93, d.y + (g1.g - .5) * .12);
-          stone = mix(stone, vec3(.78, .84, .90), clamp(cold, 0., 1.) * uSnow * smoothstep(1.2, .4, steep));
-
-          base = mix(base, stone, rock); nrm = normalize(mix(nrm, nr, rock)); rgh = mix(rgh, .92, rock); met *= 1. - rock;
-
-          // --- water
-          float t = uTime;
-          vec4 w1 = rough(d + vec3(t * .00035, 0., t * .0002), uRad * .16), w2 = rough(d - vec3(0., t * .0003, t * .00025), uRad * .43);
-          float water = wetOn * smoothstep(.002, -.002, dh) * rock;
-          float deep = clamp(-dh * 7., 0., 1.);
-          vec3 sea = mix(uShallow, uDeep, 1. - pow(1. - deep, 2.2));
-          float surf = smoothstep(.5, .85, sin(dh * 420. + t * .9 + g1.r * 9.) * .5 + .5) * smoothstep(-.040, -.004, dh) * smoothstep(.35, .65, g2.r);
-          sea = mix(sea, vec3(.80, .86, .86), surf * .6);
-          vec3 nw = normalize(d + (vec3(w1.r, w2.g, w1.b) - .5) * mix(.03, .10, near) );
-          base = mix(base, sea, water); nrm = normalize(mix(nrm, nw, water)); rgh = mix(rgh, .22, water); met *= 1. - water;
-
-          // --- light
-          vec3 n = normalize(uTurn * nrm);
-          float cl = texture(uSkin, uCloudTurn * (n0 + uKeyDir * .05)).a;
-          float shade = 1. - .62 * smoothstep(1.02 - uCloud * .72, 1.30 - uCloud * .72, cl) * uAirAmt;
-          vec3 light = vec3(0.), spec = vec3(0.);
-          float shin = exp2(9.5 - 8.5 * rgh);
-          for (int i = 0; i < 2; i++) {
-            vec3 l = i == 0 ? uKeyDir : uSunDir, c = i == 0 ? uKey : uSun;
-            float wrap = smoothstep(-.10, .30, dot(n0, l));
-            float nl = max(dot(n, l), 0.) * wrap * (i == 0 ? mix(1., shade, .9) : shade);
-            light += c * nl;
-            vec3 hv = normalize(l + v);
-            spec += c * pow(max(dot(n, hv), 0.), shin) * (shin + 8.) * .03 * nl * (i == 0 ? 1. - water * .93 : 1.);
-          }
-          float up = n.y * .5 + .5;
-          vec3 fill = uFill * mix(vec3(1.25, .85, .55), vec3(.85, 1., 1.15), up) * (.55 + .45 * g1.b);
-          float fr = pow(1. - max(dot(n, v), 0.), 5.);
-          vec3 f0 = mix(vec3(.035), base, met);
-          vec3 c = base * (light * .318 + fill) * (1. - met * .6);
-          c += spec * mix(f0, vec3(1.), fr * .6) * (1. - rgh * .72);
-          c += hazeColor(reflect(-v, n)) * mix(f0, vec3(1.), fr) * mix(.25, 1.1, water) * (1. - rgh);
-          // The yard's roof lights, row after row of them, in the sea.
-          if (water > 0. && dot(uKey, vec3(1.)) > .01) {
-            vec3 rr = reflect(-v, normalize(uTurn * normalize(d + (vec3(w1.r, w2.g, w1.b) - .5) * .13 + (vec3(w2.b, w1.g, w2.r) - .5) * .05)));
-            float k = (640. - vWorld.y) / max(rr.y, .06); vec2 at = abs(fract((vWorld.xz + rr.xz * k) / vec2(150., 64.)) - .5);
-            float lamp = smoothstep(.17, .10, at.x) * smoothstep(.40, .30, at.y) * smoothstep(.06, .3, rr.y) * exp(-k * .0009);
-            c += uKey * vec3(1., .84, .6) * lamp * (.10 + fr) * water * (.5 + g2.r);
-          }
-          c += glow * uLamps;
-
-          // --- air, thicker towards the edge
-          float rim = pow(1. - max(dot(n0, v), 0.), 2.6);
-          float day = max(dot(n0, uKeyDir) * .75 + .35, 0.) * dot(uKey, vec3(.12)) + max(dot(n0, uSunDir) * .8 + .22, 0.) * dot(uSun, vec3(.13));
-          c = mix(c, uSkyCol * day, clamp(uAirAmt * (.10 + .80 * rim), 0., .92));
-          col = vec4(applyHaze(c, vWorld), 1.);
-        }`,
-    }));
-    this.ball.frustumCulled = false;
-    this.group.add(this.ball);
-
-    this.shell = new T.Mesh(cubeBall(Math.min(48, face)), new T.ShaderMaterial({
-      glslVersion: T.GLSL3, uniforms, transparent: true, depthWrite: false, side: T.DoubleSide,
-      vertexShader: `uniform float uRad; varying vec3 vD; varying vec3 vWorld; void main() { vD = position; vec4 w = modelMatrix * vec4(position * uRad * 1.075, 1.); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: `precision highp float; precision highp samplerCube; out vec4 col; varying vec3 vD; varying vec3 vWorld; ${SURFACE} ${HAZE}
-        float amount(vec3 d) {
-          vec3 q = uCloudTurn * d, w = pow(abs(q), vec3(4.)), p = q * 9.; w /= w.x + w.y + w.z;
-          float f = (texture(uGrunge, p.zy) * w.x + texture(uGrunge, p.xz) * w.y + texture(uGrunge, p.xy) * w.z).r;
-          p *= 4.7;
-          float f2 = (texture(uGrunge, p.zy) * w.x + texture(uGrunge, p.xz) * w.y + texture(uGrunge, p.xy) * w.z).g;
-          return texture(uSkin, q).a + (f - .5) * .20 + (f2 - .5) * .10;
-        }
-        void main() {
-          vec3 d = normalize(vD), v = normalize(cameraPosition - vWorld);
-          float lo = 1.04 - uCloud * .72, a = smoothstep(lo, lo + .26, amount(d));
-          float b = smoothstep(lo, lo + .26, amount(normalize(d + uKeyDir * .022)));
-          float facing = abs(dot(d, v));
-          float day = max(dot(d, uKeyDir) * .7 + .35, 0.), sun = smoothstep(-.12, .6, dot(d, uSunDir));
-          vec3 c = (uKey * day * (1. - .55 * b) + uSun * sun) * .30 + uFill * .9;
-          float thin = smoothstep(14., 60., length(cameraPosition - vWorld));
-          col = vec4(applyHaze(c, vWorld), a * uAirAmt * smoothstep(.0, .22, facing) * .94 * mix(.45, 1., thin));
-        }`,
-    }));
-    this.shell.renderOrder = 2;
-    this.shell.visible = false;
-    this.group.add(this.shell);
-
-    this.halo = new T.Mesh(cubeBall(24), new T.ShaderMaterial({
-      glslVersion: T.GLSL3, uniforms, transparent: true, depthWrite: false, side: T.BackSide, blending: T.AdditiveBlending,
-      vertexShader: `uniform float uRad; varying vec3 vWorld; varying vec3 vMid; void main() { vec4 w = modelMatrix * vec4(position * uRad * 1.32, 1.); vMid = modelMatrix[3].xyz; vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: `precision highp float; out vec4 col; varying vec3 vWorld; varying vec3 vMid; ${SURFACE.replace('samplerCube uLand', 'highp samplerCube uLand')} ${HAZE}
-        void main() {
-          vec3 v = normalize(vWorld - cameraPosition), m = vMid - cameraPosition;
-          float along = dot(m, v); vec3 p = cameraPosition + v * along - vMid; float s = length(vWorld - vMid) / (uRad * 1.32), b = length(p) / (uRad * s) - 1.;
-          float f = exp(-max(b, 0.) * 22.) * smoothstep(.31, .16, b);
-          vec3 n = normalize(p);
-          float day = max(dot(n, uKeyDir) * .7 + .45, 0.) * dot(uKey, vec3(.10)) + max(dot(n, uSunDir) * .8 + .3, 0.) * dot(uSun, vec3(.16));
-          vec3 c = mix(uSkyCol, vec3(.75, .85, 1.), exp(-max(b, 0.) * 60.) * .35) * f * day * uAirAmt;
-          float outside = smoothstep(1.0, 1.25, length(m) / (uRad * s));
-          col = vec4(c * outside * exp(-min(length(vWorld - cameraPosition), 1500.) * uHzD), 1.);
-        }`,
-    }));
-    this.halo.renderOrder = 1;
-    this.halo.visible = false;
-    this.group.add(this.halo);
-  }
-
-  /** Put the pattern for the mountains in. Only worth doing while they're still flat. */
-  setStyle(style) {
-    this.u.uTall.value = TALL[style];
-    this.baker.bake(this.landMap, 'land', this.seed, style, this.pole);
-  }
-
-  setDye(i) {
-    this.u.uDeep.value.set(...DYES[i].deep);
-    this.u.uShallow.value.set(...DYES[i].shallow);
-  }
-
-  /** Something starts growing around `dir` (in the world's own turning frame). */
-  sow(i, dir, shell, size) {
-    this.u.uSown.value[i].set(dir.x, dir.y, dir.z, size);
-    this.u.uSownA.value[i].set(...SHELLS[shell].a);
-    this.u.uSownB.value[i].set(...SHELLS[shell].b);
-  }
-
-  /** A direction in the yard, as the world sees it. */
-  own(v) {
-    return v.clone().applyAxisAngle(new T.Vector3(0, 1, 0), -this.turn);
-  }
-
-  update(dt, spin) {
-    this.turn += dt * spin;
-    this.drift += dt * (spin + 0.004);
-    this.ball.rotation.y = this.turn;
-    const m = new T.Matrix4();
-    this.u.uTurn.value.setFromMatrix4(m.makeRotationY(this.turn));
-    this.u.uCloudTurn.value.setFromMatrix4(m.makeRotationY(-this.drift));
-    this.shell.visible = this.u.uAirAmt.value > 0.01 && this.u.uCloud.value > 0.01;
-    this.halo.visible = this.u.uAirAmt.value > 0.01;
-  }
-}
-
-/** Sea level as the shape counts it, from the 0..1 on the wheel. */
-export const seaLevel = (wheel) => 0.16 + wheel * 0.42;
 
 // ---------------------------------------------------------------- moons
 
@@ -534,4 +918,3 @@ export function makeMoon(kind, size) {
   return g;
 }
 
-export const MIDDLE = new T.Vector3(0, PY, 0);

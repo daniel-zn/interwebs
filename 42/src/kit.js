@@ -195,10 +195,10 @@ export class Kit {
   }
 
   /** Everything so far, as a group with one mesh per material. */
-  build({ cast = true, receive = true } = {}) {
+  build({ cast = true, receive = true, mats = MATS } = {}) {
     const group = new T.Group();
     for (const mat of Object.keys(this.parts)) {
-      const m = new T.Mesh(this.geometry(mat), MATS[mat]);
+      const m = new T.Mesh(this.geometry(mat), mats[mat]);
       m.castShadow = cast && mat !== 'glass';
       m.receiveShadow = receive;
       if (mat === 'glass') m.renderOrder = 5;

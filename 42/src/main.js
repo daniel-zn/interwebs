@@ -1,14 +1,19 @@
 import * as T from '../vendor/three.js';
 import { Sound } from './audio.js';
 import { bleed } from './bleed.js';
+import { Person } from './people.js';
 import { Game } from './game.js';
 import { Picture, TIERS, guessTier, lit, makeMaterials } from './gfx.js';
 import { AIR } from './glsl.js';
 import { Input } from './input.js';
-import { Baker, LIGHT } from './planet.js';
+import { LIGHT } from './planet.js';
+import { PX } from './points.js';
 import { Sheet } from './signs.js';
 import { CURIOS, cleanName, suggestName } from './state.js';
+import { mul } from './sphere.js';
 import { UI } from './ui.js';
+import { U } from './layout.js';
+import { Yard } from './yard.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
@@ -30,12 +35,14 @@ const load = () => {
   }
 };
 
-/** What shiny things reflect: the hall, roughly. */
-function surroundings(renderer) {
+/** What shiny things reflect: the hall, roughly, or the open air. */
+function surroundings(renderer, outside) {
   const s = new T.Scene(), rt = new T.WebGLCubeRenderTarget(128, { type: T.HalfFloatType }), cam = new T.CubeCamera(0.1, 100, rt);
   s.add(new T.Mesh(new T.SphereGeometry(40, 24, 16), lit({
     side: T.BackSide,
-    fragment: `void main() { vec3 d = normalize(vOwn); vec3 c = hazeColor(d) * 1.9;
+    fragment: outside ? `void main() { vec3 d = normalize(vOwn); float u = max(d.y, 0.);
+      vec3 c = mix(vec3(.62, .74, .86), vec3(.10, .25, .55), pow(u, .45)) * 1.3; c = mix(c, vec3(.12, .13, .07), smoothstep(.02, -.06, d.y));
+      col = vec4(c, 1.); }` : `void main() { vec3 d = normalize(vOwn); vec3 c = hazeColor(d) * 1.9;
       vec2 g = vec2(atan(d.x, d.z) * 5., d.y * 9.); vec2 f = abs(fract(g) - .5);
       c += vec3(5., 3.1, 1.5) * smoothstep(.12, .06, max(f.x, f.y)) * smoothstep(.15, .4, d.y);
       c += vec3(.55, .30, .16) * smoothstep(.72, .80, -d.z) * 1.2;
@@ -66,16 +73,20 @@ async function start() {
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.toneMapping = T.NoToneMapping;
   renderer.info.autoReset = false;
-  makeMaterials();
-  const scene = new T.Scene(), camera = new T.PerspectiveCamera(68, 16 / 9, 0.12, 9000);
-  scene.environment = surroundings(renderer);
+  makeMaterials(tier);
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(68, 16 / 9, 0.12, 30000);
+  const indoors = surroundings(renderer), outdoors = surroundings(renderer, true);
+  scene.environment = indoors;
   scene.environmentIntensity = 0.62;
   const picture = new Picture(renderer, tier);
   const sound = new Sound(), ui = new UI();
   const input = new Input(canvas, { onAction: (kind, e) => act(kind, e), button: $('use') });
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let worlds = load();
-  const game = new Game({ scene, camera, baker: new Baker(renderer, tier.bake), tier, sheet: new Sheet(), sound, ui, calm, worlds });
+  const yard = new Yard(tier, indoors);
+  Person.tier = tierName;
+  const game = new Game({ renderer, scene, camera, yard, tier, sheet: new Sheet(), sound, ui, calm, worlds });
+  Object.assign(game, { indoors, outdoors });
 
   let paused = false, muted = false;
   const lock = () => {
@@ -206,44 +217,55 @@ async function start() {
     game.named(name);
   });
 
-  /** A portrait, taken from close by once it's outside. */
+  /** A portrait, taken from close by once it's outside, with the light coming from one side. */
   const shoot = () => {
-    const g0 = game.planet.group, p = g0.position, s = 2.15, home = [p.clone(), g0.scale.x], was = [camera.position.clone(), camera.quaternion.clone(), camera.fov, camera.aspect];
-    const o = picture.mOut.uniforms, exposure = o.exposure.value, hidden = [game.gallery.root, game.ride.rail, game.ride.cab, ...Object.values(game.crew).map((c) => c.g), ...game.yard.group.children.filter((c) => c !== game.yard.dome)].map((g) => [g, g.visible]);
+    const { planet, far, moon } = game, o = picture.mOut.uniforms, exposure = o.exposure.value;
+    const hidden = yard.group.children.filter((c) => c !== yard.dome && c !== moon).map((g) => [g, g.visible]), sun = LIGHT.uSunDir.value, home = yard.dome.position.clone();
     for (const [g] of hidden) g.visible = false;
-    // Well clear of the doors, with the moon beside it and the light coming from one side.
-    p.set(60, 270, -4400);
-    g0.scale.setScalar(s);
-    game.setMoon(0);
-    const sun = LIGHT.uSunDir.value, moon = game.moon ? game.moon.position.clone().sub(p).normalize() : new T.Vector3(0, 1, 0), dir = new T.Vector3(), best = { v: -9, d: new T.Vector3(0.5, 0.2, 0.85) };
-    for (let i = 0; i < 90; i++) {
-      dir.setFromSphericalCoords(1, 1.12 + (i % 3) * 0.16, i * 0.0698);
-      const across = Math.sqrt(Math.max(0, 1 - dir.dot(moon) ** 2)), v = Math.min(across, 0.97) * 1.6 - Math.abs(dir.dot(sun) - 0.62) + (dir.dot(moon) > 0 ? 0.05 : 0) + dir.z * 0.1;
+    if (moon) moon.visible = true;
+    // Well clear of the doors.
+    const mid = new T.Vector3(60, 270, -5200), at = moon ? moon.position.clone() : null;
+    // Somewhere that sees the half of it that was worked on, mostly lit.
+    const face = new T.Vector3(...planet.site.d), best = { v: -9, d: null }, dir = new T.Vector3();
+    for (let i = 0; i < 200; i++) {
+      dir.setFromSphericalCoords(1, 0.95 + (i % 5) * 0.14, i * 0.0943);
+      const v = Math.min(dir.dot(face), 0.80) * 1.2 - Math.abs(dir.dot(sun) - 0.66);
       if (v > best.v) Object.assign(best, { v, d: dir.clone() });
     }
-    const off = moon.clone().addScaledVector(best.d, -moon.dot(best.d)).multiplyScalar(105 * s);
-    camera.position.copy(p).add(off).addScaledVector(best.d, 1150 * s);
-    camera.lookAt(p.clone().add(off));
-    camera.fov = 46;
-    camera.aspect = picture.W / picture.H;
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
-    game.yard.dome.position.copy(camera.position);
-    picture.render(scene, camera);
-    const out = $('portrait'), g = out.getContext('2d'), side = Math.min(canvas.width, canvas.height);
-    g.drawImage(canvas, (canvas.width - side) / 2, (canvas.height - side) / 2, side, side, 0, 0, out.width, out.height);
+    const d = best.d, cam = new T.PerspectiveCamera(40, picture.W / picture.H, 0.5, 14000), right = new T.Vector3(0, 1, 0).cross(d).normalize(), up = d.clone().cross(right);
+    if (moon) moon.position.copy(mid).addScaledVector(right, 290).addScaledVector(up, 250).addScaledVector(d, -60);
+    cam.position.copy(mid).addScaledVector(d, 1160);
+    cam.up.copy(up);
+    cam.lookAt(mid);
+    cam.updateMatrixWorld();
+    const keep = [far.camera.quaternion.clone(), far.camera.near, far.camera.far, far.camera.fov, far.camera.aspect], eye = mul([d.x, d.y, d.z], 1160 * U);
+    LIGHT.uSun.value.setRGB(4.2, 3.9, 3.5);
+    LIGHT.uKey.value.setRGB(0, 0, 0);
+    LIGHT.uFill.value.setRGB(0.02, 0.03, 0.045);
+    planet.look(eye, [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 99);
+    planet.look(eye, [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 99);
+    Object.assign(far.camera, { near: 700 * U, far: 1600 * U, fov: cam.fov, aspect: cam.aspect });
+    far.camera.quaternion.copy(cam.quaternion);
+    far.camera.updateProjectionMatrix();
+    far.camera.updateMatrixWorld();
+    yard.dome.position.copy(cam.position);
+    const layers = game.layers();
+    layers[0].camera = cam;
+    layers[0].before = () => (AIR.uHzD.value = 0);
+    layers.length = 2;
+    PX.value = picture.H / (2 * Math.tan(cam.fov * Math.PI / 360));
+    o.exposure.value = 1.15;
+    picture.render(layers);
+    const out = $('portrait'), g = out.getContext('2d'), s = Math.min(canvas.width, canvas.height);
+    g.drawImage(canvas, (canvas.width - s) / 2, (canvas.height - s) / 2, s, s, 0, 0, out.width, out.height);
     for (const [q, v] of hidden) q.visible = v;
-    p.copy(home[0]);
-    g0.scale.setScalar(home[1]);
-    game.setMoon(0);
-    camera.position.copy(was[0]);
-    camera.quaternion.copy(was[1]);
-    camera.fov = was[2];
-    camera.aspect = was[3];
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
-    game.yard.dome.position.copy(camera.position);
+    if (moon) moon.position.copy(at);
+    yard.dome.position.copy(home);
+    far.camera.quaternion.copy(keep[0]);
+    [far.camera.near, far.camera.far, far.camera.fov, far.camera.aspect] = keep.slice(1);
     o.exposure.value = exposure;
+    game.launch(0);
+    game.look(99);
   };
   game.onEnd = () => {
     const w = game.shift.world, rows = game.shift.describe();
@@ -312,7 +334,7 @@ async function start() {
     picture.resize(w, h, devicePixelRatio || 1);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    game.px = picture.H / (2 * Math.tan(camera.fov * Math.PI / 360));
+    PX.value = picture.H / (2 * Math.tan(camera.fov * Math.PI / 360));
   };
   const paintEdges = bleed(canvas);
   function draw() {
@@ -327,7 +349,7 @@ async function start() {
       shoot();
     }
     renderer.shadowMap.enabled = true;
-    picture.render(scene, camera);
+    picture.render(game.layers());
     paintEdges();
   }
   // If frames take too long, draw fewer pixels; if they're easy, go back up a little.
@@ -358,7 +380,7 @@ async function start() {
   }
   // For tests and screenshots: stop the clock and step by hand.
   window.slip42 = {
-    game, picture, input, renderer, scene, camera, tierName, AIR,
+    game, picture, input, renderer, scene, camera, yard, tierName, AIR,
     step(seconds, dt = 1 / 30) {
       manual = true;
       for (let t = 0; t < seconds - 1e-6; t += dt) game.update(dt, input.read(dt));
@@ -377,16 +399,23 @@ async function start() {
     $('menu').hidden = false;
     game.skipTo(query.get('job'));
   }
-  // Compile everything before the curtain goes up, so nothing stutters later: the pole, the stray and the rest included.
-  const early = [game.cloud.g, game.shell, game.cloud.rain, ...Object.values(game.crew).map((c) => c.g), game.planet.shell, game.planet.halo].map((o) => [o, o.visible]);
+  // Compile everything before the curtain goes up, so nothing stutters later: the ground, the stray and the rest included.
+  const early = [game.cloud.g, game.shell, game.cloud.rain, ...Object.values(game.crew).map((c) => c.g), game.meadow.g, ...yard.jets].map((o) => [o, o.visible]);
   for (const [o] of early) o.visible = true;
   if (!game.top.built) game.top.build(game.shift.world);
   game.top.g.visible = true;
-  renderer.compile(scene, camera);
+  for (const l of game.layers()) {
+    l.before();
+    for (const m of game.planet.ground.children) m.visible = m.userData.k === game.planet.range[1];
+    renderer.compile(l.scene, l.camera);
+  }
   for (const [o, v] of early) o.visible = v;
   game.top.clear();
   game.update(1 / 60, input.read(1 / 60));
   draw();
+  // Dunnock's the first person you see, so it's worth hanging on a moment. The rest arrive while you're reading the sign.
+  await Promise.race([game.crew.dunnock.ready, new Promise((ok) => setTimeout(ok, 6000))]);
+  Person.warm(renderer, scene, camera).catch((e) => console.warn(e));
   document.body.classList.remove('loading');
   requestAnimationFrame(loop);
 }

@@ -1,11 +1,18 @@
-// The hall. It's 1.3 km across and nobody has reported back on the length. Ribs, roof, doors, cranes,
-// the slips on either side with other people's worlds on them, and what's outside.
+// The hall. It has five full-size worlds in it that anybody has counted, and nobody has reported back on
+// the length. Ribs, roof, doors, the slips on either side, and what's outside. All of it is measured in
+// yard units, twenty-one kilometres each: a rib is as thick as a county, and every speck of light on the
+// walls is somebody's whole town with the kettle on.
 import * as T from '../vendor/three.js';
-import { AIR, NOISE } from './glsl.js';
-import { MATS, lit, rng } from './gfx.js';
+import { AIR, HAZE, LAMPS, NOISE } from './glsl.js';
+import { FAR, lit, rng } from './gfx.js';
 import { DOOR, HALL, PY, R, SLIP } from './layout.js';
 import { C, Kit } from './kit.js';
-import { LIGHT, Planet, makeMoon } from './planet.js';
+import { KEY, KEYRGB, LIGHT, makeMoon } from './planet.js';
+import { points } from './points.js';
+import { DYES, SHELLS } from './state.js';
+
+/** The lamps over the other slips stay on when ours goes off. */
+const OTHERS = { value: new T.Color(...KEYRGB) };
 
 const SPACE = /* glsl */`
 vec3 stars(vec3 d) {
@@ -45,13 +52,19 @@ const numeral = (text) => {
 };
 
 export class Yard {
-  constructor(scene, baker, tier) {
-    this.scene = scene;
+  constructor(tier, environment) {
+    this.scene = new T.Scene();
+    this.scene.environment = environment;
+    this.scene.environmentIntensity = 0.5;
     this.group = new T.Group();
-    scene.add(this.group);
+    this.scene.add(this.group);
     this.open = 0;
     this.time = 0;
     this.fill = 0;
+    this.key = new T.DirectionalLight(0xffe2ba, 2.4);
+    this.key.position.copy(KEY).multiplyScalar(100);
+    this.fillIn = new T.HemisphereLight(0x8fb6c8, 0x6a4a30, 0.5);
+    this.scene.add(this.key, this.fillIn);
     this.sky();
     this.shell();
     this.doors();
@@ -59,15 +72,14 @@ export class Yard {
     this.piers();
     this.arch();
     this.cradle();
-    this.cranes();
+    this.lifts_();
     this.traffic(tier);
     this.beams();
-    this.neighbours(baker, tier);
-    this.dust(tier.dust);
+    this.neighbours();
   }
 
   sky() {
-    this.dome = new T.Mesh(new T.SphereGeometry(6500, 32, 20), lit({
+    this.dome = new T.Mesh(new T.SphereGeometry(9000, 32, 20), lit({
       side: T.BackSide, depthWrite: false,
       fragment: `${NOISE} ${SPACE}
         void main() {
@@ -94,33 +106,25 @@ export class Yard {
       fragment: `${NOISE}
         uniform vec3 uKeyDir, uKey, uFill, uSunDir, uSun;
         float line(float x, float every, float w) { float f = abs(fract(x / every - .5) - .5) * every; float a = fwidth(x); return smoothstep(w + a, w - a * .5, f) * min(1., w * 2. / max(a, 1e-3)); }
-        // Lit windows: one cell in so many, some of them flickering out for the night.
-        vec3 windows(vec2 q, vec2 cell, float few, float far) {
-          vec2 i = floor(q / cell), f = fract(q / cell);
-          vec3 h = hash33(ivec3(ivec2(i), 7));
-          float on = step(few, h.x) * step(.03, fract(h.y * 9.7 + uTime * .0021));
-          vec2 e = smoothstep(vec2(.16, .22), vec2(.24, .32), f) * smoothstep(vec2(.84, .78), vec2(.76, .68), f);
-          vec3 c = mix(vec3(1., .56, .22), vec3(.62, .86, 1.), step(.86, h.z));
-          return c * on * mix(e.x * e.y, .26, far) * (.5 + 1.3 * h.y);
-        }
+        ${LAMPS}
         void main() {
-          float dist = length(vWorld - cameraPosition), far = smoothstep(350., 1300., dist);
+          float dist = length(vWorld - cameraPosition);
           vec3 v = normalize(cameraPosition - vWorld);
           ${fragment}
           col = vec4(applyHaze(c, vWorld), 1.);
         }`,
     });
     const L = 9000;
-    const back = new T.Mesh(new T.PlaneGeometry(L, 620), wall(`
+    const back = new T.Mesh(new T.PlaneGeometry(L, 720), wall(`
       vec2 q = vWorld.xy;
       float t = gn(vec3(q * .02, 1.)) * .5 + .5;
       vec3 c = mix(vec3(.050, .068, .066), vec3(.085, .080, .064), t);
       c *= 1. - .5 * line(q.x, 25., .5) - .4 * line(q.y, 25., .5);
       c += vec3(.03, .034, .03) * line(q.x, 125., 5.);
-      float deck = step(.5, fract(q.y / 75. + .1));
-      c += windows(q, vec2(7., 5.), .78 + .16 * deck, far) * 1.05 * uLamps;
-      c += vec3(1., .5, .16) * line(q.y - 6., 75., .5) * .8 * uLamps;`));
-    back.position.set(0, -20, HALL.back);
+      c *= 1. - .25 * line(q.x, 5., .12) - .25 * line(q.y, 5., .12);
+      c += towns(q, .5 + .5 * line(q.y - 6., 75., 9.)) * uLamps;
+      c += vec3(1., .5, .16) * line(q.y - 6., 75., .10) * 1.1 * uLamps;`));
+    back.position.set(0, 30, HALL.back + 2);
     back.rotation.y = Math.PI;
     const front = [];
     const mat = wall(`
@@ -129,7 +133,8 @@ export class Yard {
       vec3 c = mix(vec3(.055, .064, .070), vec3(.085, .074, .060), t);
       c *= 1. - .45 * line(q.x, 31.25, .7) - .45 * line(q.y, 40., .7);
       c += vec3(.05, .036, .012) * line(q.x - 125., 250., 10.) * step(.5, fract((q.x + q.y) / 26.));
-      c += windows(q, vec2(11., 8.), .82, far) * 1.1 * uLamps;`);
+      c *= 1. - .25 * line(q.x, 6.25, .15) - .25 * line(q.y, 8., .15);
+      c += towns(q, .35 + .65 * line(q.x, 31.25, 3.)) * uLamps;`);
     for (let k = -3; k <= 2; k++) {
       const m = new T.Mesh(new T.PlaneGeometry(SLIP - DOOR.w, HALL.roof - HALL.floor + 40), mat);
       m.position.set((k + 0.5) * SLIP, (HALL.roof + HALL.floor) / 2, DOOR.z);
@@ -148,9 +153,10 @@ export class Yard {
       c += vec3(.55, .32, .06) * smoothstep(3., 1.5, abs(slip - 242.)) * step(.5, fract((q.x + q.y) / 18.)) * .55;
       c += vec3(.16) * smoothstep(2.4, 1.2, abs(slip - 150.));
       c *= 1. - .35 * line(q.x, 50., .4) - .35 * line(q.y, 50., .4);
-      c += windows(q + 3., vec2(23., 31.), .86, far) * (1. - pit) * .8 * uLamps;
-      c += vec3(1., .52, .18) * line(q.y, 62.5, .9) * line(q.x, 25., 1.6) * 2.2 * uLamps * (1. - pit * .4);
-      c += vec3(.5, .9, 1.) * smoothstep(1.6, .6, abs(slip - 226.)) * line(q.y + uTime * 26., 40., 5.) * 1.3 * uLamps;
+      c *= 1. - .2 * line(q.x, 10., .15) - .2 * line(q.y, 10., .15);
+      c += towns(q + 3., .3 + .7 * line(q.y, 62.5, 6.)) * (1. - pit * .7) * uLamps;
+      c += vec3(1., .52, .18) * line(q.y, 62.5, .12) * 1.2 * uLamps * (1. - pit * .4);
+      c += vec3(.5, .9, 1.) * smoothstep(1.6, .6, abs(slip - 226.)) * line(q.y + uTime * .8, 40., 1.5) * .8 * uLamps;
       c += hazeColor(reflect(-v, vec3(0., 1., 0.))) * .22 * smoothstep(.45, .7, w);`));
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, HALL.floor, (HALL.back + DOOR.z) / 2);
@@ -166,14 +172,17 @@ export class Yard {
     g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
     g.setIndex(idx);
     g.computeVertexNormals();
+    // Measured along the curve, or the steep part by the back wall has the same z all the way up.
     const roof = new T.Mesh(g, wall(`
-      vec2 q = vWorld.xz;
+      vec2 q = vec2(vWorld.x, 655. * atan(vWorld.y - 245., vWorld.z + 80.));
       float t = gn(vec3(q * .01, 6.)) * .5 + .5;
       vec3 c = mix(vec3(.030, .042, .050), vec3(.055, .056, .052), t);
       c *= 1. - .5 * line(q.x, 31.25, .8) - .4 * line(q.y, 31.25, .8);
       // Glazing, some of it clean.
       float bay = step(.60, fract(q.y / 210. + .22)) * step(.12, fract(q.x / 125.)) * step(fract(q.x / 125.), .88);
       vec3 h = hash33(ivec3(ivec2(floor(q / vec2(15.625, 14.))), 3));
+      c *= 1. - .3 * line(q.x, 3.90625, .10) - .3 * line(q.y, 3.5, .10);
+      c += towns(q, .12 + .5 * line(q.x, 125., 9.)) * .8 * uLamps;
       c += bay * mix(vec3(.10, .25, .32), vec3(.22, .40, .44), h.x) * (.35 + .75 * h.y) * (1. - .7 * line(q.x, 15.625, .5)) * (1. - .7 * line(q.y, 14., .5)) * 1.25;`));
     this.group.add(back, ...front, lintel, sill, floor, roof);
   }
@@ -204,7 +213,7 @@ export class Yard {
       k.bar([-7, c[1], c[2]], [7, d[1], d[2]], 2, C.dkmint, { square: true, rough: 0.7, metal: 0.4 });
     }
     const rib = k.geometry('plain'), n = 49;
-    const m = new T.InstancedMesh(rib, MATS.plain, n), M = new T.Matrix4();
+    const m = new T.InstancedMesh(rib, FAR.plain, n), M = new T.Matrix4();
     for (let i = 0; i < n; i++) m.setMatrixAt(i, M.makeTranslation((i - (n - 1) / 2) * 125, 0, 0));
     m.frustumCulled = false;
     this.group.add(m);
@@ -213,36 +222,12 @@ export class Yard {
     const lamps = [];
     for (let i = 0; i < n; i++) for (let j = 1; j < 22; j += 2) {
       const p = at(j, 36);
-      lamps.push([(i - (n - 1) / 2) * 125, p[1], p[2], 13, 1, 0.62, 0.28]);
+      for (let q = -3; q <= 3; q++) lamps.push([(i - (n - 1) / 2) * 125 + (q % 2) * 7, p[1] + (q * 7 % 5) * 0.8, p[2] + q * 5.6, q ? 1.1 : 3.4, 1, 0.62 + (q & 1) * 0.12, 0.28]);
     }
     for (let k2 = -2; k2 <= 2; k2++) {
-      for (let j = 0; j <= 10; j++) for (const s of [-1, 1]) lamps.push([k2 * SLIP + s * (DOOR.w / 2 + 12), DOOR.lo + j * 86, DOOR.z + 12, 11, 1, 0.18, 0.08]);
+      for (let j = 0; j <= 10; j++) for (const s of [-1, 1]) lamps.push([k2 * SLIP + s * (DOOR.w / 2 + 12), DOOR.lo + j * 86, DOOR.z + 12, 6, 1, 0.18, 0.08]);
     }
-    this.group.add(this.points(lamps));
-  }
-
-  /** Lamps too far away to be anything but a light. Each is [x, y, z, size, r, g, b]. */
-  points(list, more = '') {
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute(list.flatMap((l) => l.slice(0, 3)), 3));
-    g.setAttribute('size', new T.Float32BufferAttribute(list.map((l) => l[3]), 1));
-    g.setAttribute('tone', new T.Float32BufferAttribute(list.flatMap((l) => l.slice(4, 7)), 3));
-    const p = new T.Points(g, new T.ShaderMaterial({
-      glslVersion: T.GLSL3, uniforms: { ...AIR, uPx: { value: 900 } }, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
-      vertexShader: `attribute float size; attribute vec3 tone; varying vec3 vC; uniform float uPx, uHzD, uLamps, uTime;
-        void main() {
-          vec3 p = position; ${more}
-          vec4 m = modelViewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * m;
-          float d = -m.z, s = size * uPx / max(d, 1.);
-          gl_PointSize = clamp(s, 2., 90.);
-          vC = tone * uLamps * exp(-d * uHzD * .8) * min(1., s * s / 4. + .15) * 2.6;
-        }`,
-      fragmentShader: 'precision highp float; out vec4 col; varying vec3 vC; void main() { float r = length(gl_PointCoord - .5) * 2.; col = vec4(vC * (smoothstep(.34, .1, r) * 2. + pow(max(1. - r, 0.), 3.) * .5), 1.); }',
-    }));
-    p.frustumCulled = false;
-    p.renderOrder = 3;
-    (this.sprites ??= []).push(p);
-    return p;
+    this.group.add(points(lamps));
   }
 
   doors() {
@@ -252,7 +237,7 @@ export class Yard {
       [0, 1].forEach((side) => {
         const m = new T.Mesh(new T.BoxGeometry(w, h, 16), lit({
           uniforms: { ...LIGHT, uNum: { value: numeral(text[side]) } },
-          fragment: `${NOISE} uniform sampler2D uNum; uniform vec3 uKeyDir, uKey;
+          fragment: `${NOISE} ${LAMPS} uniform sampler2D uNum; uniform vec3 uKeyDir, uKey;
             float line(float x, float every, float w) { float f = abs(fract(x / every - .5) - .5) * every; float a = fwidth(x); return smoothstep(w + a, w - a * .5, f) * min(1., w * 2. / max(a, 1e-3)); }
             void main() {
               vec2 q = vOwn.xy;
@@ -261,12 +246,13 @@ export class Yard {
               vec2 u = vec2(q.x / ${w}. + .5, q.y / ${w}. + .5 );
               float n = texture(uNum, clamp(u, 0., 1.)).r;
               c = mix(c, vec3(.62, .57, .44) * (.6 + .5 * s), smoothstep(.35, .6, n) * (.72 + .28 * smoothstep(.3, .5, gn(vec3(q * .05, 9.)) * .5 + .5)));
-              c *= 1. - .5 * line(q.x, 62.5, 1.2) - .4 * line(q.y, 61.4, 1.2);
+              c *= (1. - .5 * line(q.x, 62.5, 1.2) - .4 * line(q.y, 61.4, 1.2)) * (1. - .22 * line(q.x, 7.8125, .15) - .22 * line(q.y, 7.675, .15));
               float hz = smoothstep(-${(h / 2 - 46).toFixed(1)}, -${(h / 2 - 44).toFixed(1)}, -q.y * -1.);
               c = mix(mix(vec3(.45, .28, .03), vec3(.02), step(.5, fract((q.x + q.y) / 44.))) * (.6 + .5 * s), c, hz);
               float light = .42 + .30 * smoothstep(-300., 400., vWorld.y);
               if (abs(vN.x) > .5) { c = vec3(.5, .55, .6) * uOpen; light = 1.; }
-              col = vec4(applyHaze(c * light, vWorld), 1.);
+              c = c * light + towns(q, .25 + .5 * line(q.y, 61.4, 5.)) * .8 * uLamps * step(.5, abs(vN.z));
+              col = vec4(applyHaze(c, vWorld), 1.);
             }`,
         }));
         m.position.set(k * SLIP + (side ? w / 2 : -w / 2), (DOOR.hi + DOOR.lo) / 2, DOOR.z + (k ? 6 : 24));
@@ -292,7 +278,7 @@ export class Yard {
     }
     const g = k.geometry('plain'), spots = [];
     for (const i of [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5]) for (const z of [330, -330]) spots.push([i * SLIP, z]);
-    const m = new T.InstancedMesh(g, MATS.plain, spots.length), M = new T.Matrix4();
+    const m = new T.InstancedMesh(g, FAR.plain, spots.length), M = new T.Matrix4();
     spots.forEach(([x, z], i) => m.setMatrixAt(i, M.makeTranslation(x, 0, z)));
     m.frustumCulled = false;
     this.group.add(m);
@@ -333,7 +319,10 @@ export class Yard {
       }
       k.bar(P(a, rad, -11), P(a, rad, 11), 1.6, C.red, { square: true, ...o });
       k.bar(P(a, rad + 20, -11), P(b, rad + 20, 11), 1.6, C.red, { square: true, ...o, dark: 0.8 });
-      if (i % 2 === 0) lamps.push([...P(a, rad - 4, 12), 6, 1, 0.66, 0.3], [...P(a, rad + 24, 12), 5, 1, 0.8, 0.5]);
+      for (let q = 0; q < 6; q++) {
+        const c = a + (b - a) * q / 6;
+        lamps.push([...P(c, rad - 2.4, 12), q ? 0.7 : 2, 1, 0.66, 0.3], [...P(c, rad + 22.4, 12), q ? 0.6 : 1.6, 1, 0.8, 0.5]);
+      }
       if (i % 9 === 4) k.box(16, 8, 18, ...P(a, rad + 10), C.cream, { rz: a - Math.PI / 2, ...o, dark: 0.7 });
     }
     for (const s of [-1, 1]) {
@@ -365,8 +354,8 @@ export class Yard {
       this.group.add(j);
     }
     k.pipe(Array.from({ length: 24 }, (_, i) => P(from + (to - from) * i / 23, rad + 30)), 6, C.copper, { along: 120, seg: 10, rough: 0.45, metal: 0.8 });
-    const g = k.build({ cast: false, receive: false });
-    this.group.add(g, this.points(lamps));
+    const g = k.build({ cast: false, receive: false, mats: FAR });
+    this.group.add(g, points(lamps));
   }
 
   cradle() {
@@ -385,76 +374,58 @@ export class Yard {
       k.box(22, 14, 420, x, base + 3, 0, C.iron, { ...o, bevel: 1.2 });
       for (let z = -190; z <= 190; z += 38) k.cyl(7, 26, x, base + 7, z, C.steel, { lie: 'x', rough: 0.4, metal: 0.7 });
     }
-    this.bogie = k.build({ cast: false, receive: false });
+    this.bogie = k.build({ cast: false, receive: false, mats: FAR });
     this.group.add(this.bogie);
   }
 
-  cranes() {
+  /** The next bits of crust, coming along on chains: each about the size of Peru. */
+  lifts_() {
     this.lifts = [];
-    const rock = new T.IcosahedronGeometry(1, 3), p = rock.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), h = Math.max(0, y), n = Math.sin(x * 9.1 + z * 3.7) * Math.cos(z * 8.3 - x * 2.2) * 0.14;
-      const s = 1 - h * 0.78;
-      p.setXYZ(i, x * s * (1 + n), y < 0 ? y * 0.34 : y * 1.35 + n * h * 1.6, z * s * (1 - n));
-    }
-    const faceted = rock.index ? rock.toNonIndexed() : rock;
-    faceted.computeVertexNormals();
-    const make = (x0, x1, z, drop, speed, kind) => {
-      const k = new Kit(), o = { rough: 0.6, metal: 0.4 };
-      for (const s of [-9, 9]) k.box(6, 14, 1240, s, 545, -110, C.yellow, { ...o, bevel: 0.6, dark: 0.7 });
-      k.box(34, 16, 34, 0, 532, z, C.cream, { ...o, dark: 0.7 });
-      k.box(12, 7, 1, 0, 536, z + 17.3, C.lamp, { glow: 1.6 });
-      for (const s of [-7, 7]) k.bar([s, 540, z], [s, drop + 40, z], 0.5, C.black, { seg: 5 });
-      k.box(20, 5, 5, 0, drop + 36, z, C.yellow, o);
-      for (const s of [-1, 1]) k.bar([s * 8, drop + 36, z], [s * 26, drop + 6, z], 0.4, C.black, { seg: 5 });
-      if (kind === 'hill') {
-        k.add(faceted, 0, drop, z, 0x6d6054, { s: [38, 34, 34], rough: 0.95 });
-        k.add(faceted, 14, drop, z + 6, 0xd9e0e2, { s: [15, 22, 13], y: 10, rough: 0.8 });
-        k.box(74, 2, 60, 0, drop - 13, z, C.wood, { ...o, metal: 0 });
-      } else if (kind === 'ring') {
-        for (let i = 0; i < 3; i++) k.ring(20 + i * 6, 1.6, 0, drop - 8, z, [0xcdb68a, 0x9a7e58, 0xe2d3b0][i], { rx: Math.PI / 2, s: [1, 1, 0.3], seg: 48, rough: 0.8 });
-      } else {
-        k.box(58, 44, 16, 0, drop - 40, z, 0x8a5a3c, { bevel: 2, rough: 0.95 });
-        for (let i = 0; i < 5; i++) k.box(59, 4, 17, 0, drop - 36 + i * 8.4, z, [0xb98a5a, 0x5c3b2a, 0xcaa77a, 0x7a4a34, 0xa06c48][i], { rough: 0.95 });
-        k.box(60, 3, 18, 0, drop + 4, z, 0x4e7a3c, { rough: 0.95 });
+    const slab = (seed) => {
+      const g = new T.CylinderGeometry(1, 0.94, 1, 40, 5), p = g.attributes.position, q = rng(seed), lobes = Array.from({ length: 5 }, () => [q() * 6.28, q()]);
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), r = 1 + lobes.reduce((t, [o, k], j) => t + Math.sin(a * (j + 2) + o) * k * 0.09, 0), d = x * x + z * z;
+        p.setXYZ(i, x * r, y - d * 1.1, z * r);
       }
-      const g = k.build({ cast: false, receive: false });
+      g.computeVertexNormals();
+      return g;
+    };
+    const make = (x0, x1, z, drop, speed, size, seed) => {
+      const k = new Kit(), o = { rough: 0.85, metal: 0.25 }, lamps = [], q = rng(seed + 50);
+      k.add(slab(seed), 0, drop, z, 0x5a2c1e, { ...o, s: [size, 5, size * 0.72] });
+      k.add(slab(seed), 0, drop + 2.6, z, 0x6e5a48, { ...o, s: [size * 0.97, 1.4, size * 0.70] });
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) k.bar([a * size * 0.62, drop - 1, z + b * size * 0.42], [a * 3, drop + 62, z + b * 3], 0.22, C.black, { seg: 5 });
+      for (const c of [-3, 3]) k.bar([c, drop + 62, z], [c, 640, z], 0.35, C.black, { seg: 5 });
+      k.box(12, 4, 12, 0, drop + 60, z, C.yellow, { ...o, dark: 0.7 });
+      for (let i = 0; i < 70; i++) {
+        const a = q() * 6.28, m = Math.sqrt(q()) * 0.9;
+        lamps.push([Math.cos(a) * m * size, drop + 3.6 - m * m * 5, z + Math.sin(a) * m * size * 0.7, 0.5 + q() * 0.5, 1, 0.7, 0.36]);
+      }
+      const g = k.build({ cast: false, receive: false, mats: FAR });
+      g.add(points(lamps));
       this.group.add(g);
       this.lifts.push({ g, x0, x1, speed, t: Math.abs(x0 % 7) / 7 });
     };
-    make(-1180, -430, 330, 175, 0.011, 'hill');
-    make(430, 1150, 300, 205, 0.013, 'cliff');
-    make(1500, 2300, 200, 190, 0.010, 'ring');
-    make(-2300, -1500, 260, 150, 0.009, 'cliff');
+    make(-900, -420, 60, 452, 0.0021, 46, 3);
+    make(330, 1000, -170, 470, 0.0017, 60, 8);
+    make(1400, 2100, 100, 430, 0.0015, 52, 5);
+    make(-2100, -1400, 40, 440, 0.0016, 58, 11);
   }
 
-  /** Trams on the viaducts, and the odd lamp going home. */
+  /** Things going along the viaducts. From here it takes them all shift to get anywhere. */
   traffic(tier) {
-    const k = new Kit();
-    for (const [y, z] of [[-150, -560], [-90, 505], [120, -690], [250, 520]]) {
-      k.box(8000, 3, 10, 0, y - 4, z, C.iron, { bevel: 0.2, metal: 0.4 });
-      for (let x = -3900; x < 3900; x += 78) k.box(3, 14, 6, x, y - 18, z, C.iron, { bevel: 0.2, metal: 0.4 });
+    const k = new Kit(), lines = [[-150, -560], [-90, 505], [120, -690], [250, 520]];
+    for (const [y, z] of lines) {
+      k.box(8000, 1.2, 3, 0, y - 3, z, C.iron, { bevel: 0.2, metal: 0.4 });
+      for (let x = -3900; x < 3900; x += 39) k.box(0.9, 9, 1.6, x, y - 12, z, C.iron, { bevel: 0.2, metal: 0.4 });
     }
-    this.group.add(k.build({ cast: false, receive: false }));
-    const cars = [], r = rng(4);
-    for (const [y, z] of [[-150, -560], [-90, 505], [120, -690], [250, 520]]) {
-      for (let t = 0; t < 9; t++) {
-        const x = r() * 7000 - 3500, dir = r() < 0.5 ? -1 : 1, v = dir * (16 + r() * 14), n = 3 + Math.floor(r() * 5);
-        for (let i = 0; i < n; i++) cars.push([x + i * 15, y, z, v]);
-      }
+    this.group.add(k.build({ cast: false, receive: false, mats: FAR }));
+    const r = rng(4), n = tier.name === 'low' ? 200 : 700, cars = [];
+    for (let i = 0; i < n; i++) {
+      const [y, z] = lines[i % 4], back = r() < 0.5;
+      cars.push([r() * 7000 - 3500, y + (back ? 0.4 : -0.4), z + (back ? 1 : -1), 0.5 + r() * 0.5, 1, back ? 0.80 : 0.34, back ? 0.52 : 0.14]);
     }
-    const kk = new Kit();
-    kk.box(13.5, 5, 5, 0, 0, 0, C.cream, { bevel: 0.8 }).box(12, 2, 5.2, 0, 2.2, 0, C.lamp, { glow: 1.7 });
-    this.cars = { list: cars, mesh: new T.InstancedMesh(kk.geometry('plain'), MATS.plain, cars.length) };
-    this.cars.mesh.frustumCulled = false;
-    this.group.add(this.cars.mesh);
-    // Lanterns on the far gantries, walking.
-    const men = [];
-    for (let i = 0; i < 260 * tier.far; i++) {
-      const lvl = [-150, -90, 120, 250, 20, 320][Math.floor(r() * 6)];
-      men.push([r() * 5200 - 2600, lvl + 3, r() < 0.5 ? 530 - r() * 30 : -740 + r() * 120, 3.2, 1, 0.78, 0.45]);
-    }
-    this.group.add(this.points(men, 'p.x += sin(uTime * .05 + position.x) * 40.;'));
+    this.group.add(points(cars, 'float s_ = position.z - floor(position.z / 5.) * 5. > 2. ? 1. : -1.; p.x = mod(p.x + 3900. + s_ * uTime * (1.2 + size), 7800.) - 3900.;'));
   }
 
   beams() {
@@ -467,102 +438,104 @@ export class Yard {
     });
     this.beamMat = m;
     const lamps = [];
-    for (const [x, y, z, tx, ty, tz] of [[-430, 560, 330, -90, 220, 60], [-150, 600, 420, -40, 250, 90], [160, 600, 420, 60, 240, 100], [440, 560, 330, 110, 200, 50], [-520, 380, 430, -170, 60, 120], [540, 380, 420, 180, 60, 110]]) {
+    for (const [x, y, z, tx, ty, tz] of [[-430, 600, -120, -120, 300, -190], [-170, 640, -60, -30, 330, -140], [210, 640, -60, 70, 330, -130], [470, 600, -140, 130, 290, -200], [-860, 600, 60, -640, -120, 40], [880, 600, 40, 660, -120, 60]]) {
       const a = new T.Vector3(x, y, z), b = new T.Vector3(tx, ty, tz), d = b.clone().sub(a), l = d.length();
       const c = new T.Mesh(new T.CylinderGeometry(7, 78, l, 40, 1, true), m);
       c.position.copy(a).add(b).multiplyScalar(0.5);
       c.quaternion.setFromUnitVectors(new T.Vector3(0, -1, 0), d.normalize());
       c.renderOrder = 6;
       this.group.add(c);
-      lamps.push([x, y, z, 60, 1.6, 1.3, 0.9]);
+      lamps.push([x, y, z, 26, 1.6, 1.3, 0.9]);
     }
-    this.group.add(this.points(lamps));
+    this.group.add(points(lamps));
   }
 
-  neighbours(baker, tier) {
+  /** Other people's worlds, seen from too far off to need more than one ball each. */
+  neighbours() {
+    const add = (k, radius, o) => {
+      const g = new T.Group(), m = new T.Mesh(o.square ? new T.BoxGeometry(1.62, 1.62, 1.62, 24, 24, 24) : new T.SphereGeometry(1, 96, 64), new T.ShaderMaterial({
+        glslVersion: T.GLSL3, uniforms: {
+          ...AIR, ...LIGHT, uKey: OTHERS, uSeed: { value: o.seed }, uSea: { value: o.sea ?? 0 }, uAirAmt: { value: o.air ?? 0 }, uCloud: { value: o.cloud ?? 0 }, uFrame: { value: o.frame ?? 0 }, uTowns: { value: o.towns ?? 0 }, uSquare: { value: o.square ? 1 : 0 },
+          uA: { value: new T.Vector3(...SHELLS[o.shell ?? 0].a) }, uB: { value: new T.Vector3(...SHELLS[o.shell ?? 0].b) }, uDeep: { value: new T.Vector3(...DYES[o.dye ?? 0].deep) }, uShallow: { value: new T.Vector3(...DYES[o.dye ?? 0].shallow) },
+        },
+        vertexShader: 'varying vec3 vD; varying vec3 vN; varying vec3 vWorld; varying mat3 vM; void main() { vD = position; vM = mat3(modelMatrix); vN = normalize(vM * normal); vec4 w = modelMatrix * vec4(position, 1.); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: `precision highp float; precision highp int; out vec4 col; varying vec3 vD; varying vec3 vN; varying vec3 vWorld; varying mat3 vM;
+          uniform float uSeed, uSea, uAirAmt, uCloud, uFrame, uTowns, uSquare; uniform vec3 uA, uB, uDeep, uShallow, uKeyDir, uKey, uFill;
+          ${NOISE} ${HAZE} ${LAMPS}
+          float land(vec3 p) { vec3 w = vec3(gn(p * 1.7 + 4.), gn(p * 1.7 + 9.), gn(p * 1.7 + 14.)); return fbm(p * 1.5 + w * .5 + uSeed, 7) * 1.4 + .5; }
+          void main() {
+            vec3 d = normalize(vD), n = normalize(vN), v = normalize(cameraPosition - vWorld); float mu = max(dot(n, uKeyDir), 0.), day = smoothstep(-.1, .3, dot(n, uKeyDir));
+            vec3 c;
+            if (uFrame > .5) {
+              // Mostly frame. They've been on it since before there was a Tuesday.
+              vec2 big = plates(d * 3.7 + uSeed); float on = step(big.y, .40), bar = smoothstep(.055, .035, big.x);
+              float vein = fbm(d * 7. + uSeed + uTime * .004, 5) + .5;
+              vec3 fire = mix(vec3(1.6, .16, .012), vec3(4.4, 1.5, .34), smoothstep(.45, .8, vein)) * (.10 + vein * vein * .8);
+              vec3 skin = mix(vec3(.17, .055, .034), vec3(.13, .14, .145), step(.24, big.y)) * (.7 + .6 * vein);
+              c = mix(fire * .55, skin * (uKey * mu * .318 + uFill * .3), max(on, bar));
+              vec2 q = vec2(atan(d.x, d.z), asin(d.y)) * ${R.toFixed(1)}; c += towns(q, .55) * uLamps * max(on, bar);
+            } else {
+              float h = land(d), e = .012; vec3 g = vec3(land(d + vec3(e, 0., 0.)), land(d + vec3(0., e, 0.)), land(d + vec3(0., 0., e))) - h;
+              g = vM * (g / e) / length(vM[0]); g -= n * dot(g, n);
+              float dry = step(uSea, h), ice = smoothstep(.84, .93, abs(d.y) + (h - .5) * .2) * step(uSquare, .5);
+              float lush = smoothstep(-.12, .22, gn(d * 3.1 + uSeed + 7.) + (1. - abs(d.y)) * .1);
+              vec3 ground = mix(mix(vec3(.30, .22, .14), vec3(.21, .165, .13), smoothstep(.62, .8, h)), mix(uA, uB, clamp(fbm(d * 9. + uSeed, 4) + .5, 0., 1.)), lush * smoothstep(.82, .66, h));
+              vec3 sea = mix(uDeep, uShallow, exp((h - uSea) * 15.) * .8);
+              c = mix(mix(sea, ground, dry), vec3(.72, .78, .86), ice);
+              vec3 nn = normalize(n - g * .055 * dry); float glint = pow(max(dot(reflect(-v, n), uKeyDir), 0.), 60.) * (1. - dry) * (1. - ice);
+              c = c * (uKey * max(dot(nn, uKeyDir), 0.) * .318 + uFill * .10) + uKey * glint * .5;
+              vec3 p = d * 2.6 + uSeed * 1.7; p += .55 * vec3(gn(p * 1.3), gn(p * 1.3 + 5.), gn(p * 1.3 + 11.));
+              float cl = smoothstep(.62 - uCloud * .5, .98 - uCloud * .5, fbm(p * vec3(1., 1.7, 1.), 7) * 1.25 + .5);
+              c = mix(c, uKey * .30 * max(dot(n, uKeyDir), 0.) + uFill * .05, cl * step(.001, uCloud) * .94);
+              vec2 q = vec2(atan(d.x, d.z), asin(d.y)) * ${R.toFixed(1)}; c += towns(q, .9) * uTowns * (1. - day) * dry * (1. - cl) * 1.4;
+              float rim = pow(1. - max(dot(n, v), 0.), 3.2) * step(uSquare, .5);
+              c = mix(c, uKey * vec3(.09, .17, .30) * (.25 + day), (.10 + .75 * rim) * uAirAmt * (.15 + .85 * day));
+            }
+            col = vec4(applyHaze(c, vWorld), 1.);
+          }`,
+      }));
+      m.scale.setScalar(radius);
+      g.add(m);
+      if (o.air && !o.square) {
+        const halo = new T.Mesh(new T.SphereGeometry(1, 96, 48), new T.ShaderMaterial({
+          glslVersion: T.GLSL3, transparent: true, depthWrite: false, side: T.BackSide, blending: T.AdditiveBlending, uniforms: { ...AIR, ...LIGHT, uKey: OTHERS },
+          vertexShader: 'varying vec3 vN; varying vec3 vWorld; void main() { vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+          fragmentShader: `precision highp float; out vec4 col; varying vec3 vN; varying vec3 vWorld; uniform vec3 uKeyDir, uKey; ${HAZE} void main() { vec3 n = normalize(vN), v = normalize(cameraPosition - vWorld); float k = max(-dot(n, v), 0.); col = vec4(uKey * vec3(.10, .20, .38) * smoothstep(0., .20, k) * pow(k * 4.4, 3.) * smoothstep(-.2, .4, dot(n, uKeyDir)) * exp(-length(vWorld - cameraPosition) * uHzD), 1.); }`,
+        }));
+        halo.scale.setScalar(radius * 1.022);
+        g.add(halo);
+      }
+      g.position.set(k * SLIP, PY, 0);
+      this.group.add(g);
+      this.others.push({ m, turn: o.turn ?? 0.0012 });
+      return g;
+    };
     this.others = [];
-    const face = tier.face > 100 ? 56 : tier.face > 80 ? 40 : 28, bake = 256;
-    const add = (k, opts, set, radius = R) => {
-      const p = new Planet(baker, { face, bake, radius, pole: 0, ...opts });
-      p.group.position.set(k * SLIP, PY, 0);
-      set(p.u, p);
-      this.group.add(p.group);
-      this.others.push(p);
-      return p;
-    };
-    const live = (u, sea, raise = 1) => {
-      u.uPlates.value = 1.1;
-      u.uRock.value = 1;
-      u.uRaise.value = raise;
-      u.uSea.value = sea;
-      u.uWet.value = 1;
-      u.uSnow.value = 1;
-    };
     // 41: finished, ringed, waiting for its paperwork.
-    const a = add(-1, { seed: 311, style: 0 }, (u, p) => {
-      live(u, 0.46);
-      u.uAirAmt.value = 1;
-      u.uCloud.value = 0.55;
-      p.setDye(1);
-      [[0.4, 0.2, 0.9, 1.2], [-0.8, -0.3, 0.4, 1.1], [0.9, 0.4, 0.1, 0.9]].forEach(([x, y, z, r], i) => p.sow(i, new T.Vector3(x, y, z).normalize(), 1, r));
-    }, 235);
-    const ring = new T.Mesh(new T.RingGeometry(290, 445, 128, 1), lit({
-      side: T.DoubleSide, transparent: true, depthWrite: false,
-      fragment: `${NOISE} void main() { float r = length(vOwn.xy); float b = gn(vec3(r * .09, 1., 1.)) * .5 + .5, f = gn(vec3(r * .6, 2., 5.)) * .5 + .5;
-        float a = smoothstep(290., 300., r) * smoothstep(445., 432., r) * smoothstep(.22, .5, b) * (.6 + .4 * f);
-        col = vec4(applyHaze(mix(vec3(.62, .48, .32), vec3(.80, .74, .62), f) * .85, vWorld), a * .9); }`,
+    const a = add(-1, 235, { seed: 31.1, sea: 0.46, air: 1, cloud: 0.55, dye: 1, shell: 1 });
+    const ring = new T.Mesh(new T.RingGeometry(290, 445, 192, 1), lit({
+      side: T.DoubleSide, transparent: true, depthWrite: false, uniforms: { ...LIGHT, uMid: { value: new T.Vector3(-SLIP, PY, 0) } },
+      fragment: `${NOISE} uniform vec3 uKeyDir, uMid; void main() { float r = length(vOwn.xy); float b = gn(vec3(r * .09, 1., 1.)) * .5 + .5, f = gn(vec3(r * .6, 2., 5.)) * .5 + .5, h = gn(vec3(r * 3.1, 8., 5.)) * .5 + .5;
+        float a = smoothstep(290., 300., r) * smoothstep(445., 432., r) * smoothstep(.22, .5, b) * (.55 + .3 * f + .3 * h);
+        vec3 o = vWorld - uMid; float t = dot(o, uKeyDir); float shade = t < 0. ? smoothstep(228., 242., length(o - uKeyDir * t)) : 1.;
+        col = vec4(applyHaze(mix(vec3(.62, .48, .32), vec3(.80, .74, .62), f) * (.08 + .77 * shade), vWorld), a * .9); }`,
     }));
     ring.rotation.set(-1.22, 0.24, 0);
-    a.group.add(ring);
-    // 43: mostly frame. They've been on it since before there was a Tuesday.
-    const b = add(1, { seed: 77 }, (u) => {
-      u.uPlates.value = 0.42;
-      u.uHeat.value = 1.1;
-    });
-    const wire = new T.LineSegments(new T.BufferGeometry(), new T.ShaderMaterial({
-      glslVersion: T.GLSL3, uniforms: { ...AIR }, vertexShader: 'varying vec3 vWorld; void main() { vec4 w = modelMatrix * vec4(position, 1.); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `precision highp float; out vec4 col; varying vec3 vWorld; uniform vec3 uHzLow; void main() { col = vec4(vec3(.42, .20, .10) * .8, 1.); }`,
-    }));
-    const ico = new T.IcosahedronGeometry(R + 9, 9), ip = ico.attributes.position, seg = [];
-    for (let i = 0; i < ip.count; i += 3) for (const [m, n] of [[0, 1], [1, 2]]) seg.push(ip.getX(i + m), ip.getY(i + m), ip.getZ(i + m), ip.getX(i + n), ip.getY(i + n), ip.getZ(i + n));
-    wire.geometry.setAttribute('position', new T.Float32BufferAttribute(seg, 3));
-    b.group.add(wire);
+    a.add(ring);
+    add(1, R, { seed: 7.7, frame: 1, turn: 0.0006 });
     // 44: the client was very clear about the shape.
-    add(2, { seed: 905, style: 0 }, (u, p) => {
-      live(u, 0.42);
-      u.uSquare.value = 1;
-      u.uAirAmt.value = 0.8;
-      p.sow(0, new T.Vector3(-0.5, 0.3, 0.8).normalize(), 0, 1.6);
-      p.sow(1, new T.Vector3(-0.9, -0.3, -0.2).normalize(), 0, 1.3);
-    }, 250);
+    add(2, 262, { seed: 90.5, sea: 0.44, square: true, air: 0.4, cloud: 0.4 });
     // 40: inhabited again.
-    add(-2, { seed: 620, style: 2 }, (u, p) => {
-      live(u, 0.38);
-      u.uAirAmt.value = 1;
-      u.uCloud.value = 0.35;
-      p.setDye(2);
-      p.sow(0, new T.Vector3(0.7, 0.1, 0.7).normalize(), 2, 1.5);
-    }, 270);
+    add(-2, 270, { seed: 62, sea: 0.42, air: 1, cloud: 0.35, dye: 2, shell: 2, towns: 1 });
     const m = makeMoon(1, 44);
     m.position.set(-SLIP + 330, PY + 260, 120);
     this.group.add(m);
   }
 
-  /** Motes near your eyes, so that there's air between you and it. */
-  dust(n) {
-    const r = rng(8), list = Array.from({ length: n }, () => [r() * 40, r() * 40, r() * 40, 0.018 + r() * 0.03, 1, 0.82, 0.6]);
-    this.motes = this.points(list, `
-      vec3 c = cameraPosition; p += vec3(sin(uTime * .11 + position.y), -uTime * .16 + sin(uTime * .2 + position.x) * .6, cos(uTime * .09 + position.z) * 1.4);
-      p = mod(p - c, 40.) - 20. + c;`);
-    this.motes.material.vertexShader = this.motes.material.vertexShader.replace('gl_PointSize = clamp(s, 2., 90.);', 'gl_PointSize = clamp(s, 1., 7.); if (d < .5) gl_PointSize = 0.;').replace('* 2.6;', '* .16 * smoothstep(20., 6., d);');
-    this.group.add(this.motes);
-  }
-
   /** `open` is how far the doors are; `slide` how far the cradle has gone down the slip. */
-  update(dt, camera, px) {
+  update(dt, camera) {
     this.time += dt;
     this.dome.position.copy(camera.position);
-    for (const s of this.sprites) s.material.uniforms.uPx.value = px;
     const w = DOOR.w / 2;
     this.leaves[0].position.x = -w / 2 - this.open * w * 0.99;
     this.leaves[1].position.x = w / 2 + this.open * w * 0.99;
@@ -572,13 +545,7 @@ export class Yard {
       const s = 0.5 - 0.5 * Math.cos(l.t * Math.PI * 2);
       l.g.position.x = l.x0 + (l.x1 - l.x0) * s;
     }
-    const M = new T.Matrix4();
-    this.cars.list.forEach(([x, y, z, v], i) => {
-      const X = ((x + v * this.time + 3900) % 7800 + 7800) % 7800 - 3900;
-      this.cars.mesh.setMatrixAt(i, M.makeTranslation(X, y, z));
-    });
-    this.cars.mesh.instanceMatrix.needsUpdate = true;
-    for (const p of this.others) p.update(dt, 0.008);
+    for (const o of this.others) o.m.rotation.y += dt * o.turn;
     this.jetMat.uniforms.uFlow.value += (this.fill - this.jetMat.uniforms.uFlow.value) * Math.min(1, dt * 3);
     const on = this.jetMat.uniforms.uFlow.value > 0.01;
     for (const j of this.jets) j.visible = on;

@@ -146,6 +146,14 @@ export class Sound {
     this.pending = null;
   }
 
+  /** The car's note, and the wind's, by how many noughts there are in its speed. */
+  pitch(k) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.motorOsc.frequency.setTargetAtTime(44 + k * 13, t, 0.12);
+    this.wind.f?.frequency.setTargetAtTime(360 + k * 190, t, 0.15);
+  }
+
   loop(buffer, type, freq, q) {
     const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = buffer;

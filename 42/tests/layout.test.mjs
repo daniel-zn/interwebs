@@ -1,7 +1,7 @@
-// The gallery and the pole, without a screen: can you get everywhere, and nowhere you shouldn't?
+// The gallery and the landing place, without a screen: can you get everywhere, and nowhere you shouldn't?
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AMP, END, FLAT, Ground, HILL, LANDING, PLACES, PULPIT, PY, R, RI, RO, SHOP, TARN, TOP, into, out, place, polar, toPolar, topFree, topHeight } from '../src/layout.js';
+import { END, Ground, HILL, LANDING, PLACES, PULPIT, RI, RO, SHOP, TARN, bumps, into, out, place, polar, toPolar, topFree } from '../src/layout.js';
 import { JOBS } from '../src/state.js';
 
 /** Everywhere you can get to from `start`, on a grid. */
@@ -60,22 +60,16 @@ test('running doesn’t take you over the rail', () => {
   assert.ok(toPolar(x, z)[1] > RI, 'still on the deck');
 });
 
-test('the top of the world is walkable, all the way to the hill, but not into the tarn', () => {
-  const got = flood([LANDING.x, LANDING.z - 2.6], (x, z) => topFree(x, z, []), 0.6);
+test('the landing place is walkable, all the way to the hill, but not into the tarn', () => {
+  const got = flood([LANDING.x, LANDING.z - 2.6], (x, z) => Math.hypot(x, z) < 88 && topFree(x, z, []), 0.6);
   assert.ok(got.near(HILL.x, HILL.z, 1), 'the hill');
   for (const [x, z] of [[-9, 13], [22, 7], [6, -30]]) assert.ok(got.near(x, z, 1.2), `the snag at ${x}, ${z}`);
   assert.ok(!got.near(TARN.x, TARN.z, 3), 'the middle of the tarn is wet');
-  assert.ok(got.spots.every(([x, z]) => Math.hypot(x, z) <= TOP.r), 'and it stops before the edge');
   let steep = 0;
-  for (const [x, z] of got.spots) steep = Math.max(steep, Math.abs(topHeight(x + 0.3, z) - topHeight(x, z)) / 0.3);
-  assert.ok(steep < 1.6, `nothing to climb (${steep.toFixed(2)})`);
+  for (const [x, z] of got.spots) steep = Math.max(steep, Math.abs(bumps(x + 0.3, z) - bumps(x, z)) / 0.3);
+  assert.ok(steep < 1.5, `nothing to climb (${steep.toFixed(2)})`);
 });
 
-test('the pole sits on the world, not in it or over it', () => {
-  const flat = R + (FLAT - 0.5) * 2 * AMP;
-  for (let a = 0; a < 6.28; a += 0.3) {
-    const x = Math.cos(a) * 90, z = Math.sin(a) * 90;
-    assert.ok(Math.abs(Math.hypot(x, topHeight(x, z), z) - flat) < 4, `the join at ${a.toFixed(1)}`);
-  }
-  assert.ok(PY + R < 640, 'and under the roof');
+test('its edges die away, so that it joins on to the rest of the world', () => {
+  for (let a = 0; a < 6.28; a += 0.3) assert.ok(Math.abs(bumps(Math.cos(a) * 95, Math.sin(a) * 95)) < 2.5, `the join at ${a.toFixed(1)}`);
 });

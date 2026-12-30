@@ -82,3 +82,17 @@ vec2 plates(vec3 p) {
   return vec2(d2 - d1, id);
 }
 `;
+
+// Lights too far off to have a shape: whole towns of them, never smaller than a dot, only dimmer. Needs hash33 and gn.
+export const LAMPS = /* glsl */`
+float dots(vec2 p, float cell, float some, float foot) {
+  vec2 i = floor(p / cell), f = p - i * cell; vec3 h = hash33(ivec3(ivec2(i), int(cell * 16.) + 3));
+  float r = max(cell * .03, foot * .8), d = length(f - (h.xy * .7 + .15) * cell);
+  return smoothstep(r, r * .3, d) * step(1. - some, h.z) * clamp(cell * .10 / foot, .05, 1.);
+}
+vec3 towns(vec2 q, float busy) {
+  float foot = max(length(dFdx(q)), length(dFdy(q))), n = smoothstep(.0, .42, gn(vec3(q * .021, 3.)) + gn(vec3(q * .09, 5.)) * .55), k = (.10 + .9 * n) * busy;
+  float a = dots(q, 6.1, .30 * k, foot) * 1.5 + dots(q + 1.7, 2.3, .42 * k, foot) + dots(q + .4, .9, .5 * k, foot) * .8 + dots(q, .37, .5 * k, foot) * .6;
+  float cold = step(.86, hash33(ivec3(ivec2(floor(q / 2.3)), 9)).x);
+  return mix(vec3(1., .60, .25), vec3(.62, .86, 1.), cold) * a * 1.25;
+}`;

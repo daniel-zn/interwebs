@@ -4,9 +4,9 @@ import * as T from '../vendor/three.js';
 import { AIR, HAZE } from './glsl.js';
 
 export const TIERS = {
-  low: { ratio: 1, scale: 0.8, msaa: 0, shadow: 1024, face: 72, bake: 512, grass: 8000, lawn: 21, lights: 2, bloom: 4, dust: 220, far: 1 },
-  medium: { ratio: 1.5, scale: 1, msaa: 4, shadow: 1536, face: 104, bake: 1024, grass: 20000, lawn: 29, lights: 4, bloom: 5, dust: 500, far: 1 },
-  high: { ratio: 2, scale: 1, msaa: 4, shadow: 2048, face: 144, bake: 1024, grass: 40000, lawn: 38, lights: 5, bloom: 6, dust: 900, far: 1 },
+  low: { name: 'low', ratio: 1, scale: 0.8, msaa: 0, shadow: 1024, face: 72, bake: 512, grass: 8000, lawn: 21, lights: 2, bloom: 4, dust: 220, map: 256, cells: 64, steps: 9 },
+  medium: { name: 'medium', ratio: 1.5, scale: 1, msaa: 4, shadow: 1536, face: 104, bake: 1024, grass: 20000, lawn: 29, lights: 4, bloom: 5, dust: 500, map: 512, cells: 96, steps: 15 },
+  high: { name: 'high', ratio: 2, scale: 1, msaa: 4, shadow: 2048, face: 144, bake: 1024, grass: 40000, lawn: 38, lights: 5, bloom: 6, dust: 900, map: 768, cells: 144, steps: 20 },
 };
 
 export function guessTier(gl) {
@@ -61,12 +61,74 @@ function normals(c, strength) {
 }
 
 /** Smooth noise that repeats: r, g, b, a are four different patterns. */
-function grunge(size = 256) {
+/** The ground from about a yard up. Red is how light it is, green and blue which way it leans, alpha is thatch. */
+function soil(size = 512) {
+  const r = rng(77), h = new Float32Array(size * size), at = (x, y) => ((y % size + size) % size) * size + ((x % size + size) % size);
+  for (let cells = 8, amp = 1; cells <= 256; cells *= 2, amp *= 0.62) {
+    const g = Float32Array.from({ length: cells * cells }, () => r() - 0.5), s = cells / size;
+    for (let y = 0; y < size; y++) {
+      const fy = y * s, j = Math.floor(fy), ty = fy - j, v = ty * ty * (3 - 2 * ty), a = j * cells, b = ((j + 1) % cells) * cells;
+      for (let x = 0; x < size; x++) {
+        const fx = x * s, i = Math.floor(fx), tx = fx - i, u = tx * tx * (3 - 2 * tx), k = (i + 1) % cells;
+        h[y * size + x] += amp * 2.6 * ((g[a + i] * (1 - u) + g[a + k] * u) * (1 - v) + (g[b + i] * (1 - u) + g[b + k] * u) * v);
+      }
+    }
+  }
+  // Pebbles, mostly small, each a slightly different colour.
+  const tone = new Float32Array(size * size).fill(0.5);
+  for (let n = 0; n < 900; n++) {
+    const R = 1.6 + r() ** 5 * 15, cx = r() * size, cy = r() * size, a = r() * 3.14, c = Math.cos(a), s = Math.sin(a), q = 0.6 + r() * 0.35, t = 0.35 + r() * 0.45, base = h[at(Math.floor(cx), Math.floor(cy))], m = Math.ceil(R / q) + 1;
+    for (let y = -m; y <= m; y++) for (let x = -m; x <= m; x++) {
+      const u = (x * c + y * s) / R, v = (y * c - x * s) / (R * q), d = u * u + v * v;
+      if (d >= 1) continue;
+      const i = at(Math.floor(cx) + x, Math.floor(cy) + y), up = base + Math.sqrt(1 - d) * R * 0.42;
+      if (up > h[i]) {
+        h[i] = up;
+        tone[i] = t;
+      }
+    }
+  }
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#2a2a2a';
+  g.fillRect(0, 0, size, size);
+  g.lineCap = 'round';
+  for (let i = 0, n = 5200; i < n; i++) {
+    const x = r() * size, y = r() * size, a = r() * 6.283, l = 9 + r() * 24, b = (r() - 0.5) * 0.9, v = Math.round(30 + 205 * (i / n) ** 0.8 * (0.65 + r() * 0.35));
+    g.strokeStyle = `rgb(${v},${v},${v})`;
+    g.lineWidth = 1 + r() * 1.7;
+    for (const ox of [0, x < 40 ? size : x > size - 40 ? -size : 0]) for (const oy of [0, y < 40 ? size : y > size - 40 ? -size : 0]) {
+      g.beginPath();
+      g.moveTo(x + ox, y + oy);
+      g.quadraticCurveTo(x + ox + Math.cos(a) * l * 0.5, y + oy + Math.sin(a) * l * 0.5, x + ox + Math.cos(a + b) * l, y + oy + Math.sin(a + b) * l);
+      g.stroke();
+    }
+  }
+  const px = g.getImageData(0, 0, size, size).data, data = new Uint8Array(size * size * 4), c255 = (v) => Math.min(255, Math.max(0, v * 255));
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y * size + x, dx = h[at(x + 1, y)] - h[at(x - 1, y)], dy = h[at(x, y + 1)] - h[at(x, y - 1)], round = h[at(x + 4, y)] + h[at(x - 4, y)] + h[at(x, y + 4)] + h[at(x, y - 4)];
+    data[i * 4] = c255(tone[i] + (h[i] - round / 4) * 0.13);
+    data[i * 4 + 1] = c255(0.5 - dx * 0.22);
+    data[i * 4 + 2] = c255(0.5 - dy * 0.22);
+    data[i * 4 + 3] = px[i * 4];
+  }
+  const t = new T.DataTexture(data, size, size, T.RGBAFormat);
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  t.magFilter = T.LinearFilter;
+  t.minFilter = T.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+
+function grunge(size = 256, from = [4, 8, 6, 16], fall = 0.6) {
   const data = new Uint8Array(size * size * 4);
   for (let ch = 0; ch < 4; ch++) {
     const f = new Float32Array(size * size);
     let amp = 1, total = 0;
-    for (let cells = [4, 8, 6, 16][ch]; cells <= 128; cells *= 2) {
+    for (let cells = from[ch]; cells <= 128; cells *= 2) {
       const r = rng(ch * 100 + cells), g = Float32Array.from({ length: cells * cells }, () => r());
       const s = cells / size;
       for (let y = 0; y < size; y++) {
@@ -77,7 +139,7 @@ function grunge(size = 256) {
         }
       }
       total += amp;
-      amp *= 0.6;
+      amp *= fall;
     }
     for (let i = 0; i < f.length; i++) data[i * 4 + ch] = Math.min(255, Math.max(0, ((f[i] / total - 0.5) * 2.1 + 0.5) * 255));
   }
@@ -286,8 +348,12 @@ export function outfit(material, { grime = 1, local = true, head = '', body = ''
 }
 
 export const MATS = {};
-export function makeMaterials() {
+export const FAR = {}; // the same stuff for the yard, which is lit on its own
+export function makeMaterials(tier) {
   TEX.grunge = grunge();
+  TEX.soil = soil();
+  TEX.grain = grunge(256, [24, 32, 20, 40], 0.85); // only the fine part, for looking at sideways
+  TEX.grunge.anisotropy = TEX.soil.anisotropy = TEX.grain.anisotropy = { low: 4, medium: 8, high: 16 }[tier?.name] ?? 8;
   const make = (extra, opts) => outfit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, ...extra }), opts);
   const n = (v) => new T.Vector2(v, v);
   MATS.plain = make({});
@@ -295,6 +361,8 @@ export function makeMaterials() {
   MATS.tiles = make({ ...tiles(), normalScale: n(0.55) }, { grime: 0.5 });
   MATS.plates = make({ ...plates(), normalScale: n(0.9) });
   MATS.floor = make({ ...floor(), normalScale: n(0.4) }, { grime: 0.7 });
+  FAR.plain = make({});
+  FAR.plates = make({ ...plates(), normalScale: n(0.9) });
   // Turf, seen from standing height: clumps, bald bits, and last year's.
   MATS.turf = make({}, {
     grime: 0.4, local: false, head: '', body: `{
@@ -389,9 +457,9 @@ export class Picture {
         c += vec3(-.006, .002, .012) * (1. - l) + vec3(.014, .006, -.012) * l;
         c = mix(vec3(0.), c, fade);
         c = mix(12.92 * c, 1.055 * pow(max(c, 0.), vec3(1. / 2.4)) - .055, step(.0031308, c));
-        col = vec4(c + (dither(gl_FragCoord.xy + fract(time) * 61.) - .5) / 150., 1.);
+        col = vec4(c + (dither(gl_FragCoord.xy + fract(time) * 61.) - .5) / 255., 1.);
       }`, {
-      map: { value: null }, glow: { value: null }, exposure: { value: 1 }, bloom: { value: 0.13 }, fade: { value: 0 },
+      map: { value: null }, glow: { name: 'low', value: null }, exposure: { value: 1 }, bloom: { value: 0.13 }, fade: { value: 0 },
       time: { value: 0 }, aspect: { value: 1 }, warm: { value: 0 }, tint: { value: new T.Color(1, 1, 1) },
     });
   }
@@ -415,10 +483,18 @@ export class Picture {
     this.renderer.render(this.scene, this.camera);
   }
 
-  render(scene, camera) {
-    const { renderer: r, down, up } = this;
+  /** `layers` are drawn one over another, each with its own idea of how far away far is. */
+  render(layers) {
+    const { renderer: r, down, up } = this, auto = r.autoClear;
     r.setRenderTarget(this.hdr);
-    r.render(scene, camera);
+    r.autoClear = false;
+    r.clear();
+    layers.forEach(({ scene, camera, before }, i) => {
+      if (i) r.clearDepth();
+      before?.();
+      r.render(scene, camera);
+    });
+    r.autoClear = auto;
     let from = this.hdr;
     down.forEach((t, i) => {
       this.mDown.uniforms.map.value = from.texture;

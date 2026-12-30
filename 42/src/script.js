@@ -24,7 +24,8 @@ export const TALK = {
     ['dunnock', 'The lever on the pulpit lights the middle. Go on. It’s only the middle.'],
   ],
   dunnock: [
-    [['dunnock', 'We build them small and let them out, like trousers. Once it’s through those doors it’ll be full size.']],
+    [['dunnock', 'It’s full size, yes. We tried making them small and letting them out, like trousers. You could see the seams.']],
+    [['dunnock', 'That other one’s Slip 43. They’ve been on that since before there was a Tuesday.']],
     [['dunnock', 'You can’t prove a world indoors. Somebody tried, on Slip 9. That’s why the numbers start at ten.']],
     [['dunnock', 'A warm middle sells a place. People move in and say it has a nice feel. That’s the iron.']],
     [['dunnock', 'Follow the yellow line. It’s the only thing in this building that goes where it says.']],
@@ -89,7 +90,7 @@ export const TALK = {
   pipit_picked: [['pipit', 'Six shots. Come back and swap shells if you like. They’ll sort it out among themselves in a hundred million years.']],
   growing_done: [
     ['pipit', 'That’s taken. Give it a minute. Well. Give it an era.'],
-    ['pipit', 'I did the very top myself, before you came. So you’d have something to stand on.'],
+    ['pipit', 'I did the landing place myself, before you came. So you’d have something to stand on.'],
   ],
   pipit: [
     [['pipit', 'Grass was an accident. We were trying for a carpet.']],
@@ -127,20 +128,21 @@ export const TALK = {
     [['stint', 'I miss the ceiling. You could think up there.']],
   ],
   dock_hello: [
-    ['dunnock', 'I’ve stopped it turning while you’re on. I’m not a monster.'],
-    ['dunnock', 'Three snags on the top. Things people put down and forgot. There’s always something.'],
+    ['dunnock', 'It’s a thousand kilometres to the ground. Don’t fret.'],
+    ['dunnock', 'The car’s geared to the view. The further off everything is, the faster it goes.'],
+    ['dunnock', 'Look down if you want to. The floor’s glass. Everyone looks, and then they wish they’d been sensible.'],
+  ],
+  ride_down: [['dunnock', 'That’s the weather coming up. Keep your mouth shut or you’ll swallow some.']],
+  landed: [
+    ['dunnock', 'You’re the first one ever to stand there. Try not to make a thing of it. Everybody makes a thing of it.'],
+    ['dunnock', 'Three snags round about. Things people put down and forgot. There’s always something.'],
     ['dunnock', 'And one job by hand. The card never says what. You’re meant to know it when you get there.'],
   ],
-  ride_up: [
-    ['dunnock', 'Look down if you want to. Everyone does, and then they wish they’d been sensible.'],
-    ['dunnock', 'That’s Slip 43 to your right. They’ve been on that one since before there was a Tuesday.'],
-    ['dunnock', 'You’ll go through the weather in a minute. Keep your mouth shut or you’ll swallow some.'],
-  ],
-  landed: [['dunnock', 'You’re the first one ever to stand there. Try not to make a thing of it. Everybody makes a thing of it.']],
   snags_done: [['dunnock', 'That’s the three. Now the other one. Take your time. It’s got plenty.']],
   byhand_done: [
     ['dunnock', 'Oh. So that was it.'],
-    ['dunnock', 'I’ll bring you down. The Niece is here.'],
+    ['dunnock', 'Come up when you’re ready. Or have a look round first. There’s a whole world down there and nobody’s using it.'],
+    ['dunnock', 'The Niece is here, mind.'],
   ],
   niece_hello: [
     ['niece', 'So you’re the relief. I’m the Niece. Oke’s my uncle.'],
@@ -224,7 +226,7 @@ export const SIGNS = {
   growing: 'GROWING THINGS',
   moons: 'NIGHT & MOONS',
   gravity: 'GRAVITY',
-  dock: 'TOPSIDE',
+  dock: 'SURFACE CAR',
   launch: 'AWAY',
   returns: 'RETURNS',
   buns: 'BUNS',

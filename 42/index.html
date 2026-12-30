@@ -17,11 +17,13 @@
 <body class="loading">
   <main class="app">
     <canvas id="game" tabindex="0" aria-describedby="about"
-      aria-label="Slip 42: a half-built world hanging in an enormous hall, seen from a gallery"></canvas>
+      aria-label="Slip 42: a half-built world the size of the Earth, hanging in an enormous hall, seen from a gallery"></canvas>
+    <i id="scope" aria-hidden="true"></i>
     <p id="about" class="sr-only">
-      Walk with W A S D and look with the mouse or the left and right arrow keys. E or a click does whatever the words at
+      Walk with W A S D and look with the mouse or the left and right arrow keys. The same keys fly the car, the way
+      you're looking: slowly near the ground, and faster the higher you go. E or a click does whatever the words at
       the bottom of the screen say. Shift hurries, Tab shows your job card, M turns the sound off and on, and Escape pauses.
-      On a touch screen, drag on the left to walk, on the right to look, and use the button at the bottom right.
+      On a touch screen, drag on the left to walk or fly, on the right to look, and use the button at the bottom right.
     </p>
 
     <section id="title" class="title">
@@ -38,6 +40,7 @@
 
     <div id="note" role="status"><h2 id="note-title"></h2><p id="note-text"></p></div>
     <div id="caption" role="status" aria-live="polite"><p id="who"></p><p id="said"></p></div>
+    <p id="dial" aria-hidden="true"></p>
     <p id="help" aria-hidden="true"></p>
     <p id="prompt" aria-hidden="true"><kbd id="prompt-key"></kbd><span id="prompt-text"></span></p>
     <button id="use" type="button">Use</button>
@@ -66,12 +69,12 @@
     <section id="pause" class="sheet" hidden aria-labelledby="pause-title">
       <h2 id="pause-title">Tea break</h2>
       <dl class="keys">
-        <div class="fine"><dt>W A S D</dt><dd>walk</dd></div>
+        <div class="fine"><dt>W A S D</dt><dd>walk, or fly the car the way you’re looking</dd></div>
         <div class="fine"><dt>Mouse</dt><dd>look</dd></div>
         <div class="fine"><dt>E or click</dt><dd>use, talk, move things along</dd></div>
         <div class="fine"><dt>Shift</dt><dd>hurry</dd></div>
         <div class="fine"><dt>Tab</dt><dd>job card</dd></div>
-        <div class="coarse"><dt>Drag on the left</dt><dd>walk; pull further to hurry</dd></div>
+        <div class="coarse"><dt>Drag on the left</dt><dd>walk, or fly the car; pull further to hurry</dd></div>
         <div class="coarse"><dt>Drag on the right</dt><dd>look</dd></div>
         <div class="coarse"><dt>The button</dt><dd>use, talk, move things along</dd></div>
       </dl>

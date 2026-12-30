@@ -17,7 +17,7 @@ const check = (ok, label, extra = '') => {
 /** Finds its way about: runs in the page, and only ever turns its head. The walking is done by the keys. */
 function guide() {
   const L = window.slip42, g = L.game, S = 0.4;
-  const free = (x, z) => (g.phase === 'top' ? g.top.free(x, z) : g.ground.free(x, z));
+  const free = (x, z) => (g.phase === 'top' ? g.top.free(x, z) && Math.hypot(x - g.frame.in(g.car.p).x, z - g.frame.in(g.car.p).z) > 2.1 : g.ground.free(x, z));
   const route = (tx, tz, close) => {
     const key = (i, j) => `${i},${j}`, from = new Map([[key(0, 0), null]]), list = [[0, 0]];
     for (let n = 0; n < list.length && n < 90000; n++) {
@@ -150,7 +150,7 @@ async function shift() {
   await page.keyboard.press('KeyE');
   await pass(0.5);
   await stamped('seas', 'the wheel lets the sea in');
-  check((await get('g.planet.u.uSea.value')) > 0.3, 'and it’s wet');
+  check((await get('g.planet.u.uWet.value')) === 1 && (await get('g.planet.u.uSea.value')) > -2000, 'and it’s wet', `${await get('g.planet.u.uSea.value.toFixed(0)')} m`);
 
   await get('G.hush()');
   await use('sp.air', 'Take hold');
@@ -172,7 +172,7 @@ async function shift() {
   await get('G.hush()');
   await use('sp.growing', 'Take the seed gun');
   for (let i = 0; i < 6; i++) {
-    await pass(0.8, `g.yaw = ${(6.5 * Math.PI / 180 + (i % 3 - 1) * 0.3).toFixed(3)}; g.pitch = ${(0.05 + (i % 2) * 0.25).toFixed(2)}`);
+    await pass(0.8, `g.yaw = ${(6.5 * Math.PI / 180 + (i % 3 - 1) * 0.3).toFixed(3)}; g.pitch = ${(-0.35 + (i % 2) * 0.25).toFixed(2)}`);
     await page.keyboard.press('KeyE');
   }
   await pass(9);
@@ -196,8 +196,10 @@ async function shift() {
   await get('G.hush()');
 
   await use('sp.dock', 'Step in');
-  await pass(50);
-  check((await get('g.phase')) === 'top', 'the car goes over the top', await get('g.phase'));
+  await pass(6);
+  check((await get('g.phase')) === 'ride' && !(await get('g.docked')), 'the car sets off by itself');
+  await pass(34);
+  check((await get('g.phase')) === 'top' && (await get('g.atSite')), 'and lands, a thousand kilometres down', await get('g.phase'));
   await get('G.hush()');
   for (const [id, want] of [['ticket', 'Take the ticket'], ['ladder', 'Fold the ladder'], ['level', 'Take the spirit level']]) await use(`g.top.snags.${id}.p`, want, 1.6);
   await stamped('snags', 'three snags cleared');
@@ -210,12 +212,16 @@ async function shift() {
   await stamped('byhand', 'one thing by hand');
   check((await get('g.cloud.mode')) === 'gone', 'and it’s gone');
   await get('G.hush()');
-  await use('({ x: 7, y: g.camera.position.y, z: 33 })', 'Ride down', 2.6);
-  await pass(36);
-  check((await get('g.phase')) === 'shift', 'and back down', await get('g.phase'));
+  await use('g.frame.in(g.car.p).setY(g.y + 1.4)', 'Get in', 2.9);
+  await pass(1.5);
+  check((await page.textContent('#prompt-text')) === 'Take me back up', 'the car knows the way home', await page.textContent('#prompt-text'));
+  await page.keyboard.press('KeyE');
+  await pass(50);
+  check((await get('g.phase')) === 'shift' && (await get('g.docked')), 'and goes there', await get('g.phase'));
 
   await use('sp.launch', 'Look: the chalk on it');
   check((await get('g.launchT')) < 0 && /HAS A NAME/.test(await page.textContent('#note-text')), 'it won’t go without a name');
+  await get('G.hush()');
   await use('g.crew.niece.g.position.clone().setY(1.5)', 'Say hello', 1.6);
   await get('G.hush()');
   await pass(0.3);
@@ -227,7 +233,7 @@ async function shift() {
   await use('sp.launch', 'Knock out the chocks');
   await pass(20);
   await get('L.draw()');
-  check((await get('g.yard.open')) === 1 && (await get('g.planet.group.position.z')) < -20, 'the doors open and it goes');
+  check((await get('g.yard.open')) === 1 && (await get('g.away_[2]')) > 1e6, 'the doors open and it goes');
   await pass(35);
   await get('L.draw()');
   await pass(30);
@@ -247,7 +253,7 @@ async function shift() {
   await page.click('#again');
   await pass(3);
   check((await get('g.shift.job')) === 0 && (await get('g.phase')) === 'shift', 'another shift starts from the beginning');
-  check((await get('g.planet.group.position.z')) === 0 && (await get('g.yard.open')) === 0 && (await get('g.planet.u.uSea.value')) === 0, 'on a bare world, with the doors shut');
+  check((await get('g.away_[2]')) === 0 && (await get('g.yard.open')) === 0 && (await get('g.planet.u.uWet.value')) === 0, 'on a bare world, with the doors shut');
   await page.waitForTimeout(300);
   check((await get('g.gallery.frames.filter((m) => m.material.uniforms.uOn.value).length')) === 1, 'and the last one is on the wall');
   await use('sp.clock', 'Clock on');
@@ -261,7 +267,8 @@ async function reachable() {
   const lost = await page.evaluate(() => {
     const L = window.slip42, g = L.game, bad = [];
     L.step(0.1);
-    const spots = g.things.filter((h) => h.p && Math.abs(h.p.y) < 20).map((h, i) => [`thing ${i}`, h.p, h.r + 0.5]);
+    const spots = g.things.filter((h) => h.p && Math.abs(h.p.y) < 20 && Math.hypot(h.p.x, h.p.z) > 400) // (the rest are on the ground)
+      .map((h, i) => [`thing ${i}`, h.p, h.r + 0.5]);
     for (const [id, c] of Object.entries(g.crew)) if (c.g.visible) spots.push([id, c.g.position, 3.4]);
     for (const [name, p, r] of spots) if (!window.guide.route(p.x, p.z, r)) bad.push(`${name} at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`);
     return { bad, n: spots.length };
@@ -314,7 +321,8 @@ async function restarts() {
   for (const [name, js, seconds] of [
     ['holding the seed gun', "g.skipTo('growing'); g.shift.picked.growing = 1; g.hold('gun'); L.step(0.5); g.fire(g.gallery.machines.growing)", 0.6],
     ['with the moon on its chain', "g.skipTo('moons'); g.shift.picked.moons = 1; g.shift.world.moon = 0; g.hangMoon(0); g.hoist()", 5],
-    ['halfway up in the car', "g.skipTo('snags'); L.step(0.5); g.ascend()", 20],
+    ['halfway down in the car', "g.skipTo('snags'); L.step(0.5); g.ascend()", 20],
+    ['on foot on the far side', "g.skipTo('snags'); L.step(0.5); g.ascend(); L.step(4); g.car.p = g.planet.site.at(9e6, 9e6).map((v) => v * 6372000); g.setDown(); L.step(20)", 1],
     ['halfway out of the doors', "g.skipTo('launch'); L.step(0.5); g.shift.world.name = 'Nearly'; g.away()", 40],
   ]) {
     await pass(seconds, js);
@@ -323,11 +331,105 @@ async function restarts() {
     await page.click('#restart');
     await pass(3);
     await get('L.draw()');
-    const left = await get(`[g.phase !== 'shift' && 'phase ' + g.phase, g.shift.job && 'job', g.grip && 'grip', g.moon && 'moon', g.chain && 'chain', g.ride.t && 'ride', g.yard.open && 'doors', g.launchT >= 0 && 'launch',
-      g.planet.group.position.z && 'planet moved', g.planet.group.scale.x !== 1 && 'planet grew', g.planet.u.uSea.value && 'sea', g.planet.u.uHeat.value > 0.01 && 'heat', g.planet.u.uSown.value.some((v) => v.w) && 'sown', g.cloud.mode !== 'hidden' && 'cloud',
-      g.top.g.visible && 'pole', g.gallery.gravityOn && 'gravity', g.crew.niece.g.visible && 'niece', L.AIR.uLamps.value !== 1 && 'lamps', g.lines.length && 'talk'].filter(Boolean).join(', ')`);
+    const left = await get(`[g.phase !== 'shift' && 'phase ' + g.phase, g.shift.job && 'job', g.grip && 'grip', g.moon && 'moon', g.chain && 'chain', !g.docked && 'car', g.frame.o[2] < 1e6 && 'measuring from somewhere else', !g.hall.visible && 'no gallery', g.yard.open && 'doors', g.launchT >= 0 && 'launch',
+      g.away_.some((v) => v) && 'planet moved', g.planet.u.uWet.value && 'sea', g.planet.u.uHeat.value > 0.01 && 'heat', g.planet.sown.some((v) => v.r) && 'sown', g.cloud.mode !== 'hidden' && 'cloud',
+      g.top.g.visible && 'landing place', g.gallery.gravityOn && 'gravity', g.crew.niece.g.visible && 'niece', L.AIR.uLamps.value !== 1 && 'lamps', g.lines.length && 'talk'].filter(Boolean).join(', ')`);
     check(!left, `starting again ${name}`, left || 'nothing left over');
   }
+  await done();
+}
+
+/** Flying it yourself: across the world and down somewhere nobody's ever been. */
+async function flight() {
+  const { page, get, pass, done } = await open('flight', { viewport: { width: 640, height: 360 } }, '&manual&job=snags');
+  // The ground you stand on is worked out twice, once to look at and once to walk on. They'd better agree.
+  const apart = await page.evaluate(() => {
+    const L = window.slip42, g = L.game, P = g.planet, r = L.renderer, out = [];
+    const half = (v) => {
+      const s = v >> 15 ? -1 : 1, e = (v >> 10) & 31, m = v & 1023;
+      return e ? s * 2 ** (e - 15) * (1 + m / 1024) : s * m * 2 ** -24;
+    };
+    for (const style of [0, 1, 2]) {
+      P.setStyle(style);
+      for (const [x, y] of [[0, 0], [2.3e6, 1.1e6], [-4e6, 3e6]]) {
+        const a = P.site.at(x, y), p = a.map((v) => v * (6371000 + P.height(a) + 2));
+        for (let i = 0; i < 3; i++) P.look(p, [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 99);
+        const k = P.range[0], N = P.res, tiles = P.raw.width / N, px = new Uint16Array(4);
+        for (let i = 0; i < 6; i++) {
+          const u = Math.floor(N * (0.2 + i * 0.11)), v = Math.floor(N * (0.8 - i * 0.1));
+          r.readRenderTargetPixels(P.raw, (k % tiles) * N + u, (Math.floor(k / tiles) % tiles) * N + v, 1, 1, px);
+          const wide = P.halfOf(k), d = P.levels[k].a.at(((u + 0.5) / N * 2 - 1) * wide, ((v + 0.5) / N * 2 - 1) * wide);
+          out.push(Math.abs(half(px[0]) + half(px[1]) - P.shape.height(d)));
+        }
+      }
+    }
+    P.setStyle(g.shift.world.heights);
+    g.fresh = true;
+    return { most: Math.max(...out), n: out.length };
+  });
+  check(apart.most < 0.25, 'the ground you see is the ground you stand on', `${(apart.most * 100).toFixed(1)} cm apart at most, over ${apart.n} places`);
+
+  await pass(1, 'g.ascend()');
+  await pass(4);
+  check(/Take the controls/.test(await page.textContent('#prompt-text')), 'it drives itself to start with');
+  await page.keyboard.down('KeyW');
+  await pass(0.6, 'g.yaw = 1.2; g.pitch = 0.1');
+  check((await get('g.driving')) === null, 'pushing forward takes the controls');
+  await page.keyboard.down('ShiftLeft');
+  // Keep the horizon ahead and see how long half a world takes.
+  const trip = await get(`(() => {
+    const from = g.car.p.slice(); let t = 0, top = 0;
+    const angle = () => { const a = from, b = g.car.p, d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; return Math.acos(Math.max(-1, Math.min(1, d / Math.hypot(...a) / Math.hypot(...b)))); };
+    while (angle() < 2.6 && t < 120) { g.pitch = g.car.alt < 1.2e6 ? 0.1 : -0.12; L.step(1 / 10); t += 0.1; top = Math.max(top, g.car.speed); }
+    return { t, top, alt: g.car.alt };
+  })()`);
+  check(trip.t < 75, 'most of the way round the world in about a minute, by hand', `${trip.t.toFixed(0)} s, ${(trip.top / 1000).toFixed(0)} km/s at most, ${(trip.alt / 1000).toFixed(0)} km up`);
+  check(/km up/.test(await page.textContent('#dial')) && /km\/s/.test(await page.textContent('#dial')), 'and it says how far and how fast', await page.textContent('#dial'));
+  await page.keyboard.up('ShiftLeft');
+  // Straight down.
+  const fall = await get('(() => { let t = 0; g.pitch = -1.5; while (g.car.high > 30 && t < 90) { L.step(0.1); t += 0.1; } return { t, high: g.car.high, v: g.car.speed }; })()');
+  check(fall.t < 45 && fall.v < 60, 'coming down slows it, without being told', `${fall.t.toFixed(0)} s, ${(fall.v * 3.6).toFixed(0)} km/h by the end`);
+  await page.keyboard.up('KeyW');
+  await get('L.draw()');
+
+  // The sea's no place to get out, and dry land is.
+  const pick = (ok) => `(() => { const P = g.planet; for (let i = 0; i < 4000; i++) { const d = P.site.at(Math.cos(i * 2.4) * (3e5 + i * 700), Math.sin(i * 2.4) * (3e5 + i * 700)), h = P.height(d) - P.sea; if (${ok}) { g.car.stop(); g.car.p = d.map((v) => v * (6371000 + Math.max(P.height(d), P.sea) + 6)); g.fresh = true; return h; } } return null; })()`;
+  await get(pick('h < -200'));
+  await pass(1);
+  check((await page.textContent('#prompt-text')) === '', 'no getting out in the sea', await page.textContent('#prompt-text'));
+  await get(pick('h > 60 && h < 900 && Math.abs(P.height(P.site.at(...P.site.to(d).map((v) => v + 4))) - P.height(d)) < 0.8'));
+  await pass(1.5);
+  check((await page.textContent('#prompt-text')) === 'Get out here', 'but on land you can', await page.textContent('#prompt-text'));
+  await page.keyboard.press('KeyE');
+  await pass(7);
+  check((await get('g.phase')) === 'top' && !(await get('g.atSite')), 'and do');
+  const feet = async () => Math.abs(await get('(() => { const p = g.frame.out(g.camera.position.clone().setY(g.y)), r = Math.hypot(...p); return r - 6371000 - g.planet.height(p.map((v) => v / r)); })()'));
+  check((await feet()) < 0.05, 'feet on the ground', `${((await feet()) * 100).toFixed(1)} cm out`);
+  await get('L.draw()');
+  const from = await get('g.frame.out(g.camera.position)');
+  await page.keyboard.down('KeyW');
+  await page.keyboard.down('ShiftLeft');
+  let walked = 0;
+  for (let i = 0; i < 12 && walked < 60; i++) {
+    await pass(3, `g.pitch = 0; g.yaw = ${i % 4 * 1.57}`);
+    walked = Math.max(walked, await get(`Math.hypot(...g.frame.out(g.camera.position).map((v, i) => v - ${JSON.stringify(from)}[i]))`));
+  }
+  await page.keyboard.up('KeyW');
+  await page.keyboard.up('ShiftLeft');
+  await pass(0.6);
+  check(walked > 12, 'you can walk about on it', `${walked.toFixed(0)} m`);
+  check((await feet()) < 0.12, 'over whatever ground there is', `${((await feet()) * 100).toFixed(1)} cm out`);
+
+  // And home again, to where the job is.
+  await get('(() => { const p = g.frame.in(g.car.p); g.x = p.x + 2.6; g.z = p.z; g.yaw = Math.PI / 2; g.pitch = 0; g.stood = undefined; })()');
+  await pass(0.4);
+  check((await page.textContent('#prompt-text')) === 'Get in', 'the car waits', await page.textContent('#prompt-text'));
+  await page.keyboard.press('KeyE');
+  await pass(1.5);
+  check((await page.textContent('#prompt-text')) === 'Take me to the landing', 'and knows where you’re meant to be', await page.textContent('#prompt-text'));
+  await page.keyboard.press('KeyE');
+  await pass(75);
+  check((await get('g.phase')) === 'top' && (await get('g.atSite')), 'and takes you', await get('g.phase'));
   await done();
 }
 
@@ -364,7 +466,11 @@ async function phone() {
   await pass(2);
   check(await get("g.shift.done('clock')"), 'phone: and does it');
   await page.tap('#next');
-  await page.waitForTimeout(600);
+  // However long it takes to slide in, on however busy a machine.
+  await page.waitForFunction(() => {
+    const c = document.getElementById('card');
+    return c.classList.contains('on') && !c.getAnimations().length && new DOMMatrix(getComputedStyle(c).transform).e < 1;
+  });
   check(inside(await box('#card'), 402, 844), 'phone: the job card fits', JSON.stringify(await box('#card')));
   await page.tap('#next');
   await page.setViewportSize({ width: 844, height: 390 });
@@ -375,7 +481,8 @@ async function phone() {
 }
 
 try {
-  await Promise.all([shift(), reachable(), restarts(), phone()].map((p) => p.catch((e) => check(false, 'a test fell over', e.stack?.slice(0, 600)))));
+  const all = { shift, reachable, restarts, flight, phone }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
+  await Promise.all(only.map((k) => all[k]().catch((e) => check(false, 'a test fell over', e.stack?.slice(0, 600)))));
 } finally {
   await browser.close();
   server.close();

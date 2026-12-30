@@ -5,8 +5,13 @@
 // +z away from the world, with z = 0 at the outer wall. Turning it by its angle gives world space.
 
 export const DEG = Math.PI / 180;
-export const R = 300; // radius of the world, before it is let out
-export const PY = 70; // height of its middle above the deck
+// The yard is drawn in its own measure, because metres run out: 1 unit is a three-hundredth of a world.
+export const R = 300; // radius of the world, in yard units
+export const U = 6371000 / R; // metres to the unit
+export const PY = 70; // height of its middle, in yard units
+/** Straight down from the gallery, seen from the middle of the world; and how far up the gallery hangs. */
+export const DOWN = [0, Math.sin(40 * DEG), Math.cos(40 * DEG)];
+export const HANG = 1000e3;
 export const RI = 470; // the rail
 export const RO = 484; // the shop fronts
 export const END = 38.6 * DEG; // the deck runs from -END to END
@@ -122,14 +127,13 @@ export class Ground {
   }
 }
 
-// ---------------------------------------------------------------- the top of the world
+// ---------------------------------------------------------------- the landing place
 
-export const TOP = { r: 62, out: 96 }; // how far you may walk, and how far the ground is drawn
 export const TARN = { x: 21, z: -13, r: 11 };
 export const HILL = { x: -17, z: -25, r: 19, h: 6.2 };
 export const LANDING = { x: 7, z: 33 };
-export const FLAT = 0.64; // the height the planet's own shape is held to around the pole, 0..1
-export const AMP = 13; // metres from the middle height to the highest
+/** What the bottom of the car's line is tied to. */
+export const POST = { x: 13, z: 29, h: 5.2 };
 
 const hash = (x, y) => {
   let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0;
@@ -147,7 +151,7 @@ const smooth = (a, b, x) => {
 };
 
 export const TARN_LEVEL = -0.75;
-/** Height of the ground around the pole, relative to the flat it replaces. */
+/** Height of the ground at the landing place, relative to the flat it replaces: x east, z south. */
 export function bumps(x, z) {
   const r = Math.hypot(x, z);
   const edge = 1 - smooth(60, 88, r);
@@ -160,11 +164,8 @@ export function bumps(x, z) {
   h = h * smooth(TARN.r - 2, TARN.r + 7, t) + (-2.4) * (1 - smooth(TARN.r - 6, TARN.r + 2.5, t));
   return h * edge;
 }
-/** Height above the middle of the world of the ground at the pole. */
-export const topHeight = (x, z) => Math.sqrt(R * R - x * x - z * z) + (FLAT - 0.5) * 2 * AMP + bumps(x, z);
 
 export function topFree(x, z, things) {
-  if (Math.hypot(x, z) > TOP.r) return false;
   if (bumps(x, z) < TARN_LEVEL + 0.1) return false; // no paddling
   return !things.some((t) => (x - t.x) ** 2 + (z - t.z) ** 2 < (t.r + 0.35) ** 2);
 }
