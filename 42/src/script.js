@@ -1,0 +1,235 @@
+// Everything anybody says, and everything written on a wall.
+
+export const STAFF = {
+  dunnock: { name: 'Dunnock', job: 'Foreman, Slip 42', pitch: 105 },
+  twite: { name: 'Twite', job: 'Heights', pitch: 250 },
+  smew: { name: 'Smew', job: 'Seas', pitch: 82 },
+  knot: { name: 'Knot', job: 'Highs', pitch: 190 },
+  ruff: { name: 'Ruff', job: 'Lows', pitch: 92 },
+  pipit: { name: 'Pipit', job: 'Growing Things', pitch: 165 },
+  whinchat: { name: 'Whinchat', job: 'Night & Moons', pitch: 140, whisper: true },
+  stint: { name: 'Stint', job: 'Gravity', pitch: 120 },
+  dotterel: { name: 'Dotterel', job: 'Accounts', pitch: 150 },
+  siskin: { name: 'Siskin', job: 'Apprentice', pitch: 285 },
+  niece: { name: 'The Niece', job: 'Proprietor', pitch: 175 },
+  tannoy: { name: 'Tannoy', job: '', pitch: 200, tannoy: true },
+};
+
+// [speaker, line]
+export const TALK = {
+  hello: [
+    ['dunnock', 'You’ll be the relief inspector. Dunnock. Slip 42’s mine.'],
+    ['dunnock', 'The last inspector passed a world with no back on it. Lovely front. So look behind things.'],
+    ['dunnock', 'It goes out tonight. Ten jobs left on the card. Each one wants doing, and then it wants your stamp.'],
+    ['dunnock', 'The lever on the pulpit lights the middle. Go on. It’s only the middle.'],
+  ],
+  dunnock: [
+    [['dunnock', 'We build them small and let them out, like trousers. Once it’s through those doors it’ll be full size.']],
+    [['dunnock', 'You can’t prove a world indoors. Somebody tried, on Slip 9. That’s why the numbers start at ten.']],
+    [['dunnock', 'A warm middle sells a place. People move in and say it has a nice feel. That’s the iron.']],
+    [['dunnock', 'Follow the yellow line. It’s the only thing in this building that goes where it says.']],
+  ],
+  middles_done: [
+    ['dunnock', 'There she goes. That’ll stay in for five billion years if nobody opens the oven.'],
+    ['dunnock', 'Heights next. Follow the yellow line. Mind Twite, you can trip over Twite.'],
+  ],
+  twite_hello: [
+    ['twite', 'MOUNTAINS! You’ll be wanting mountains. Everybody does, till they have to walk up one.'],
+    ['twite', 'Three patterns on the bench. Pick one and I’ll load the press.'],
+  ],
+  twite_picked: [['twite', 'Oh, NICE. Now get on that crank and wind her up. Stop when it looks like a view.']],
+  heights_done: [
+    ['twite', 'LOOK at that. A mountain is only ground with confidence.'],
+    ['twite', 'Take it to Smew. Tell Smew I left room at the bottom for the wet.'],
+  ],
+  twite: [
+    [['twite', 'You pay extra for the pointed ones. What you’re paying for is the bit that isn’t there.']],
+    [['twite', 'I’ve climbed all of mine. They’re much easier before we stand them up.']],
+    [['twite', 'Valleys? I don’t DO valleys. Valleys are what’s left over. Nobody thanks you for valleys.']],
+  ],
+  smew_hello: [
+    ['smew', 'Careful. It’s all wet in here. It’s that sort of department.'],
+    ['smew', 'Three dyes. The client never asks about the colour and always writes in about it. Pick one.'],
+  ],
+  smew_picked: [['smew', 'Good. Now the big wheel. Fill it until it looks like somewhere you’d buy a chair and look at.']],
+  seas_done: [
+    ['smew', 'That’s the plug in. It’ll slosh a bit until it gets the hang of being level.'],
+    ['smew', 'Weather’s along there. You’ll hear them before you see them.'],
+  ],
+  smew: [
+    [['smew', 'There’s only ever the one sea. It goes round the back and comes in again as a different one.']],
+    [['smew', 'We salt it last. Salt it first and it tastes of buckets.']],
+    [['smew', 'Nobody’s ever sent back a sea. They’ve sent back the edges.']],
+  ],
+  air_hello: [
+    ['knot', 'Good morning! Isn’t it?'],
+    ['ruff', 'It won’t last.'],
+    ['knot', 'Ruff does the lows and I do the highs, and between us it comes out as weather.'],
+    ['ruff', 'Pump the air in first. Then lean on the beam until we stop arguing.'],
+    ['knot', 'We won’t stop arguing.'],
+  ],
+  air_pumped: [['ruff', 'That’s breathable. That’s the most you can say for it. Now the beam.']],
+  air_done: [
+    ['knot', 'Oh, that’s lovely. Set fair.'],
+    ['ruff', 'Set fair. With my knees.'],
+    ['ruff', 'Inspector. There’s a small one got out. It’s been under the bench since Tuesday. It isn’t on the order.'],
+    ['knot', 'It’s taken to you!'],
+    ['ruff', 'It takes to everyone. It’s a cloud. It’s got no judgement.'],
+  ],
+  knot: [
+    [['knot', 'If you stand still it’ll rain on you. It’s only being friendly.'], ['ruff', 'It’s only being rain.']],
+    [['ruff', 'We don’t give them names. Give one a name and it wants to be a climate.']],
+    [['knot', 'I did a whole fortnight of sunshine once.'], ['ruff', 'They evacuated.']],
+  ],
+  pipit_hello: [
+    ['pipit', 'You’re not allergic to anything, are you? Never mind. Too late.'],
+    ['pipit', 'You don’t plant a forest. You annoy the ground until it retaliates.'],
+    ['pipit', 'There’s shells on the bench and a seed gun on the pulpit. Aim for land. The sea just eats them.'],
+  ],
+  pipit_picked: [['pipit', 'Six shots. Come back and swap shells if you like. They’ll sort it out among themselves in a hundred million years.']],
+  growing_done: [
+    ['pipit', 'That’s taken. Give it a minute. Well. Give it an era.'],
+    ['pipit', 'I did the very top myself, before you came. So you’d have something to stand on.'],
+  ],
+  pipit: [
+    [['pipit', 'Grass was an accident. We were trying for a carpet.']],
+    [['pipit', 'Some of that will get legs, eventually. We don’t bring it up with the client.']],
+    [['pipit', 'I talk to all of them. This one asked for a lawyer. It’s only a hedge.']],
+  ],
+  whinchat_hello: [
+    ['whinchat', 'Shh. The night’s still wet.'],
+    ['whinchat', 'Moons want a cellar. Cool, dark, and turned once a week. Give one a tap. If it rings, it’s ripe.'],
+    ['whinchat', 'If it answers, put it back.'],
+  ],
+  moons_done: [
+    ['whinchat', 'There. Up it goes. Doesn’t do a thing all day, a moon.'],
+    ['whinchat', 'Then one night somebody looks up, and that’s it. You’ve got poets.'],
+  ],
+  whinchat: [
+    [['whinchat', 'Tides were a complaint, originally. We list them as a feature.']],
+    [['whinchat', 'The dark’s the hard part. Any fool can put a light in. You try getting an even coat of nothing.']],
+    [['whinchat', 'Don’t whistle at them. They remember the tune.']],
+  ],
+  stint_hello: [
+    ['stint', 'Up here. Mind your head. Mind mine.'],
+    ['stint', 'Gravity goes in late. Once it’s in, everything’s heavy and nobody wants to help.'],
+    ['stint', 'It’s the red switch. Just let me drift over something soft.'],
+    ['stint', 'No. There’s nothing soft. Go on.'],
+  ],
+  gravity_done: [
+    ['stint', 'Ow. That’s it in. That’s good gravity, that.'],
+    ['stint', 'You may notice a slight attraction. It isn’t personal.'],
+    ['dunnock', 'Inspector! Dunnock, at the dock. Somebody has to walk on it before anybody lives on it.'],
+  ],
+  stint: [
+    [['stint', 'They call it the weak one. They’ve never had a cabinet come down on them.']],
+    [['stint', 'It never switches off, that’s the trouble. You’d think at weekends.']],
+    [['stint', 'I miss the ceiling. You could think up there.']],
+  ],
+  dock_hello: [
+    ['dunnock', 'I’ve stopped it turning while you’re on. I’m not a monster.'],
+    ['dunnock', 'Three snags on the top. Things people put down and forgot. There’s always something.'],
+    ['dunnock', 'And one job by hand. The card never says what. You’re meant to know it when you get there.'],
+  ],
+  ride_up: [
+    ['dunnock', 'Look down if you want to. Everyone does, and then they wish they’d been sensible.'],
+    ['dunnock', 'That’s Slip 43 to your right. They’ve been on that one since before there was a Tuesday.'],
+    ['dunnock', 'You’ll go through the weather in a minute. Keep your mouth shut or you’ll swallow some.'],
+  ],
+  landed: [['dunnock', 'You’re the first one ever to stand there. Try not to make a thing of it. Everybody makes a thing of it.']],
+  snags_done: [['dunnock', 'That’s the three. Now the other one. Take your time. It’s got plenty.']],
+  byhand_done: [
+    ['dunnock', 'Oh. So that was it.'],
+    ['dunnock', 'I’ll bring you down. The Niece is here.'],
+  ],
+  niece_hello: [
+    ['niece', 'So you’re the relief. I’m the Niece. Oke’s my uncle.'],
+    ['niece', 'Nobody’s seen him since the second one. We keep his hat on the peg, in case.'],
+    ['niece', 'It wants a name. The client won’t thank you for it. Name it anyway.'],
+  ],
+  niece_named: [
+    ['niece', '{name}. Well. I’ve launched worse.'],
+    ['niece', 'People ask me what they’re for. All this, and they want to know what it’s for.'],
+    ['niece', 'I tell them what he told me. It’s for whoever turns up.'],
+    ['niece', 'The chocks are yours, Inspector. Whenever you’re ready.'],
+  ],
+  away: [['tannoy', 'Slip 42 is away. Slip 42 is away. Hats, please.']],
+  watching: [
+    ['twite', 'Those are MY mountains!'],
+    ['smew', 'It’s hardly spilling at all.'],
+    ['ruff', 'Bit of cloud on the left. That’s not one of ours.'],
+    ['knot', 'It’s waving.'],
+    ['ruff', 'Clouds don’t wave.'],
+    ['ruff', '…Wave back, then. Don’t be rude.'],
+  ],
+  after: [
+    ['niece', 'There. That’s somebody’s whole sky now, and they’ll never know it was you.'],
+    ['niece', 'Same time tomorrow?'],
+  ],
+  dotterel: [
+    [['dotterel', 'Client asked for a bit of everything. I’ve costed a bit of everything. It comes to everything.']],
+    [['dotterel', 'I’ll need you to sign for the sky. Not all of it. Just where it says sky.']],
+    [['dotterel', 'Weekends are extra. We put them in regardless. Nobody’s noticed they’re all at the same end.']],
+  ],
+  siskin: [
+    [['siskin', 'Bun? They’re like the worlds. Round, and hot in the middle, and not quite done.']],
+    [['siskin', 'I asked if I could do a hill. They said to start with a bump.']],
+    [['siskin', 'I did a bump on this one. Don’t tell anybody which.']],
+  ],
+};
+
+/** What you're told if you try a machine before its turn. */
+export const EARLY = 'It’s chalked: NOT YET. There’s an order to these things.';
+export const LATE = 'Stamped and done. Best leave it.';
+
+export const TANNOY = [
+  'Good morning. This is the day shift. For anybody on the night shift, this is also the day shift. We’re sorry about that.',
+  'Would whoever borrowed the north pole from Slip 39 please put it back. We won’t ask any questions. We don’t know what we’d ask.',
+  'The small sun in Loading is not a heater. Please take your socks off it.',
+  'Would the owner of a grey continent on Level Four please move it. It is moving, but only four centimetres a year.',
+  'Staff are reminded that “ages” is not an accepted entry on a timesheet.',
+  'Lunch has been brought forward to yesterday. If you missed it, you should have said.',
+  'A horizon has been handed in. If you’ve lost one, come to Lost Property, and keep coming.',
+  'The fire drill at three has been moved. There will be a fire at four.',
+  'The world on Slip 40 is inhabited again. Would somebody please have a word.',
+];
+
+/** Things to stop and look at: what you see when you do. */
+export const NOTES = {
+  board: ['Noticeboard', '“FOUND: one Tuesday, slightly used.” “Works choir: basses wanted, also trebles, also a choir.” “Whoever is feeding the volcano, STOP.”'],
+  peg: ['A hat on a peg', 'The peg says OKE. The hat has been dusted every morning for four hundred years. It’s still damp.'],
+  returns: ['Returned worlds', '“Too loud.” “Client had pictured it flatter.” “Smells of goats; no goats fitted.” “Inhabited.” “Inhabited.” “Client says inhabited is fine now, please send it back.”'],
+  museum: ['The first one', 'It’s the size of a plum, and you can see the thumbprints. The label says: PROTOTYPE. SLEEPS ONE NEWT.'],
+  lost: ['Lost property', 'An echo, in a jar. The left half of a coastline. Eleven odd gloves and one odd hand. A horizon, folded, which seems to be further away than the shelf.'],
+  airnotice: ['A notice', '“AIR: please remain in the yard when the doors are open. Thank you. The Management.” So far, it has.'],
+  telescope: ['Works telescope', ''],
+  plate: ['A brass plate', '“THIS GALLERY WAS OPENED by O. Oke, who then went back for the instructions.”'],
+  incident: ['Safety record', '“DAYS SINCE LAST INCIDENT: 3.” In smaller writing: “Local days. Ask which local.”'],
+  portraits: ['Sent off from this slip', ''],
+};
+export const NO_PORTRAITS = 'A row of empty frames and a brass label: YOUR WORLDS HERE. Somebody has polished the glass.';
+
+export const SNAG_NOTES = {
+  ticket: ['A shop ticket on a tree', '“DISPLAY MODEL. TREE NOT INCLUDED WITH HILL.” You put it in your pocket.'],
+  ladder: ['A ladder', 'It’s leaning on a cloud that has since moved on. You fold it up before it notices.'],
+  level: ['A spirit level', 'It says the world is perfectly flat. It’s been out here on its own a long time. You take it home.'],
+};
+
+export const SIGNS = {
+  clock: 'STAFF ENTRANCE',
+  middles: 'MIDDLES',
+  heights: 'HEIGHTS',
+  seas: 'SEAS & SOAKAGE',
+  air: 'AIR & ARGUMENTS',
+  growing: 'GROWING THINGS',
+  moons: 'NIGHT & MOONS',
+  gravity: 'GRAVITY',
+  dock: 'TOPSIDE',
+  launch: 'AWAY',
+  returns: 'RETURNS',
+  buns: 'BUNS',
+  museum: 'WORKS MUSEUM',
+  accounts: 'ACCOUNTS',
+  portraits: 'SENT OFF',
+  lost: 'LOST PROPERTY',
+};
