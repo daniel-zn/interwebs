@@ -29,7 +29,7 @@ export class Car {
   model() {
     const c = new Kit(), rad = 1.45, all = new T.Group();
     // The middle of the floor is glass. It was cheaper than a brochure.
-    c.add(new T.RingGeometry(0.88, rad + 0.1, 48, 1), 0, 0, 0, C.wood, { rx: -Math.PI / 2, mat: 'planks', uv: 1.4, rough: 0.55 });
+    c.add(new T.RingGeometry(0.88, rad + 0.1, 48, 1), 0, 0, 0, 0xffffff, { rx: -Math.PI / 2, mat: 'planks', uv: 1.4, rough: 0.55 });
     c.add(new T.RingGeometry(0.88, rad + 0.16, 48, 1), 0, -0.2, 0, C.dkmint, { rx: Math.PI / 2, metal: 0.4 });
     c.turn([[rad + 0.1, -0.1], [rad + 0.1, 0]], 0, 0, 0, C.wood, { seg: 48, rough: 0.55 });
     c.turn([[rad + 0.16, -0.2], [rad + 0.16, -0.1]], 0, 0, 0, C.dkmint, { seg: 48, metal: 0.4 });

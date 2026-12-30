@@ -55,15 +55,15 @@ export class Yard {
   constructor(tier, environment) {
     this.scene = new T.Scene();
     this.scene.environment = environment;
-    this.scene.environmentIntensity = 0.5;
+    this.scene.environmentIntensity = 0.32;
     this.group = new T.Group();
     this.scene.add(this.group);
     this.open = 0;
     this.time = 0;
     this.fill = 0;
-    this.key = new T.DirectionalLight(0xffe2ba, 2.4);
+    this.key = new T.DirectionalLight(0xfff0dc, 2.6);
     this.key.position.copy(KEY).multiplyScalar(100);
-    this.fillIn = new T.HemisphereLight(0x8fb6c8, 0x6a4a30, 0.5);
+    this.fillIn = new T.HemisphereLight(0xaebcc4, 0x3a3029, 0.34);
     this.scene.add(this.key, this.fillIn);
     this.sky();
     this.shell();
@@ -118,9 +118,12 @@ export class Yard {
     const back = new T.Mesh(new T.PlaneGeometry(L, 720), wall(`
       vec2 q = vWorld.xy;
       float t = gn(vec3(q * .02, 1.)) * .5 + .5;
-      vec3 c = mix(vec3(.050, .068, .066), vec3(.085, .080, .064), t);
+      vec3 h = hash33(ivec3(ivec2(floor(q / 25.)), 6));
+      vec3 c = mix(vec3(.036, .042, .042), vec3(.070, .064, .054), t) * (.62 + .30 * h.x + .55 * smoothstep(-.45, .55, gn(vec3(q * vec2(.13, .016), 21.)) + .4 * gn(vec3(q * .035, 22.))));
       c *= 1. - .5 * line(q.x, 25., .5) - .4 * line(q.y, 25., .5);
-      c += vec3(.03, .034, .03) * line(q.x, 125., 5.);
+      // The feet of the ribs, the rest of the way down.
+      float foot = abs(abs(fract(q.x / 125. - .5) - .5) * 125. - 7.);
+      c = mix(c, vec3(.022, .036, .032) * (.6 + .8 * t), smoothstep(3.4, 2.6, foot));
       c *= 1. - .25 * line(q.x, 5., .12) - .25 * line(q.y, 5., .12);
       c += towns(q, .5 + .5 * line(q.y - 6., 75., 9.)) * uLamps;
       c += vec3(1., .5, .16) * line(q.y - 6., 75., .10) * 1.1 * uLamps;`));
@@ -130,9 +133,10 @@ export class Yard {
     const mat = wall(`
       vec2 q = vWorld.xy;
       float t = gn(vec3(q * .015, 4.)) * .5 + .5;
-      vec3 c = mix(vec3(.055, .064, .070), vec3(.085, .074, .060), t);
+      vec3 h = hash33(ivec3(ivec2(floor(q / vec2(31.25, 40.))), 7));
+      vec3 c = mix(vec3(.042, .046, .048), vec3(.074, .064, .053), t) * (.62 + .30 * h.x + .55 * smoothstep(-.45, .55, gn(vec3(q * vec2(.13, .016), 31.)) + .4 * gn(vec3(q * .035, 32.))));
       c *= 1. - .45 * line(q.x, 31.25, .7) - .45 * line(q.y, 40., .7);
-      c += vec3(.05, .036, .012) * line(q.x - 125., 250., 10.) * step(.5, fract((q.x + q.y) / 26.));
+      c += vec3(.034, .026, .010) * line(q.x - 125., 250., 10.) * step(.5, fract((q.x + q.y) / 26.)) * smoothstep(-.5, .3, gn(vec3(q * .06, 9.)));
       c *= 1. - .25 * line(q.x, 6.25, .15) - .25 * line(q.y, 8., .15);
       c += towns(q, .35 + .65 * line(q.x, 31.25, 3.)) * uLamps;`);
     for (let k = -3; k <= 2; k++) {
@@ -146,7 +150,8 @@ export class Yard {
     const floor = new T.Mesh(new T.PlaneGeometry(L, HALL.back - DOOR.z), wall(`
       vec2 q = vWorld.xz;
       float t = gn(vec3(q * .012, 2.)) * .5 + .5, w = gn(vec3(q * .05, 8.)) * .5 + .5;
-      vec3 c = mix(vec3(.045, .045, .046), vec3(.080, .070, .056), t) * (.7 + .5 * w);
+      vec3 h = hash33(ivec3(ivec2(floor(q / 50.)), 8));
+      vec3 c = mix(vec3(.040, .040, .040), vec3(.076, .066, .054), t) * (.55 + .5 * w + .28 * h.x) * (1. - .5 * smoothstep(.25, .6, gn(vec3(q * .031, 41.)) + .3 * gn(vec3(q * .11, 42.))));
       float slip = abs(mod(q.x + 625., 1250.) - 625.);
       float pit = smoothstep(238., 232., slip);
       c = mix(c, vec3(.018, .020, .024), pit * .8);
@@ -176,14 +181,17 @@ export class Yard {
     const roof = new T.Mesh(g, wall(`
       vec2 q = vec2(vWorld.x, 655. * atan(vWorld.y - 245., vWorld.z + 80.));
       float t = gn(vec3(q * .01, 6.)) * .5 + .5;
-      vec3 c = mix(vec3(.030, .042, .050), vec3(.055, .056, .052), t);
+      vec3 c = mix(vec3(.022, .026, .028), vec3(.044, .043, .040), t) * (.6 + .8 * smoothstep(-.5, .6, gn(vec3(q * vec2(.21, .03), 11.))));
       c *= 1. - .5 * line(q.x, 31.25, .8) - .4 * line(q.y, 31.25, .8);
       // Glazing, some of it clean.
       float bay = step(.60, fract(q.y / 210. + .22)) * step(.12, fract(q.x / 125.)) * step(fract(q.x / 125.), .88);
       vec3 h = hash33(ivec3(ivec2(floor(q / vec2(15.625, 14.))), 3));
       c *= 1. - .3 * line(q.x, 3.90625, .10) - .3 * line(q.y, 3.5, .10);
       c += towns(q, .12 + .5 * line(q.x, 125., 9.)) * .8 * uLamps;
-      c += bay * mix(vec3(.10, .25, .32), vec3(.22, .40, .44), h.x) * (.35 + .75 * h.y) * (1. - .7 * line(q.x, 15.625, .5)) * (1. - .7 * line(q.y, 14., .5)) * 1.25;`));
+      // Daylight of a sort comes down through it: old glass, a few panes newer than the rest, soot run down from the bars, and one or two gone.
+      float soot = smoothstep(-.35, .55, gn(vec3(q * vec2(.34, .035), 5.)) + .5 * gn(vec3(q * .05, 15.))), pane = .80 + .28 * h.y * h.y;
+      pane *= mix(1., .12, step(.965, h.z)) * (.72 + .28 * smoothstep(0., .35, fract(q.y / 14.)));
+      c += bay * mix(vec3(.40, .52, .58), vec3(.55, .62, .60), h.x) * pane * mix(.42, 1.12, soot) * (1. - .88 * line(q.x, 15.625, .45)) * (1. - .88 * line(q.y, 14., .45)) * (1. - .35 * line(q.x, 5.2, .10)) * 1.55;`));
     this.group.add(back, ...front, lintel, sill, floor, roof);
   }
 

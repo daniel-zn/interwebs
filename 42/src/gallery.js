@@ -46,8 +46,9 @@ function strip(r0, r1, a, b, y, { step = 0.012, uv = 0.25, color = 0xffffff, dow
 
 const lampOver = (k, x, y, z, drop = 1.2) => {
   k.cyl(0.015, drop, x, y, z, C.black, { seg: 5 });
-  k.turn([[0.05, 0.3], [0.08, 0.22], [0.34, 0.02], [0.36, 0], [0.33, 0.02], [0.06, 0.2]], x, y - 0.28, z, C.dkmint, { rough: 0.35, seg: 20 });
-  k.ball(0.11, x, y - 0.24, z, 0xffc070, { glow: 6, seg: 10 });
+  k.turn([[0.03, 0.34], [0.05, 0.3], [0.08, 0.22], [0.34, 0.02], [0.36, 0]], x, y - 0.28, z, C.dkmint, { rough: 0.3, seg: 28 });
+  k.turn([[0.36, 0], [0.33, 0.02], [0.06, 0.2], [0.02, 0.21]], x, y - 0.28, z, C.white, { rough: 0.4, seg: 28, dark: 0.35, skin: 1 });
+  k.ball(0.055, x, y - 0.21, z, 0xffdcb0, { glow: 26, seg: 14 });
 };
 const crate = (k, x, z, w = 0.9, h = 0.7, turn = 0, color = C.wood) => k.at(x, 0, z, turn, () => {
   k.box(w - 0.06, h - 0.04, w * 0.8 - 0.06, 0, 0.02, 0, color, { rough: 0.85, shade: 0.3 });
@@ -294,7 +295,7 @@ export class Gallery {
     this.spots[id] = new T.Vector3(x, y, z);
   }
 
-  lamp(p, u, y, v, w = 1, c = 0xffb060) {
+  lamp(p, u, y, v, w = 1, c = 0xffd0a0) {
     const [x, z] = out(p.th, u, v);
     this.lamps.push({ p: new T.Vector3(x, y, z), w, c: new T.Color(c) });
   }
@@ -306,7 +307,7 @@ export class Gallery {
       m.castShadow = cast;
       this.root.add(m);
     };
-    add(strip(RI, RO + 0.3, -END, END, 0, { uv: 0.25, color: 0xc9b59a }), 'planks', true);
+    add(strip(RI, RO + 0.3, -END, END, 0, { uv: 0.25 }), 'planks', true);
     add(strip(RI - 0.35, RI + 0.55, -END, END, 0.015, { uv: 0.4, color: 0x8a9096 }), 'plates');
     // The yellow line.
     add(strip(RO - 5.3, RO - 5.12, -END, END, 0.012, { color: C.yellow }), 'plain');
@@ -346,11 +347,12 @@ export class Gallery {
       k.at(x, 0, z, t, () => {
         k.turn([[0, 0], [0.2, 0], [0.2, 0.1], [0.12, 0.2], [0.09, 0.8], [0.055, 1], [0.045, 3.5], [0.07, 3.55], [0, 3.6]], 0, 0, 0, C.dkmint, { rough: 0.4, metal: 0.35, seg: 14 });
         k.bar([0, 3.45, 0], [0, 3.75, 0.9], 0.03, C.dkmint, { metal: 0.4 });
-        k.turn([[0.03, 0.26], [0.1, 0.2], [0.34, 0.03], [0.36, 0], [0.32, 0.03], [0.05, 0.18]], 0, 3.48, 0.95, C.dkmint, { rough: 0.35, seg: 18 });
-        k.ball(0.13, 0, 3.52, 0.95, 0xffc070, { glow: 6, seg: 10 });
+        k.turn([[0.03, 0.26], [0.1, 0.2], [0.34, 0.03], [0.36, 0]], 0, 3.48, 0.95, C.dkmint, { rough: 0.35, seg: 22 });
+        k.turn([[0.36, 0], [0.32, 0.03], [0.05, 0.18], [0.02, 0.19]], 0, 3.48, 0.95, C.white, { rough: 0.4, seg: 22, dark: 0.35, skin: 1 });
+        k.ball(0.06, 0, 3.54, 0.95, 0xffdcb0, { glow: 24, seg: 12 });
       });
       const [lx, , lz] = polar(t, RI + 1.5);
-      this.lamps.push({ p: new T.Vector3(lx, 3.2, lz), w: 0.8, c: new T.Color(0xffb060) });
+      this.lamps.push({ p: new T.Vector3(lx, 3.2, lz), w: 0.8, c: new T.Color(0xffd0a0) });
       this.ground.block(t, 0, RI + 0.55 - RO, 0.14);
     }
     this.root.add(k.build());
@@ -372,7 +374,7 @@ export class Gallery {
         const t = a + (b - a) * (i + 0.5) / n;
         k.at(...polar(t, RO), t, () => {
           k.box(w + 0.02, 0.32, 0.5, 0, 0, 0.18, C.dkmint, { mat: 'tiles', uv: 0.6, rough: 0.3 });
-          k.box(w + 0.02, 1.15, 0.4, 0, 0.3, 0.2, 0x4d8a72, { mat: 'tiles', uv: 0.6, rough: 0.22, bevel: 0 });
+          k.box(w + 0.02, 1.15, 0.4, 0, 0.3, 0.2, 0x2c5546, { mat: 'tiles', uv: 0.6, rough: 0.22, bevel: 0 });
           k.box(w + 0.02, 0.1, 0.46, 0, 1.45, 0.18, C.brass, { rough: 0.3, metal: 0.9 });
           k.box(w + 0.02, 3.05, 0.4, 0, 1.55, 0.2, C.cream, { mat: 'tiles', uv: 0.6, rough: 0.25, bevel: 0 });
           k.box(w + 0.02, 0.5, 0.7, 0, 4.6, 0.1, C.dkmint, { rough: 0.45 });
@@ -433,18 +435,18 @@ export class Gallery {
   // ------------------------------------------------------------ shops
 
   /** Walls, floor, ceiling and the sign. `dim` turns the lamps down. */
-  box(k, p, { dim = 1, lampColor = 0xffb060, shut = false, wall = C.cream, glowSign = 1 } = {}) {
+  box(k, p, { dim = 1, lampColor = 0xffd0a0, shut = false, wall = C.cream, glowSign = 1 } = {}) {
     const { w, d, h } = SHOP;
     k.box(w + 0.6, 0.12, d + 0.3, 0, -0.11, d / 2, 0xffffff, { mat: 'floor', uv: 0.35, rough: 0.4, bevel: 0 });
     const T1 = { mat: 'tiles', uv: 0.6, rough: 0.25, bevel: 0 };
     for (const s of [-1, 1]) {
       k.box(0.3, h, d, s * (w / 2 + 0.05), 0, d / 2 + 0.1, wall, T1);
-      k.box(0.32, 1.2, d, s * (w / 2 + 0.04), 0, d / 2 + 0.1, 0x4d8a72, T1);
+      k.box(0.32, 1.2, d, s * (w / 2 + 0.04), 0, d / 2 + 0.1, 0x2c5546, T1);
       k.box(0.34, 0.08, d, s * (w / 2 + 0.03), 1.2, d / 2 + 0.1, C.brass, { metal: 0.9, rough: 0.3 });
       k.box(0.7, 5.1, 0.8, s * (w / 2 - 0.1), 0, 0, C.dkmint, { rough: 0.4, metal: 0.2 });
     }
     k.box(w, h, 0.3, 0, 0, d + 0.1, wall, T1);
-    k.box(w, 1.2, 0.32, 0, 0, d + 0.09, 0x4d8a72, T1);
+    k.box(w, 1.2, 0.32, 0, 0, d + 0.09, 0x2c5546, T1);
     k.box(w, 0.08, 0.34, 0, 1.2, d + 0.08, C.brass, { metal: 0.9, rough: 0.3 });
     k.box(w + 0.6, 0.2, d + 0.4, 0, h, d / 2, 0xa59c86, { rough: 0.9 });
     for (let z = 2; z < d; z += 3.3) k.box(w, 0.34, 0.24, 0, h - 0.34, z, C.dkmint, { rough: 0.5, metal: 0.2 });
@@ -758,8 +760,28 @@ export class Gallery {
       const m = new T.Mesh(new T.BoxGeometry(1.86, 1.2, 1.26, 24, 1, 12), lit({
         uniforms: { uA: { value: new T.Vector3(...dye.shallow) }, uB: { value: new T.Vector3(...dye.deep) } },
         vertex: 'if (uv.y > .5 || normal.y > .5) p.y += (sin(p.x * 5. + uTime * 1.9) + sin(p.z * 7. - uTime * 1.3)) * .022 * step(0., position.y);',
-        fragment: `uniform vec3 uA, uB; ${NOISE} void main() { float c = pow(1. - abs(gn(vec3(vOwn.xy * 3.4 + vOwn.z, uTime * .5))) * 2., 4.); float t = smoothstep(-.6, .6, vOwn.y);
-          vec3 q = mix(uB * 3.5, uA * 1.25, t) + uA * c * (.25 + .8 * t); if (vN.y > .5) q = uA * 1.5 + c * .3; col = vec4(applyHaze(q, vWorld), 1.); }`,
+        // Follow the light in through the glass: what's in the water, what the lamp puts there, and the tiles behind it all.
+        fragment: `uniform vec3 uA, uB; uniform mat4 modelMatrix; ${NOISE}
+          float net(vec2 p) { float a = gn(vec3(p * 2.6, uTime * .35)), b = gn(vec3(p * 4.7 + 7., uTime * .5)); return exp(-abs(a) * 11.) * .7 + exp(-abs(b) * 9.) * .45; }
+          void main() {
+            vec3 n = normalize(vN), d = normalize(vWorld - cameraPosition), h = vec3(.93, .6, .63), at = vOwn;
+            if (n.y > .5) n = normalize(n + vec3(gn(vec3(at.xz * 7., uTime * .9)), 0., gn(vec3(at.zx * 7. + 3., uTime * .8))) * .22);
+            vec3 r = reflect(d, n), g = refract(d, n, .75) * mat3(modelMatrix); g += vec3(1e-4);
+            vec3 q = (sign(g) * h - at) / g; float far = max(min(q.x, min(q.y, q.z)), 0.);
+            vec3 tint = uA / max(uA.r, max(uA.g, uA.b)), soak = -log(clamp(tint, .04, .97)) * .85 + .10, sum = vec3(0.), left = vec3(1.);
+            float step_ = far / 7., j = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584))));
+            for (int i = 0; i < 7; i++) {
+              vec3 p = at + g * step_ * (float(i) + j); float down = max(.6 - p.y, 0.);
+              vec3 lamp = exp(-soak * down * 1.1) * (.55 + .75 * net(p.xz + p.y * .16));
+              float mote = smoothstep(.40, .62, gn(p * 23. + vec3(0., uTime * .12, 0.)));
+              sum += left * lamp * (uB * .55 + uA * .15) * step_ * (1.25 + mote * 2.4); left *= exp(-soak * step_);
+            }
+            vec3 e = at + g * far; float under = max(.6 - e.y, 0.);
+            vec3 behind = (e.y < -.595 ? vec3(.34, .32, .27) * (.35 + 1.5 * net(e.xz)) : vec3(.40, .37, .31) * .55) * exp(-soak * under * .8);
+            vec3 c = sum + left * behind;
+            float f = .02 + .98 * pow(1. - abs(dot(n, d)), 5.); vec3 sky = mix(vec3(.10, .09, .075), vec3(2.6, 2.2, 1.7), smoothstep(.86, .99, r.y));
+            if (vN.y > .5) c = mix(c, sky, f); else c += vec3(.5, .55, .5) * smoothstep(.012, .0, abs(at.y - .598)) * .5;
+            col = vec4(applyHaze(c * uLamps, vWorld), 1.); }`,
       }));
       const g = this.frame(p, x, 1.4, 6);
       g.add(m);
@@ -773,7 +795,7 @@ export class Gallery {
     for (const x of [-6, 2]) k.ring(0.24, 0.03, x, 1.5, d - 0.75, C.red, { rough: 0.4 });
     k.panel(3, 0.8, -4, 2.9, d - 0.07, 0xffffff, { mat: 'sign', uvs: this.sheet.enamel('WET FLOOR\nWET CEILING ALSO', 420, 112, { bg: '#1c4a66', scale: 0.7 }), ry: Math.PI, rough: 0.3 });
     // Puddles, buckets, and a boat nobody will explain.
-    for (const [x, z, s] of [[-3, 3, 1], [2.2, 2.2, 0.8], [5.6, 4.6, 1.1], [-6, 8.4, 1.2], [0.6, 9.4, 0.9]]) k.cyl(s, 0.008, x, 0.014, z, 0x2a4450, { seg: 26, rough: 0.03, metal: 0.2, s: undefined });
+    for (const [x, z, s] of [[-3, 3, 1], [2.2, 2.2, 0.8], [5.6, 4.6, 1.1], [-6, 8.4, 1.2], [0.6, 9.4, 0.9]]) k.cyl(s, 0.004, x, 0.02, z, 0x2a3234, { seg: 40, rough: 0.02, metal: 0.05, s: undefined, skin: 0, mat: 'glass', bevel: 0 });
     for (const [x, z] of [[-6.5, 2], [-5.9, 2.4], [4.2, 9.6], [-1.4, 9.2]]) bucket(k, x, z);
     k.at(5.4, 0.34, 9.2, 0.35, () => {
       for (const s of [-1, 1]) for (let i = 0; i < 3; i++) k.pipe([[0, 0.05 + i * 0.16, -1.7], [s * (0.3 + i * 0.13), i * 0.16, -0.6], [s * (0.32 + i * 0.13), i * 0.16, 0.6], [s * 0.18, 0.05 + i * 0.16, 1.5]], 0.075, [0x9a3a26, 0xe6dcc0, 0xe6dcc0][i], { rough: 0.5 });

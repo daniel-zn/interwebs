@@ -7,7 +7,6 @@ import { PY, R, U } from './layout.js';
 import { points } from './points.js';
 
 const L = 200, UP = new T.Vector3(0, 1, 0), MID = new T.Vector3(0, PY, 0), SHOULDER = new T.Vector3(0, PY + 356, 0);
-const TINTS = [0xffb040, 0x40b8ff, 0x8fe070, 0xff5a30];
 
 /** A girder standing on the origin, `L` high, thinner at the far end. */
 function boom(w0, w1, n, color) {
@@ -118,7 +117,6 @@ export class Arm {
       this.ball.scale.setScalar(s);
       this.streak.scale.set(s, 26 + 60 * f.t, s);
     }
-    void TINTS;
   }
 
   span(m, a, b) {

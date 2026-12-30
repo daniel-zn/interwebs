@@ -4,11 +4,11 @@ import { DOOR } from './layout.js';
 
 // One set of uniform objects used by every material, so changing one changes the air everywhere.
 export const AIR = {
-  uHzLow: { value: new T.Color(0x3a2a1c) },
-  uHzHigh: { value: new T.Color(0x24506b) },
+  uHzLow: { value: new T.Color(0x332a22) },
+  uHzHigh: { value: new T.Color(0x35454e) },
   uHzGlow: { value: new T.Color(0, 0, 0) },
   uHzDir: { value: new T.Vector3(0, 0.05, -1).normalize() },
-  uHzD: { value: 0.00062 },
+  uHzD: { value: 0.00092 },
   uOpen: { value: 0 }, // how far the doors are open, 0..1
   uTime: { value: 0 },
   uLamps: { value: 1 }, // brightness of everything that glows

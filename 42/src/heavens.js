@@ -153,6 +153,5 @@ export class Heavens {
       b.addScaledVector(up, -0.8).addScaledVector(a, -b.dot(a)).normalize().multiplyScalar(0.25 + rnd() * 0.3).add(a).normalize();
       u.uStreak.value = 0.001;
     }
-    void camera;
   }
 }

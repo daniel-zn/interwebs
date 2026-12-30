@@ -49,8 +49,11 @@ Add `?quality=low`, `medium` or `high` to choose how much is drawn, and
 
 ## How it's put together
 
-No build step. three.js is the only library. Everything seen and heard is made
-in code when the page loads, apart from two typefaces and the staff.
+No build step. three.js is the only library. The shapes and the sounds are made
+in code when the page loads, apart from the staff, some rocks and some
+undergrowth. What things are made *of* comes from scans of real things: the deck is
+a telegraph pole, sawn up. The light in the yard is photographed from where you're
+standing, one side at a time, and used for the reflections.
 
 | File | What it does |
 | --- | --- |
@@ -69,13 +72,23 @@ in code when the page loads, apart from two typefaces and the staff.
 | `src/people.js`, `src/bodies.js`, `people/` | The staff: how they walk, talk and look at you; their skin, hair and cloth; and the bodies themselves |
 | `src/line.js` | The car's line, with a hoop every hundred kilometres so you can tell how fast you're going |
 | `src/cloud.js` | The small one that got out |
-| `src/gfx.js`, `src/glsl.js`, `src/kit.js`, `src/signs.js` | Materials, haze, bloom, a box of parts, and one big sheet of signs |
+| `src/arm.js`, `src/hand.js` | The arm that shapes a world by hand, and the strokes it's made |
+| `src/beasts.js`, `src/birds.js` | Animals, made to order, and everything overhead |
+| `src/extras.js` | Everybody else on the deck |
+| `src/outing.js`, `src/heavens.js`, `src/code.js` | Going back to a world you've launched, what it hangs in, and the link that holds one |
+| `src/gfx.js`, `src/glsl.js`, `src/kit.js`, `src/signs.js` | Materials, haze, the picture (corner shade, bloom, exposure, film), a box of parts, and one big sheet of signs |
+| `src/scans.js`, `src/skins.js`, `stuff/` | The scans, fetching them, and wearing them: paint that's chipped, rusted and dusty where it would be |
+| `src/surround.js` | The room as it looks from where you are, for things to reflect |
 | `src/audio.js` | The yard, the machines, the voices and the tunes |
 | `src/input.js`, `src/ui.js`, `src/bleed.js` | Input, the words on screen, colour behind Safari's bars |
 
 The staff were made ahead of time by `tools/people.py` from MakeHuman's body,
 clothes, hair and skins, which its makers have put in the public domain (CC0; see
 `people/LICENSE.md`). They're nobody in particular.
+
+The surfaces were cut out of Poly Haven's scans by `tools/surfaces.py`, and the
+rocks, ground and leaves by `tools/land.py`. The scans are in the public domain too
+(CC0; see `stuff/LICENSE.md`).
 
 `vendor/three.js` is three.js r188 with only the parts used here, minified with
 esbuild. Its licence is in `vendor/`, and the typefaces' (Hammersmith One and

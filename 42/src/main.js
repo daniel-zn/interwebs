@@ -4,6 +4,7 @@ import { pack, unpack } from './code.js';
 import { bleed } from './bleed.js';
 import { Person } from './people.js';
 import { Game } from './game.js';
+import { scansIn } from './scans.js';
 import { Picture, TIERS, guessTier, lit, makeMaterials } from './gfx.js';
 import { AIR } from './glsl.js';
 import { Input } from './input.js';
@@ -84,7 +85,7 @@ async function start() {
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.toneMapping = T.NoToneMapping;
   renderer.info.autoReset = false;
-  makeMaterials(tier);
+  makeMaterials(tier, renderer);
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(68, 16 / 9, 0.12, 30000);
   const indoors = surroundings(renderer), outdoors = surroundings(renderer, true);
   scene.environment = indoors;
@@ -376,7 +377,10 @@ async function start() {
     layers.length = 2;
     PX.value = picture.H / (2 * Math.tan(cam.fov * Math.PI / 360));
     o.exposure.value = 1.15;
+    o.used.value = 0;
+    picture.flat = true;
     picture.render(layers);
+    picture.flat = false;
     const out = $('portrait'), g = out.getContext('2d'), s = Math.min(canvas.width, canvas.height);
     g.drawImage(canvas, (canvas.width - s) / 2, (canvas.height - s) / 2, s, s, 0, 0, out.width, out.height);
     for (const [q, v] of hidden) q.visible = v;
@@ -460,6 +464,7 @@ async function start() {
     PX.value = picture.H / (2 * Math.tan(camera.fov * Math.PI / 360));
   };
   const paintEdges = bleed(canvas);
+  let frameT = 1 / 60, first = true, manual = query.has('manual');
   function draw() {
     resize();
     game.touch = input.touch;
@@ -472,6 +477,10 @@ async function start() {
       shoot();
     }
     renderer.shadowMap.enabled = true;
+    if (game.home) game.surround.update(game, frameT, first);
+    first = false;
+    picture.dt = manual ? 99 : frameT;
+    o.used.value = game.home ? 0.5 : 0;
     picture.render(game.layers());
     paintEdges();
   }
@@ -490,14 +499,14 @@ async function start() {
     }
   }
 
-  let manual = query.has('manual'), last = performance.now();
+  let last = performance.now();
   function loop(now) {
     requestAnimationFrame(loop);
     const ms = now - last;
     last = now;
     if (paused || document.hidden || manual) return;
     adapt(ms);
-    const dt = Math.min(ms / 1000, 0.05);
+    const dt = (frameT = Math.min(ms / 1000, 0.05));
     game.update(dt, input.read(dt));
     draw();
   }
@@ -537,7 +546,7 @@ async function start() {
   game.update(1 / 60, input.read(1 / 60));
   draw();
   // Dunnock's the first person you see, so it's worth hanging on a moment. The rest arrive while you're reading the sign.
-  await Promise.race([game.crew.dunnock.ready, new Promise((ok) => setTimeout(ok, 6000))]);
+  await Promise.race([Promise.all([game.crew.dunnock.ready, scansIn()]), new Promise((ok) => setTimeout(ok, 9000))]);
   Person.warm(renderer, scene, camera).catch((e) => console.warn(e));
   document.body.classList.remove('loading');
   requestAnimationFrame(loop);

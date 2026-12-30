@@ -25,6 +25,7 @@ import { Anchor, RAD, add as plus, angle, dot, findSeed, len, mul, seaMetres, un
 import { rng } from './gfx.js';
 import { EARLY, LATE, NOTES, NO_PORTRAITS, SNAG_NOTES, STAFF, TALK, TANNOY } from './script.js';
 import { CURIOS, DYES, HEIGHTS, JOBS, MOONS, SHELLS, SHOTS, SNAGS, Shift, settle } from './state.js';
+import { Surround } from './surround.js';
 import { CROWN, Top, topY } from './top.js';
 import { Yard } from './yard.js';
 
@@ -86,7 +87,7 @@ export class Game {
       this.hall.add(p.g);
     }
     this.lights = Array.from({ length: tier.lights }, () => {
-      const l = new T.PointLight(0xffb060, 0, 17, 1.7);
+      const l = new T.PointLight(0xffd0a0, 0, 17, 1.7);
       this.hall.add(l);
       return { l, lamp: null, k: 0 };
     });
@@ -97,6 +98,19 @@ export class Game {
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.05;
     scene.add(this.sun, this.sun.target);
+    // The nearest lamp of all throws shadows.
+    this.bulb = tier.name === 'low' ? null : new T.SpotLight(0xffd9ae, 0, 15, 1.22, 0.85, 1.7);
+    if (this.bulb) {
+      this.bulb.castShadow = true;
+      this.bulb.shadow.mapSize.setScalar(1024);
+      this.bulb.shadow.camera.near = 0.3;
+      this.bulb.shadow.bias = -0.0012;
+      this.bulb.shadow.normalBias = 0.03;
+      this.bulb.shadow.radius = 3;
+      this.hall.add(this.bulb, this.bulb.target);
+      this.spotK = 0;
+    }
+    this.surround = new Surround(renderer, tier);
     this.sky = new T.HemisphereLight(0x8fb6c8, 0x6a4a30, 0.55);
     scene.add(this.sky);
 
@@ -182,7 +196,7 @@ export class Game {
     this.driving = null;
     this.trips = 0;
     this.beenThere = this.warned = false;
-    this.haze = 0.00062;
+    this.haze = 0.00092;
     this.fresh = true;
     this.hall.matrixAutoUpdate = true;
     this.ui.set('dial', '');
@@ -1432,7 +1446,21 @@ export class Game {
           s.l.color.copy(s.lamp.c);
         }
       }
-      s.l.intensity = s.lamp ? s.lamp.w * 15 * s.k * AIR.uLamps.value : 0;
+      s.l.intensity = s.lamp ? s.lamp.w * 15 * s.k * AIR.uLamps.value * (this.bulb && s.lamp === this.spotOn ? 1 - 0.72 * this.spotK : 1) : 0;
+    }
+    if (this.bulb) {
+      const top_ = near_.find((q) => q.p.y > 2.4) ?? null, keep = top_ === this.spotOn;
+      this.spotK = snap ? (keep ? 1 : 0) : clamp(this.spotK + (keep ? 1 : -1) * dt * 2.6);
+      if (!keep && this.spotK <= 0) {
+        this.spotOn = top_;
+        if (top_) {
+          this.bulb.position.copy(top_.p).setY(top_.p.y - 0.1);
+          this.bulb.target.position.copy(top_.p).setY(0);
+          this.bulb.color.copy(top_.c);
+          if (snap) this.spotK = 1;
+        }
+      }
+      this.bulb.intensity = this.spotOn ? this.spotOn.w * 26 * this.spotK * AIR.uLamps.value : 0;
     }
     // One light from the hall, which swings round to the doors when they open. Away from the gallery it's
     // the big lamp itself, through however much air there is.
@@ -1446,11 +1474,11 @@ export class Game {
     const from = V3(0.24, 0.84, -0.48).lerp(V3(0.05, 0.40, -0.92), smooth(0.05, 0.7, day)).normalize().lerp(this.frame.unturn(KEY.toArray()), out_).normalize();
     this.sun.color.setRGB(1, 0.86 + day * 0.06, 0.70 + day * 0.18).lerp(new T.Color(1, kg / Math.max(kr, 0.02) * 0.94, kb / Math.max(kr, 0.02) * 0.84), out_);
     this.sun.intensity = (1.9 + day * 2.0) * (1 - out_) + a * kr * out_;
-    this.sky.intensity = (0.55 - day * 0.12) * (1 - out_) + out_ * (0.25 + open * day2 * 1.1);
-    this.sky.color.set(0x8fb6c8).lerp(new T.Color(0.45, 0.72, 1.0), out_);
-    this.sky.groundColor.set(0x6a4a30).lerp(new T.Color(0.16, 0.17, 0.10), out_);
-    this.scene.environment = out_ > 0.5 && this.outdoors ? this.outdoors : this.indoors ?? this.scene.environment;
-    this.scene.environmentIntensity = 0.62 * (1 - out_) + out_ * (0.12 + 0.55 * open * day2);
+    this.sky.intensity = (0.22 - day * 0.06) * (1 - out_) + out_ * (0.25 + open * day2 * 1.1);
+    this.sky.color.set(0xa4b6c0).lerp(new T.Color(0.45, 0.72, 1.0), out_);
+    this.sky.groundColor.set(0x5a4a3c).lerp(new T.Color(0.16, 0.17, 0.10), out_);
+    this.scene.environment = out_ > 0.5 && this.outdoors ? this.outdoors : this.surround.texture ?? this.indoors ?? this.scene.environment;
+    this.scene.environmentIntensity = (this.surround.texture ? 1 : 0.62) * (1 - out_) + out_ * (0.12 + 0.55 * open * day2);
     if (this.out.on) this.moonlit(L, mu, open, day2, high);
     this.nearHaze = home ? 1 : 1 - smooth(300, 9000, this.roomBy(this.car.p));
     const c = eye.clone().addScaledVector(V3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), home ? 13 : 11);
@@ -1466,10 +1494,10 @@ export class Game {
     this.sun.position.copy(c).addScaledVector(from, 70);
     // Once it's out, the glare goes and it's just the dark, and the stars, and one more thing in it.
     const clear = this.launchT > 0 ? smooth(25, 39, this.launchT) : 0;
-    this.haze = 0.00062 * (1 - 0.55 * clear);
+    this.haze = 0.00092 * (1 - 0.55 * clear);
     AIR.uHzGlow.value.setRGB(0.95, 0.80, 0.62).multiplyScalar(day * 0.62 * (1 - 0.86 * clear));
-    AIR.uHzLow.value.set(0x3a2a1c).multiplyScalar(1 - day * 0.45);
-    AIR.uHzHigh.value.set(0x24506b).multiplyScalar(1 - day * 0.35);
+    AIR.uHzLow.value.set(0x332a22).multiplyScalar(1 - day * 0.45);
+    AIR.uHzHigh.value.set(0x35454e).multiplyScalar(1 - day * 0.35);
   }
 
   /** Once it's out there's a night, and only the moon to see by. */
@@ -1698,6 +1726,15 @@ export class Game {
   }
 
   /** What to draw, furthest first. */
+  /** Whoever shouldn't be in the picture when the place is having its portrait taken: people move. */
+  shy() {
+    return [...Object.values(this.crew).map((c) => c.g), this.shell];
+  }
+
+  get home() {
+    return this.frame === HOME;
+  }
+
   layers() {
     const u = this.planet.u, map = this.sun.shadow.map, on = this.phase === 'top' || (this.phase === 'ride' && (this.car.high ?? 1e9) < 80);
     return [

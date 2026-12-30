@@ -2,11 +2,12 @@
 // whole workshop costs a handful of draw calls. Colour, roughness, metal and glow are per vertex.
 import * as T from '../vendor/three.js';
 import { MATS } from './gfx.js';
+import { SKIN } from './skins.js';
 
 export const C = {
-  cream: 0xe6dcc0, mint: 0x86b09a, dkmint: 0x3f6656, red: 0x9a3a26, yellow: 0xe2a624, ink: 0x1b2830, steel: 0x77828a,
-  iron: 0x343c42, wood: 0x8b6843, dkwood: 0x4d3524, brass: 0xc0913f, copper: 0xb0623a, black: 0x14171a, white: 0xf3eee0,
-  rubber: 0x1e2022, blue: 0x2f6f8f, lamp: 0xffb35c, cold: 0xbfe3ff, green: 0x5fae62, paper: 0xe9dfc4, rust: 0x7a4025,
+  cream: 0xddd5c2, mint: 0x7f9488, dkmint: 0x33473d, red: 0x7a3426, yellow: 0xc49329, ink: 0x1b2328, steel: 0x8b9196,
+  iron: 0x3c4146, wood: 0x8a6b4b, dkwood: 0x4e3a2a, brass: 0xbb9860, copper: 0xb98063, black: 0x17181a, white: 0xeeebe2,
+  rubber: 0x1f2022, blue: 0x35596c, lamp: 0xffc98c, cold: 0xd3e6f5, green: 0x5a8a5c, paper: 0xe4dcc8, rust: 0x6b4029,
 };
 
 const cache = new Map();
@@ -73,6 +74,13 @@ function bevelBox(w, h, d, b) {
 
 const _v = new T.Vector3(), _n = new T.Vector3(), _c = new T.Color(), _m = new T.Matrix4(), _e = new T.Euler(), _q = new T.Quaternion(), _s = new T.Vector3(), _p = new T.Vector3(), _nm = new T.Matrix3();
 
+/** Which way the grain runs: along the longest side, wherever that's ended up pointing. */
+function grain(box, sc, full) {
+  const d = [0, 1, 2].map((i) => (box.max.getComponent(i) - box.min.getComponent(i)) * sc[i]), a = d.indexOf(Math.max(...d)), e = full.elements;
+  const v = [0, 1, 2].map((i) => Math.abs(e[a * 4 + i]));
+  return SKIN.woodX + v.indexOf(Math.max(...v));
+}
+
 export class Kit {
   constructor() {
     this.parts = {};
@@ -94,6 +102,7 @@ export class Kit {
 
   add(geo, x, y, z, color, o = {}) {
     const { rx = 0, ry = 0, rz = 0, s = 1, rough = 0.62, metal = 0, glow = 0, mat = 'plain', uv = 0.25, shade = 0, uvs = null, dark = 1 } = o;
+    let { skin } = o;
     const b = (this.parts[mat] ??= { pos: [], nor: [], col: [], am: [], uv: [], idx: [] });
     const sc = Array.isArray(s) ? s : [s, s, s];
     _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(...sc));
@@ -102,6 +111,12 @@ export class Kit {
     const P = geo.attributes.position, N = geo.attributes.normal, U = geo.attributes.uv, base = b.pos.length / 3;
     _c.set(color).multiplyScalar(dark);
     geo.boundingBox ?? geo.computeBoundingBox();
+    if (skin === undefined) {
+      if (glow > 0.3 || color === C.paper || (rough < 0.3 && metal < 0.5)) skin = SKIN.smooth;
+      else if (metal >= 0.5) skin = SKIN.steel;
+      else if (color === C.wood || color === C.dkwood) skin = grain(geo.boundingBox, sc, full);
+      else skin = color === C.rubber || color === C.black ? SKIN.rubber : SKIN.paint;
+    } else if (skin === 'wood') skin = grain(geo.boundingBox, sc, full);
     const y0 = geo.boundingBox.min.y, y1 = geo.boundingBox.max.y - y0 || 1;
     for (let i = 0; i < P.count; i++) {
       _v.fromBufferAttribute(P, i);
@@ -111,7 +126,7 @@ export class Kit {
       b.pos.push(_v.x, _v.y, _v.z);
       b.nor.push(_n.x, _n.y, _n.z);
       b.col.push(_c.r * k, _c.g * k, _c.b * k);
-      b.am.push(rough, metal, glow);
+      b.am.push(rough, metal, glow, skin);
       if (uvs) b.uv.push(uvs[0] + U.getX(i) * (uvs[2] - uvs[0]), uvs[1] + U.getY(i) * (uvs[3] - uvs[1]));
       else {
         const ax = Math.abs(_n.x), ay = Math.abs(_n.y), az = Math.abs(_n.z);
@@ -188,7 +203,7 @@ export class Kit {
     g.setAttribute('position', new T.Float32BufferAttribute(b.pos, 3));
     g.setAttribute('normal', new T.Float32BufferAttribute(b.nor, 3));
     g.setAttribute('color', new T.Float32BufferAttribute(b.col, 3));
-    g.setAttribute('aMat', new T.Float32BufferAttribute(b.am, 3));
+    g.setAttribute('aMat', new T.Float32BufferAttribute(b.am, 4));
     g.setAttribute('uv', new T.Float32BufferAttribute(b.uv, 2));
     g.setIndex(b.idx);
     return g;
