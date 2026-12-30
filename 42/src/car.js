@@ -22,6 +22,10 @@ export class Car {
     this.high = 0;
     this.g = new T.Group();
     this.g.add(this.model());
+    // One lamp, in the roof. It's there so you can find the rail.
+    this.lamp = new T.PointLight(0xffd2a4, 1.7, 6, 1.7);
+    this.lamp.position.set(0, 2.1, 0);
+    this.g.add(this.lamp);
     scene.add(this.g);
   }
 
@@ -46,7 +50,8 @@ export class Car {
       c.bar([Math.cos(a) * rad, 0, Math.sin(a) * rad], [Math.cos(a) * rad, 0.5, Math.sin(a) * rad], 0.010, C.brass, { metal: 0.9, rough: 0.3, seg: 5 });
     }
     c.turn([[0.1, 0.42], [0.3, 0.34], [rad * 0.8, 0.12], [rad + 0.14, 0], [rad + 0.1, -0.02], [rad * 0.75, 0.08], [0.1, 0.3]], 0, 2.42, 0, C.dkmint, { rough: 0.35, metal: 0.4, seg: 32 });
-    c.ball(0.1, 0, 2.5, 0, 0xffc070, { glow: 2.4 });
+    c.cyl(0.13, 0.05, 0, 2.63, 0, C.brass, { metal: 0.9, rough: 0.3, seg: 24 });
+    c.ball(0.085, 0, 2.60, 0, 0xffc070, { glow: 5 });
     // What it stands on when it isn't going anywhere, and the pots that hold it up when it is.
     for (let i = 0; i < 3; i++) {
       const a = i / 3 * Math.PI * 2 + 0.52, x = Math.cos(a), z = Math.sin(a);

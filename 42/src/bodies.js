@@ -243,7 +243,10 @@ const COLOUR = {
   skin: `
     diffuseColor.rgb *= uTint;
     vec3 lum_ = vec3(.3, .55, .15);
-    vec4 pore_ = texture2D(uGrunge, vMapUv * 31.) , pore2_ = texture2D(uGrunge, vMapUv.yx * 67. + .3);`,
+    vec4 pore_ = texture2D(uGrunge, vMapUv * 43.) , pore2_ = texture2D(uGrunge, vMapUv.yx * 97. + .3);
+    // Nobody's all one colour. It's blood, mostly, and it comes and goes over a centimetre or so.
+    vec4 flush_ = texture2D(uGrunge, vMapUv * 7.);
+    diffuseColor.rgb *= vec3(1.) + (flush_.g - .5) * vec3(.10, .26, .24) + (pore2_.r - .5) * .16;`,
   hair: `
     float lum0 = dot(diffuseColor.rgb, vec3(.3, .55, .15)) * uGain;
     // The strands that catch the light are the ones that have gone grey.
@@ -278,8 +281,13 @@ const COLOUR = {
     // Threads, for as long as you're near enough to see any.
     vec2 th_ = vMapUv * 1300.; float far_ = max(fwidth(th_.x), fwidth(th_.y));
     float weave_ = (sin((th_.x + th_.y) * 3.1416) * .6 + sin((th_.x - th_.y * .5) * 6.2832) * .4) * smoothstep(.55, .12, far_);
-    vec4 fluff_ = texture2D(uGrunge, vMapUv * 19.);
-    diffuseColor.rgb *= 1. + (weave_ * .10 + (fluff_.r - .5) * .10) * uWeave;`,
+    float yarn_ = smoothstep(.70, .20, max(fwidth(vMapUv.x), fwidth(vMapUv.y)) * 840.);
+    vec2 y_ = vMapUv * 840., in2_ = fract(y_) - .5; float over_ = mod(floor(y_.x) + floor(y_.y), 2.);
+    // Over one, under one.
+    vec2 thread_ = vec2(over_ > .5 ? in2_.x : in2_.x * .35, over_ > .5 ? in2_.y * .35 : in2_.y) * 2. * yarn_;
+    float dip_ = dot(in2_, in2_) * 2. * yarn_;
+    vec4 fluff_ = texture2D(uGrunge, vMapUv * 19.), worn_ = texture2D(uGrunge, vMapUv * 4.3 + .4);
+    diffuseColor.rgb *= 1. + (weave_ * .10 - dip_ * .62 + yarn_ * .10 + (fluff_.r - .5) * .22 + (worn_.r - .5) * .20) * uWeave;`,
   prop: `
     vec2 cell_ = vec2(mod(floor(vTone.a * 255. + .5), 4.), 3. - floor(floor(vTone.a * 255. + .5) / 4.));
     vec2 dx_ = dFdx(vMapUv) * .25, dy_ = dFdy(vMapUv) * .25, in_ = (cell_ + clamp(fract(vMapUv), .02, .98)) * .25;
@@ -295,7 +303,7 @@ const NORMAL = {
     vec2 px = vec2(1. / 1024., 0.);
     float h0 = dot(texture2D(map, vMapUv).rgb, lum_), hx = dot(texture2D(map, vMapUv + px).rgb, lum_), hy = dot(texture2D(map, vMapUv + px.yx).rgb, lum_);
     vec2 g_ = vec2(hx - h0, hy - h0) / (h0 + .02) * uRelief;
-    g_ += (vec2(pore_.r, pore2_.g) - .5) * uPore;
+    g_ += (vec2(pore_.r, pore_.g) - .5) * uPore + (vec2(pore2_.g, pore2_.b) - .5) * uPore * 1.5;
     vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vMapUv), s1 = dFdy(vMapUv);
     vec3 a_ = cross(q1, normal), b_ = cross(normal, q0);
     vec3 t_ = a_ * s0.x + b_ * s1.x, u_ = a_ * s0.y + b_ * s1.y;
@@ -316,7 +324,15 @@ const NORMAL = {
     vec3 r1 = cross(q1, normal), r2 = cross(normal, q0); float det_ = dot(q0, r1);
     normal = normalize(abs(det_) * normal - sign(det_) * (hx * r1 + hy * r2) * .0045 * smoothstep(.9, .2, max(length(s0), length(s1)) * 32.));
   }`,
-  eye: 'normal = normalize(normal + (viewMatrix * vec4(0., 1.3, 0., 0.)).xyz * tear_);', cloth: '', mouth: '', fine: '',
+  eye: 'normal = normalize(normal + (viewMatrix * vec4(0., 1.3, 0., 0.)).xyz * tear_);', mouth: '', fine: '',
+  // Threads stand up off each other, and the cloth has been sat in.
+  cloth: `{
+    vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vMapUv), s1 = dFdy(vMapUv);
+    vec3 a_ = cross(q1, normal), b_ = cross(normal, q0), t_ = a_ * s0.x + b_ * s1.x, u_ = a_ * s0.y + b_ * s1.y;
+    float k_ = inversesqrt(max(max(dot(t_, t_), dot(u_, u_)), 1e-20)) * faceDirection;
+    vec2 g_ = thread_ * .55 + (fluff_.rg - .5) * .50 + (worn_.gb - .5) * .34;
+    normal = normalize(normal - (t_ * g_.x + u_ * g_.y) * k_ * uWeave);
+  }`,
 };
 
 const ROUGH = {
@@ -389,13 +405,18 @@ function surface(h, map, normal, tier, dye) {
           vec3 to_ = normalize(geometryViewDir + .5 * (viewMatrix * vec4(0., 1., 0., 0.)).xyz);
           reflectedLight.indirectDiffuse += getHemisphereLightIrradiance(hemisphereLights[0], to_) * vec3(1., .93, .84) * ${['cloth', 'prop'].includes(kind) ? '.8' : '1.9'} * saturate((dot(normal, to_) + .3) / 1.3) * mix(.45, 1., vMask.x) * BRDF_Lambert(material.diffuseContribution);
         }
-        { // Nothing here has a mirror of the room in it, so what's reflected is guessed from the light overhead.
+        #ifdef USE_ENVMAP
+        // What's behind you, in their buttons.
+        reflectedLight.indirectSpecular *= vMask.x * ${kind === 'prop' ? '1.' : 'min(uShine, 1.6)'};
+        #else
+        {
           vec3 r_ = reflect(-geometryViewDir, normal);
           vec3 room_ = getHemisphereLightIrradiance(hemisphereLights[0], r_) * RECIPROCAL_PI;
           ${kind === 'prop' ? 'reflectedLight.indirectSpecular = room_ * material.specularColorBlended * 2.2 * vMask.x; if (vMask.y < .5) {' : '{'}
           float f_ = .04 + .96 * pow(1. - saturate(dot(normal, geometryViewDir)), 5.);
           reflectedLight.indirectSpecular = room_ * mix(f_, .04, material.roughness) * vMask.x * uShine; }
         }
+        #endif
         #endif`)
       .replace('#include <fog_fragment>', 'gl_FragColor.rgb = applyHaze(gl_FragColor.rgb, vWorld);');
   };

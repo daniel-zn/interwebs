@@ -6,8 +6,10 @@ import { MATS, lit, rng } from './gfx.js';
 import { C, Kit } from './kit.js';
 import { END, HALL, PLACES, PULPIT, RI, RO, SHOP, noise, out, place, polar } from './layout.js';
 import { makeMoon } from './planet.js';
+import { scan, shapes } from './scans.js';
 import { SIGNS } from './script.js';
 import { DYES, HEIGHTS, MOONS, SHELLS } from './state.js';
+import { THINGS, things } from './things.js';
 
 const MID = (RI + RO) / 2;
 const smooth = (a, b, x) => {
@@ -86,33 +88,46 @@ const gauge = (k, x, y, z, r, o = {}) => {
   });
 };
 const bucket = (k, x, z, color = C.steel) => k.turn([[0, 0.01], [0.13, 0.01], [0.17, 0.3], [0.18, 0.3], [0.14, 0], [0, 0]], x, 0, z, color, { rough: 0.35, metal: 0.7, seg: 18 });
-const plant = (k, x, y, z, s, colors, seed = 1) => {
-  const r = rng(seed * 77);
-  k.turn([[0, 0], [0.13 * s, 0], [0.18 * s, 0.26 * s], [0.2 * s, 0.26 * s], [0.2 * s, 0.3 * s], [0.16 * s, 0.3 * s], [0.15 * s, 0.24 * s], [0, 0.24 * s]], x, y, z, 0xa4532f, { rough: 0.85, seg: 14 });
-  for (let i = 0; i < 16; i++) {
-    const a = r() * 6.28, l = (0.35 + r() * 0.5) * s, t = 0.25 + r() * 0.6;
-    k.add(leafGeo(), x, y + 0.26 * s, z, colors[i % colors.length], { s: [l * 0.3, l, l * 0.4], rx: 0, ry: a, rz: 0, rough: 0.6, shade: 0.4, ...{ rx: t } });
-  }
+/** A pot with some earth in it. What's in the earth is scanned, and turns up when the scans do. */
+const plant = (k, list, x, y, z, s, hue, seed = 1) => {
+  k.turn([[0, 0], [0.13, 0], [0.18, 0.26], [0.2, 0.26], [0.2, 0.3], [0.17, 0.3], [0.16, 0.25]].map(([a, b]) => [a * s, b * s]), x, y, z, 0x84604a, { rough: 0.9, seg: 28, skin: 'concrete' });
+  k.cyl(0.165 * s, 0.01, x, y + 0.25 * s, z, 0x1d150f, { rough: 1, seg: 20, skin: 'concrete' });
+  list.push({ x, y: y + 0.25 * s, z, s, hue, seed });
 };
-let _leaf;
-function leafGeo() {
-  if (_leaf) return _leaf;
-  const pos = [], idx = [], n = 5;
-  for (let i = 0; i <= n; i++) {
-    const t = i / n, w = Math.sin(Math.min(1, t * 1.02) * Math.PI) ** 0.8 * 0.5 + (i ? 0 : 0.05), z = t * t * 0.7;
-    pos.push(-w, t, z + w * 0.25, 0, t, z, w, t, z + w * 0.25);
-    if (i < n) for (const o of [0, 1]) {
-      const a = i * 3 + o;
-      idx.push(a, a + 1, a + 4, a, a + 4, a + 3, a, a + 4, a + 1, a, a + 3, a + 4);
+/** Every plant in `list`, as one lot of each sort. `hue` is what it's been talked into being, or nothing if it's happy green. */
+function greenery(root, list) {
+  const m = new T.MeshStandardMaterial({ map: scan('land-herbs-c', { flat: [60, 70, 40, 0], srgb: true, wrap: false }), roughness: 0.62, metalness: 0, alphaTest: 0.42, side: T.DoubleSide });
+  m.onBeforeCompile = (q) => (q.fragmentShader = q.fragmentShader.replace('#include <color_fragment>', `
+    #ifdef USE_COLOR
+      if (vColor.r >= 0.) diffuseColor.rgb = vColor.rgb * pow(dot(diffuseColor.rgb, vec3(.3, .6, .1)), .82) * .85;
+    #endif`));
+  shapes('land-herbs.bin').then((all) => {
+    const lots = {};
+    for (const q of list) {
+      const r = rng(q.seed * 77), tall = q.s > 1.3 || q.seed % 3 === 0;
+      for (const [sort, n, size] of tall ? [['fern', 2, 0.92], ['fern2', 2, 1.2]] : q.seed % 3 === 1 ? [['fern2', 3, 1.25], ['rosette', 1, 1.2]] : [['celandine', 3, 1.7], ['rosette', 2, 1.3], ['flower', 2, 1.5]]) {
+        for (let i = 0; i < n; i++) {
+          const a = r() * 6.283, far = (i ? 0.07 : 0.01) * q.s;
+          (lots[sort] ??= []).push({ p: new T.Vector3(q.x + Math.cos(a) * far, q.y, q.z + Math.sin(a) * far), a: r() * 6.283, tip: (r() - 0.5) * 0.4, s: q.s * size * (0.72 + r() * 0.4), hue: q.hue && q.hue[Math.floor(r() * q.hue.length)] });
+        }
+      }
     }
-  }
-  _leaf = new T.BufferGeometry();
-  _leaf.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-  _leaf.setIndex(idx);
-  _leaf.computeVertexNormals();
-  const nn = _leaf.attributes.normal;
-  for (let i = 0; i < nn.count; i++) nn.setXYZ(i, 0, 0.8, 0.6);
-  return _leaf;
+    const M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), S = new T.Vector3(), c = new T.Color();
+    for (const [sort, at] of Object.entries(lots)) {
+      const s = all[sort], g = new T.BufferGeometry();
+      for (const [k, n] of [['position', 3], ['normal', 3], ['uv', 2]]) g.setAttribute(k, new T.BufferAttribute(s[k], n));
+      g.setIndex(new T.BufferAttribute(s.index, 1));
+      const mesh = new T.InstancedMesh(g, m, at.length);
+      at.forEach((q, i) => {
+        mesh.setMatrixAt(i, M.compose(q.p, Q.setFromEuler(E.set(q.tip, q.a, q.tip * 0.6)), S.setScalar(q.s)));
+        if (q.hue) c.set(q.hue).multiplyScalar(1 / (c.r * 0.3 + c.g * 0.6 + c.b * 0.1));
+        else c.setRGB(-1, -1, -1);
+        mesh.setColorAt(i, c);
+      });
+      mesh.castShadow = mesh.receiveShadow = true;
+      root.add(mesh);
+    }
+  }).catch((e) => console.warn(`no plants today: ${e.message}`));
 }
 
 /** A model landscape on a round base, in one of the three patterns. */
@@ -270,6 +285,7 @@ export class Gallery {
     this.machines = {};
     this.deck();
     this.facade();
+    things(this.root, this.ground);
     for (const p of PLACES) {
       const k = new Kit();
       k.at(...polar(p.th, RO, 0), p.th, () => this[p.kind](k, p));
@@ -366,6 +382,8 @@ export class Gallery {
     const keep = (th, lo, hi) => busy.push([th + lo / RO, th + hi / RO]);
     for (const [id, lo, hi] of [['returns', -2.7, 2.7], ['buns', -2, 2.4], ['museum', -1.6, 1.6], ['accounts', -3.6, 2], ['portraits', -4.7, 4.7], ['lost', -2.4, 2.4]]) keep(place(id).th, lo, hi);
     for (const [deg, , w] of WALL_SIGNS) keep(deg * Math.PI / 180, -w / 2 - 0.2, w / 2 + 0.2);
+    for (const [th] of THINGS.box) keep(th, -0.6, 0.6);
+    for (const [th] of THINGS.alarm) keep(th, -0.2, 0.2);
     const free = (a, b) => !busy.some(([lo, hi]) => b > lo && a < hi);
     let k = new Kit(), from = -END;
     const wall = (a, b) => {
@@ -768,13 +786,13 @@ export class Gallery {
             if (n.y > .5) n = normalize(n + vec3(gn(vec3(at.xz * 7., uTime * .9)), 0., gn(vec3(at.zx * 7. + 3., uTime * .8))) * .22);
             vec3 r = reflect(d, n), g = refract(d, n, .75) * mat3(modelMatrix); g += vec3(1e-4);
             vec3 q = (sign(g) * h - at) / g; float far = max(min(q.x, min(q.y, q.z)), 0.);
-            vec3 tint = uA / max(uA.r, max(uA.g, uA.b)), soak = -log(clamp(tint, .04, .97)) * .85 + .10, sum = vec3(0.), left = vec3(1.);
+            vec3 tint = uA / max(uA.r, max(uA.g, uA.b)), soak = -log(clamp(tint, .04, .97)) * .62 + .05, sum = vec3(0.), left = vec3(1.);
             float step_ = far / 7., j = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584))));
             for (int i = 0; i < 7; i++) {
               vec3 p = at + g * step_ * (float(i) + j); float down = max(.6 - p.y, 0.);
               vec3 lamp = exp(-soak * down * 1.1) * (.55 + .75 * net(p.xz + p.y * .16));
               float mote = smoothstep(.40, .62, gn(p * 23. + vec3(0., uTime * .12, 0.)));
-              sum += left * lamp * (uB * .55 + uA * .15) * step_ * (1.25 + mote * 2.4); left *= exp(-soak * step_);
+              sum += left * lamp * (uB * .30 + uA * .07) * step_ * (1. + mote * 2.6); left *= exp(-soak * step_);
             }
             vec3 e = at + g * far; float under = max(.6 - e.y, 0.);
             vec3 behind = (e.y < -.595 ? vec3(.34, .32, .27) * (.35 + 1.5 * net(e.xz)) : vec3(.40, .37, .31) * .55) * exp(-soak * under * .8);
@@ -1044,7 +1062,7 @@ export class Gallery {
   }
 
   growing(k, p) {
-    const d = SHOP.d, green = [0x3f7a35, 0x5d9440, 0x2f6034, 0x86a83e], ember = [0xb4452a, 0xd9812e, 0x8c2f24], blue = [0x3f7f9a, 0x5aa6a8, 0x2f5f86];
+    const d = SHOP.d, green = [0x3f7a35, 0x5d9440, 0x2f6034, 0x86a83e], ember = [0xa8472c, 0xc87a34, 0x86342a], blue = [0x4a7f92, 0x639c9c, 0x3b627e], pots = [], put = (x, y, z, s, c, seed) => plant(k, pots, x, y, z, s, c === green ? null : c, seed);
     bench(k, 0, 5.4, 8.6, 1.3, 0, 0.9);
     this.ground.block(p.th, 0, 5.4, 8.7, 1.4);
     SHELLS.forEach((s, i) => {
@@ -1052,24 +1070,25 @@ export class Gallery {
       k.box(1.7, 0.18, 0.7, x, 0.9, 5.2, C.dkwood, { rough: 0.6 });
       for (let j = 0; j < 4; j++) {
         k.cyl(0.13, 0.42, x - 0.6 + j * 0.4, 1.05, 5.2, C.brass, { metal: 0.9, rough: 0.3 });
-        k.turn([[0.13, 0], [0.12, 0.12], [0.06, 0.24], [0, 0.28]], x - 0.6 + j * 0.4, 1.47, 5.2, c[j % c.length], { rough: 0.4, seg: 14, glow: 0.12 });
+        k.turn([[0.13, 0], [0.12, 0.12], [0.06, 0.24], [0, 0.28]], x - 0.6 + j * 0.4, 1.47, 5.2, c[j % c.length], { rough: 0.28, seg: 28, glow: 0 });
       }
       k.panel(1.6, 0.3, x, 0.70, 4.73, 0xffffff, { mat: 'sign', uvs: this.sheet.enamel(s.name.toUpperCase(), 300, 56, { bg: '#22333a', scale: 0.7 }), ry: Math.PI, rough: 0.3 });
       this.spot(`growing${i}`, p, x, 1.35, 4.95);
-      plant(k, x + 1.35, 0.9, 5.65, 0.8, c, i + 2);
+      put(x + 1.35, 0.9, 5.65, 0.8, c, i + 2);
     });
-    for (let i = 0; i < 9; i++) plant(k, -7 + i * 1.75, 0, d - 0.9 - (i % 2) * 0.5, 1.5 + (i % 3) * 0.6, [green, blue, green, ember][i % 4], i + 9);
+    for (let i = 0; i < 9; i++) put(-7 + i * 1.75, 0, d - 0.9 - (i % 2) * 0.5, 1.5 + (i % 3) * 0.6, [green, blue, green, ember][i % 4], i + 9);
     this.ground.block(p.th, 0, d - 1, 15, 1.6);
     for (let i = 0; i < 6; i++) {
       const x = -6.2 + i * 2.5;
       k.cyl(0.012, 1.3, x, 5, 2.9 + (i % 2) * 5.4, C.black, { seg: 4 });
-      plant(k, x, 4.65, 2.9 + (i % 2) * 5.4, 1.1, [green, ember, blue][i % 3], i + 30);
+      put(x, 4.65, 2.9 + (i % 2) * 5.4, 1.1, [green, ember, blue][i % 3], i + 30);
     }
     for (const [x, z, t] of [[-6.6, 3, 0.2], [-6.4, 4.2, -0.1], [6.8, 3.4, 0.4]]) {
       crate(k, x, z, 0.9, 0.5, t);
-      plant(k, x, 0.45, z, 1, green, x * 3 + 50);
+      put(x, 0.45, z, 1, green, Math.round(x * 3) + 50);
       this.ground.block(p.th, x, z, 1.1, 0.9);
     }
+    greenery(this.frame(p), pots);
     k.panel(3.2, 0.72, 4.6, 3.6, d - 0.07, 0xffffff, { mat: 'sign', uvs: this.sheet.enamel('PLEASE DO NOT ENCOURAGE\nTHE IVY', 480, 112, { bg: '#24502c', scale: 0.68 }), ry: Math.PI, rough: 0.3 });
     this.machine(p, 'growing', (m) => {
       m.kit((q) => {

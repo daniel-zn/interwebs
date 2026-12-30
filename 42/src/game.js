@@ -1465,6 +1465,7 @@ export class Game {
     // One light from the hall, which swings round to the doors when they open. Away from the gallery it's
     // the big lamp itself, through however much air there is.
     const out_ = home ? 0 : this.phase === 'top' ? 1 : smooth(200, 40e3, this.roomBy(this.car.p)), P = this.planet, high = Math.max(0, home ? HANG : P.eye.alt) / 1000, thick = P.u.uAirAmt.value;
+    const seen = this.roofed && this.surround.texture;
     const here = home ? DOWN : P.eye.c, mu = dot(here, KEY.toArray()), [kr, kg, kb] = P.through(high, mu, thick), day2 = smooth(-0.12, 0.45, mu);
     this.sunlight ??= { key: V3(0, 0, 0), sky: V3(0, 0, 0), mist: V3(0, 0, 0) };
     const L = this.sunlight, [a, b, d] = KEYRGB, open = thick * Math.exp(-high / 9);
@@ -1474,11 +1475,11 @@ export class Game {
     const from = V3(0.24, 0.84, -0.48).lerp(V3(0.05, 0.40, -0.92), smooth(0.05, 0.7, day)).normalize().lerp(this.frame.unturn(KEY.toArray()), out_).normalize();
     this.sun.color.setRGB(1, 0.86 + day * 0.06, 0.70 + day * 0.18).lerp(new T.Color(1, kg / Math.max(kr, 0.02) * 0.94, kb / Math.max(kr, 0.02) * 0.84), out_);
     this.sun.intensity = (1.9 + day * 2.0) * (1 - out_) + a * kr * out_;
-    this.sky.intensity = (0.22 - day * 0.06) * (1 - out_) + out_ * (0.25 + open * day2 * 1.1);
+    this.sky.intensity = (0.22 - day * 0.06) * (1 - out_) + out_ * (seen ? 0.22 : 0.25 + open * day2 * 1.1);
     this.sky.color.set(0xa4b6c0).lerp(new T.Color(0.45, 0.72, 1.0), out_);
     this.sky.groundColor.set(0x5a4a3c).lerp(new T.Color(0.16, 0.17, 0.10), out_);
-    this.scene.environment = out_ > 0.5 && this.outdoors ? this.outdoors : this.surround.texture ?? this.indoors ?? this.scene.environment;
-    this.scene.environmentIntensity = (this.surround.texture ? 1 : 0.62) * (1 - out_) + out_ * (0.12 + 0.55 * open * day2);
+    this.scene.environment = seen ? seen : out_ > 0.5 && this.outdoors ? this.outdoors : this.surround.texture ?? this.indoors ?? this.scene.environment;
+    this.scene.environmentIntensity = seen ? 1 : (this.surround.texture ? 1 : 0.62) * (1 - out_) + out_ * (0.12 + 0.55 * open * day2);
     if (this.out.on) this.moonlit(L, mu, open, day2, high);
     this.nearHaze = home ? 1 : 1 - smooth(300, 9000, this.roomBy(this.car.p));
     const c = eye.clone().addScaledVector(V3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), home ? 13 : 11);
@@ -1728,7 +1729,12 @@ export class Game {
   /** What to draw, furthest first. */
   /** Whoever shouldn't be in the picture when the place is having its portrait taken: people move. */
   shy() {
-    return [...Object.values(this.crew).map((c) => c.g), this.shell];
+    return [...Object.values(this.crew).map((c) => c.g), this.shell, this.home ? null : this.car.g];
+  }
+
+  /** Whether what shines in things is a picture of the place, or just a sky. */
+  get roofed() {
+    return !this.out.on && this.phase !== 'top';
   }
 
   get home() {

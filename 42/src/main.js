@@ -477,7 +477,7 @@ async function start() {
       shoot();
     }
     renderer.shadowMap.enabled = true;
-    if (game.home) game.surround.update(game, frameT, first);
+    if (game.roofed) game.surround.update(game, frameT, first);
     first = false;
     picture.dt = manual ? 99 : frameT;
     o.used.value = game.home ? 0.5 : 0;

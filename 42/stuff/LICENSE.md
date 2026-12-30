@@ -15,4 +15,7 @@ them here is CC0 too. Credit isn't required. It's deserved, though.
 
 The tiles, the lino and the plates were laid out by the tool and dirtied with the same scans.
 
+`../tools/things.py` makes `things*`, what stands about on the deck: `fire_hydrant`, `portable_generator`, `utility_box_01`,
+`fire_alarm`, `WetFloorSign_01` and `water_manhole_cover`.
+
 `../tools/land.py` makes everything called `land-*`; `LICENSE-land.md` says out of what.

@@ -78,6 +78,7 @@ standing, one side at a time, and used for the reflections.
 | `src/outing.js`, `src/heavens.js`, `src/code.js` | Going back to a world you've launched, what it hangs in, and the link that holds one |
 | `src/gfx.js`, `src/glsl.js`, `src/kit.js`, `src/signs.js` | Materials, haze, the picture (corner shade, bloom, exposure, film), a box of parts, and one big sheet of signs |
 | `src/scans.js`, `src/skins.js`, `stuff/` | The scans, fetching them, and wearing them: paint that's chipped, rusted and dusty where it would be |
+| `src/things.js` | A hydrant, a generator, lids, and other objects that were really somewhere once |
 | `src/surround.js` | The room as it looks from where you are, for things to reflect |
 | `src/audio.js` | The yard, the machines, the voices and the tunes |
 | `src/input.js`, `src/ui.js`, `src/bleed.js` | Input, the words on screen, colour behind Safari's bars |
@@ -86,8 +87,9 @@ The staff were made ahead of time by `tools/people.py` from MakeHuman's body,
 clothes, hair and skins, which its makers have put in the public domain (CC0; see
 `people/LICENSE.md`). They're nobody in particular.
 
-The surfaces were cut out of Poly Haven's scans by `tools/surfaces.py`, and the
-rocks, ground and leaves by `tools/land.py`. The scans are in the public domain too
+The surfaces were cut out of Poly Haven's scans by `tools/surfaces.py`, the
+rocks, ground and leaves by `tools/land.py`, and the odds and ends by
+`tools/things.py`. The scans are in the public domain too
 (CC0; see `stuff/LICENSE.md`).
 
 `vendor/three.js` is three.js r188 with only the parts used here, minified with

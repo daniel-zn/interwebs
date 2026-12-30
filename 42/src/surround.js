@@ -70,7 +70,8 @@ export class Surround {
     this.age += dt;
     if (!this.face) {
       const moved = this.at.distanceTo(game.camera.position);
-      if (!all && moved < (this.age > 1 ? 1.8 : 6) && this.age < this.wait) return false;
+      // On the way down everything changes all the time, and nothing does so quickly.
+      if (!all && (game.home ? moved < (this.age > 1 ? 1.8 : 6) && this.age < this.wait : this.age < this.wait * 0.2)) return false;
       this.at.copy(game.camera.position);
     }
     do this.shoot(game, this.face++); while (all && this.face < 6);
