@@ -830,7 +830,7 @@ export class Game {
     this.herds.g.visible = this.birds.g.visible = out;
     if (!out || this.frame === HOME) return;
     const night = this.out.on ? this.out.mu < -0.12 : false;
-    this.herds.update(dt, this.frame, eye, { car, onCall: (k, p, info) => night && k === 'call' ? 0 : this.sound.cry(k, { ...info.recipe, small: info.small }, ...this.heard(p)) });
+    this.herds.update(dt, this.frame, eye, { car, hits: this.solid, onCall: (k, p, info) => night && k === 'call' ? 0 : this.sound.cry(k, { ...info.recipe, small: info.small }, ...this.heard(p)) });
     if (!night) this.birds.update(dt, this.frame, eye, { car, onCall: (k, p) => this.sound.bird(k, ...this.heard(p)) });
     else this.birds.g.visible = false;
   }
@@ -1043,6 +1043,7 @@ export class Game {
   }
 
   land = (d) => Math.max(this.planet.height(d), this.planet.sea);
+  solid = (d) => this.meadow.solid(d);
 
   /** Feet on the new world: not through trees, not up cliffs, and only a little way into the sea. */
   tread = {
@@ -1501,14 +1502,19 @@ export class Game {
     AIR.uHzHigh.value.set(0x35454e).multiplyScalar(1 - day * 0.35);
   }
 
+  /** How wide your eyes are: wider on the ground than looking down at all those clouds. */
+  get eyes() {
+    return this.out.on ? this.out.eyes : this.home ? 1 : 1 + 0.55 * this.planet.u.uAirAmt.value * smooth(300e3, 30e3, this.planet.eye.alt);
+  }
+
   /** Once it's out there's a night, and only the moon to see by. */
   moonlit(L, mu, open, day2, high) {
     const dark = 1 - smooth(-0.16, -0.05, mu), up = clamp(dot(this.planet.eye.c, SUN.toArray()) * 3 + 0.1), m = (this.out.sky.moonlight ?? 0) * up * dark;
-    L.sky.copy(V3(0.0045, 0.0062, 0.0095)).add(V3(0.022, 0.029, 0.046).multiplyScalar(m)).add(V3(0.14, 0.23, 0.35).multiplyScalar(day2 * open));
+    L.sky.copy(V3(0.010, 0.0135, 0.020)).add(V3(0.040, 0.052, 0.078).multiplyScalar(m)).add(V3(0.14, 0.23, 0.35).multiplyScalar(day2 * open));
     this.scene.environmentIntensity = 0.02 + 0.03 * m + 0.6 * open * day2 + 0.08 * smooth(20, 80, high);
     this.sky.intensity = 0.05 + 0.10 * m + open * day2 * 1.25;
     this.moonUp = m;
-    this.cloud.all.copy(L.key).multiplyScalar(0.62).addScaledVector(L.sky, 1.5).addScalar(0.004);
+    this.cloud.all.copy(L.key).multiplyScalar(0.62).addScaledVector(L.sky, 1.5 - 0.9 * dark).addScalar(0.004);
   }
 
   world(dt) {

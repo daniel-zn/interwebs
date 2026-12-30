@@ -1,12 +1,14 @@
 // The landing place: a patch of the new world, levelled off a little, with whatever Pipit put in and three
 // things the fitters put down. The ground itself belongs to the planet; this says what shape it is here.
 import * as T from '../vendor/three.js';
-import { AIR, HAZE } from './glsl.js';
+import { AIRGL } from './air.js';
+import { AIR } from './glsl.js';
 import { MATS, TEX, rng } from './gfx.js';
 import { C, Kit } from './kit.js';
 import { HILL, LANDING, POST, TARN, TARN_LEVEL, bumps, noise, topFree } from './layout.js';
-import { LIGHT, halfFloat } from './planet.js';
-import { DYES, SHELLS } from './state.js';
+import { halfFloat } from './planet.js';
+import { DYES } from './state.js';
+import { leafTint } from './trees.js';
 
 const Y = bumps, clip = (x) => Math.min(1, Math.max(0, x));
 
@@ -64,16 +66,39 @@ export class Top {
     const main = world.sown.length ? [0, 1, 2].map((i) => world.sown.filter((s) => s.shell === i).length) : [1, 0, 0];
     const first = main.indexOf(Math.max(...main)), dye = DYES[world.dye];
     this.first = first;
-    const water = new T.Mesh(new T.CircleGeometry(TARN.r + 8, 48), new T.ShaderMaterial({
-      glslVersion: T.GLSL3, transparent: true, uniforms: { ...AIR, uKeyDir: this.planet.u.uKeyDir, uKey: LIGHT.uKey, uA: { value: new T.Vector3(...dye.shallow) }, uB: { value: new T.Vector3(...dye.deep) }, uGrunge: { value: TEX.grunge }, uSkyHere: this.meadow.u.uSkyHere },
-      vertexShader: 'varying vec3 vWorld; varying vec2 vQ; void main() { vQ = position.xy; vec4 w = modelMatrix * vec4(position, 1.); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `precision highp float; out vec4 col; varying vec3 vWorld; varying vec2 vQ; uniform vec3 uA, uB, uKeyDir, uKey, uSkyHere; uniform sampler2D uGrunge; ${HAZE}
-        void main() { vec2 q = vQ; vec3 a = texture(uGrunge, q * .11 + uTime * .012).rgb + texture(uGrunge, q * .27 - uTime * .017).gbr - 1.;
-          vec3 n = normalize(vec3(a.x * .10, 1., a.y * .10)), v = normalize(cameraPosition - vWorld), r = reflect(-v, n);
-          float f = .02 + .98 * pow(1. - max(dot(n, v), 0.), 5.);
-          vec3 sky = uSkyHere * mix(mix(vec3(2.2), vec3(7.5, 6.2, 4.6), smoothstep(.02, .20, uSkyHere.b)), vec3(2.4, 2.8, 3.3), smoothstep(.0, .6, r.y));
-          vec3 c = mix((uB * 1.3 + uA * .18) * pow(min(dot(uSkyHere, vec3(1.4)), 1.), 1.4), sky, clamp(f + .02, 0., 1.)) + uKey * pow(max(dot(r, uKeyDir), 0.), 900.) * 9.;
-          col = vec4(c, mix(.80, .99, f)); }`,
+    const pool = new T.RingGeometry(0.01, TARN.r + 8, 56, 26), at = pool.attributes.position, deep = new Float32Array(at.count);
+    for (let i = 0; i < at.count; i++) deep[i] = TARN_LEVEL - Y(TARN.x + at.getX(i), TARN.z - at.getY(i));
+    pool.setAttribute('deep', new T.BufferAttribute(deep, 1));
+    const pu = this.planet.u, air = Object.fromEntries(['uAirAmt', 'uAlt', 'uHazy', 'uKeyDir', 'uKey', 'uSunDir', 'uSun', 'uUp', 'uCloud'].map((k) => [k, pu[k]]));
+    const water = new T.Mesh(pool, new T.ShaderMaterial({
+      glslVersion: T.GLSL3, transparent: true, uniforms: { ...air, uTime: AIR.uTime, uA: { value: new T.Vector3(...dye.shallow) }, uB: { value: new T.Vector3(...dye.deep) }, uGrunge: { value: TEX.grunge }, uSkyHere: this.meadow.u.uSkyHere, uSunHere: this.meadow.u.uSunHere },
+      // What's reflected is the sky itself, worked out at each corner for a few heights above the far side.
+      vertexShader: `precision highp float; precision highp int; ${AIRGL} attribute float deep; varying vec3 vWorld; varying vec3 vQ; varying vec3 vE; varying vec3 vN; varying vec3 vS0; varying vec3 vS1; varying vec3 vS2; varying vec3 vS3;
+        vec3 skyAt(vec3 flat_, float y) { vec3 add, keep; airAlong(flat_ * sqrt(1. - y * y) + uUp * y, 1e8, add, keep); return add; }
+        void main() {
+          vQ = vec3(position.xy, deep); vec4 w = modelMatrix * vec4(position, 1.); vWorld = w.xyz; vE = mat3(modelMatrix) * vec3(1., 0., 0.); vN = mat3(modelMatrix) * vec3(0., 1., 0.);
+          vec3 f = w.xyz - cameraPosition; f = normalize(f - uUp * dot(f, uUp) + vE * 1e-4); vS0 = skyAt(f, .02); vS1 = skyAt(f, .14); vS2 = skyAt(f, .38); vS3 = skyAt(f, .85);
+          gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: `precision highp float; out vec4 col; varying vec3 vWorld; varying vec3 vQ; varying vec3 vE; varying vec3 vN; varying vec3 vS0; varying vec3 vS1; varying vec3 vS2; varying vec3 vS3;
+        uniform vec3 uA, uB, uKeyDir, uSkyHere, uSunHere; uniform float uTime, uCloud; uniform sampler2D uGrunge;
+        void main() {
+          // Two dozen small waves, each with a sharper top than bottom, and patches where there's a breeze and patches where there isn't.
+          vec2 q = vQ.xy, w = q + (texture(uGrunge, q * .055).rg - .5) * .5, g = vec2(0.); float px = max(length(dFdx(q)), length(dFdy(q))), gust = .16 + 1.05 * smoothstep(.40, .68, texture(uGrunge, q * .031 + uTime * vec2(.006, .004)).r), lost = 0.;
+          for (int i = 0; i < 22; i++) {
+            float f = float(i), L = 1.25 * pow(.85, f), k = 6.2832 / L, a = .7 + sin(f * 12.9898) * 1.2, kept = smoothstep(.5, .14, px / L); vec2 d = vec2(cos(a), sin(a)); float p = dot(d, w) * k - sqrt(9.8 * k) * uTime * .7 + f * 1.7;
+            g += d * cos(p) * exp(sin(p) - 1.) * .034 * kept; lost += (1. - kept) * .00016;
+          }
+          g *= gust * smoothstep(-.02, .4, vQ.z); vec3 up = normalize(cross(vE, vN)), n = normalize(up + vE * g.x + vN * g.y), v = normalize(cameraPosition - vWorld), r = reflect(-v, n);
+          float y = abs(dot(r, up)), rough = sqrt(lost) * gust, fr = .02 + .98 * pow(1. - max(dot(n, v), .02 + rough), 5.) / (1. + 8. * rough);
+          vec3 sky = mix(mix(vS0, vS1, smoothstep(.02, .14, y)), mix(vS2, vS3, smoothstep(.38, .85, y)), smoothstep(.12, .40, y)), lit = uSunHere * max(dot(up, uKeyDir), 0.) + uSkyHere;
+          sky = mix(sky, vec3(dot(lit, vec3(.3, .5, .2))) * vec3(.98, 1., 1.03) * .55, smoothstep(.45, .95, uCloud));
+          // The far bank, and whatever's standing on it, upside down.
+          float turn = atan(dot(r, vE), dot(r, vN)), tall = .05 + .05 * texture(uGrunge, vec2(turn * 2.1, .3)).r + .03 * texture(uGrunge, vec2(turn * 9.7, .7)).g;
+          sky = mix(sky, lit * vec3(.045, .046, .024), smoothstep(tall + .015 + rough, tall - .015 - rough, y) * .9);
+          // Near the edge you see the bottom through it, and what's been stirred up; further out only the dye.
+          float path = max(vQ.z, 0.) * (1. + .6 / max(dot(n, v), .25)), thick = 1. - exp(-path * 1.15); vec3 body = mix(vec3(.070, .050, .026), uB * .44 + uA * .03, smoothstep(.12, 1.1, vQ.z)) * lit;
+          vec3 c = body * thick * (1. - fr) + sky * fr + uSunHere * pow(max(dot(r, uKeyDir), 0.), mix(1400., 160., smoothstep(0., .08, rough))) * mix(26., 3., smoothstep(0., .08, rough)) * fr * 4.;
+          float a = 1. - (1. - thick) * (1. - fr), edge = smoothstep(-.01, .03, vQ.z); col = vec4(c / max(a, .02), a * edge); }`,
     }));
     water.rotation.x = -Math.PI / 2;
     water.position.set(TARN.x, TARN_LEVEL, TARN.z);
@@ -85,9 +110,9 @@ export class Top {
 
   /** The planted ones. They're stood in the same way as all the others. */
   trees(first) {
-    const r = rng(23), P = this.planet, up = P.siteH * P.u.uRaise.value, A = SHELLS[first].a, B = SHELLS[first].b, list = [];
+    const r = rng(23), P = this.planet, up = P.siteH * P.u.uRaise.value, list = [], earth = [0.10, 0.10, 0.055];
     const add = (x, z, kind, size, tint) => list.push({ d: P.site.at(x, -z), h: up + Y(x, z), kind, size, turn: r() * 6.283, tint });
-    add(-9, 13, first, 0.52, A.map((v, j) => (v + B[j]) * 0.5)); // the one with the ticket on it
+    add(-9, 13, first, 0.52, leafTint(first, 0.6)); // the one with the ticket on it
     let n = 0;
     for (let i = 0; i < 1400 && n < 70; i++) {
       const a = r() * 6.283, d = 6 + Math.sqrt(r()) * 84, x = Math.cos(a) * d, z = Math.sin(a) * d;
@@ -97,14 +122,15 @@ export class Top {
       const s = 0.42 + r() ** 1.6 * 0.75, k = 0.2 + r() * 0.8;
       n++;
       this.things.push({ x, z, r: 0.32 * s });
-      add(x, z, first, s, A.map((v, j) => v + (B[j] - v) * k));
+      add(x, z, first, s, leafTint(first, k));
     }
     for (let i = 0; i < 90; i++) {
       const a = r() * 6.283, d = 5 + Math.sqrt(r()) * 84, x = Math.cos(a) * d, z = Math.sin(a) * d, s = 0.10 + r() ** 3 * 0.85;
       if (Math.hypot(x - LANDING.x, z - LANDING.z) < 5) continue;
-      add(x, z, 3, s, A.map((v, j) => (v + B[j]) * 0.5));
+      add(x, z, 3, s, earth);
       if (s > 0.45) this.things.push({ x, z, r: s * 0.85 });
     }
+    list.push({ d: P.site.at(6, 30), h: up + Y(6, -30), kind: 3, size: 0.68, turn: 0.02, tint: earth }); // the one the level's been left on
     this.meadow.plant(list);
   }
 
@@ -136,8 +162,7 @@ export class Top {
       });
     }, 1.3);
     add('level', 6, -30, (k) => {
-      k.add(blob(2), 0, 0.1, 0, 0x6f675c, { s: [0.8, 0.42, 0.6], rough: 0.95, shade: 0.3 });
-      k.at(0, 0.51, 0, [0, 0.5, 0.0], () => {
+      k.at(0, 0.53, 0, [0, 1.9, 0.04], () => {
         k.box(0.95, 0.09, 0.05, 0, 0, 0, C.yellow, { rough: 0.35, bevel: 0.01 });
         k.cyl(0.022, 0.14, 0, 0.055, 0.01, 0x9fe05a, { lie: 'x', glow: 0.8, rough: 0.1 });
         for (const s of [-0.36, 0.36]) k.cyl(0.028, 0.055, s, 0.045, 0, C.black, { lie: 'z' });
@@ -165,28 +190,9 @@ export class Top {
   take(id) {
     if (id === 'ticket') this.ticket.visible = false;
     else if (id === 'ladder') this.snags.ladder.g.visible = false;
-    else this.snags.level.g.children[0].children.forEach((m) => (m.visible = false)), this.stoneOnly();
-  }
-
-  stoneOnly() {
-    const k = new Kit();
-    k.add(blob(2), 0, 0.1, 0, 0x6f675c, { s: [0.8, 0.42, 0.6], rough: 0.95, shade: 0.3 });
-    this.snags.level.g.add(k.build());
+    else this.snags.level.g.children[0].visible = false;
   }
 }
 
 export const topY = Y;
 export const CROWN = new T.Vector3(HILL.x, Y(HILL.x, HILL.z), HILL.z);
-
-const blobs = [];
-/** Lumpy balls, for leaves and stones. */
-function blob(i) {
-  if (blobs[i]) return blobs[i];
-  const g = new T.IcosahedronGeometry(1, 2), p = g.attributes.position;
-  for (let j = 0; j < p.count; j++) {
-    const x = p.getX(j), y = p.getY(j), z = p.getZ(j), n = 1 + 0.2 * Math.sin(x * 4.1 + i * 2) * Math.cos(z * 3.7 - i) + 0.1 * Math.sin(y * 7 + i * 5 + x * 5);
-    p.setXYZ(j, x * n, y * n, z * n);
-  }
-  g.computeVertexNormals();
-  return (blobs[i] = g);
-}

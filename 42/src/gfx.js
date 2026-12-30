@@ -45,68 +45,6 @@ function texture(c, srgb = true) {
 }
 
 /** Smooth noise that repeats: r, g, b, a are four different patterns. */
-/** The ground from about a yard up. Red is how light it is, green and blue which way it leans, alpha is thatch. */
-function soil(size = 512) {
-  const r = rng(77), h = new Float32Array(size * size), at = (x, y) => ((y % size + size) % size) * size + ((x % size + size) % size);
-  for (let cells = 8, amp = 1; cells <= 256; cells *= 2, amp *= 0.62) {
-    const g = Float32Array.from({ length: cells * cells }, () => r() - 0.5), s = cells / size;
-    for (let y = 0; y < size; y++) {
-      const fy = y * s, j = Math.floor(fy), ty = fy - j, v = ty * ty * (3 - 2 * ty), a = j * cells, b = ((j + 1) % cells) * cells;
-      for (let x = 0; x < size; x++) {
-        const fx = x * s, i = Math.floor(fx), tx = fx - i, u = tx * tx * (3 - 2 * tx), k = (i + 1) % cells;
-        h[y * size + x] += amp * 2.6 * ((g[a + i] * (1 - u) + g[a + k] * u) * (1 - v) + (g[b + i] * (1 - u) + g[b + k] * u) * v);
-      }
-    }
-  }
-  // Pebbles, mostly small, each a slightly different colour.
-  const tone = new Float32Array(size * size).fill(0.5);
-  for (let n = 0; n < 900; n++) {
-    const R = 1.6 + r() ** 5 * 15, cx = r() * size, cy = r() * size, a = r() * 3.14, c = Math.cos(a), s = Math.sin(a), q = 0.6 + r() * 0.35, t = 0.35 + r() * 0.45, base = h[at(Math.floor(cx), Math.floor(cy))], m = Math.ceil(R / q) + 1;
-    for (let y = -m; y <= m; y++) for (let x = -m; x <= m; x++) {
-      const u = (x * c + y * s) / R, v = (y * c - x * s) / (R * q), d = u * u + v * v;
-      if (d >= 1) continue;
-      const i = at(Math.floor(cx) + x, Math.floor(cy) + y), up = base + Math.sqrt(1 - d) * R * 0.42;
-      if (up > h[i]) {
-        h[i] = up;
-        tone[i] = t;
-      }
-    }
-  }
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = size;
-  const g = cv.getContext('2d', { willReadFrequently: true });
-  g.fillStyle = '#2a2a2a';
-  g.fillRect(0, 0, size, size);
-  g.lineCap = 'round';
-  for (let i = 0, n = 5200; i < n; i++) {
-    const x = r() * size, y = r() * size, a = r() * 6.283, l = 9 + r() * 24, b = (r() - 0.5) * 0.9, v = Math.round(30 + 205 * (i / n) ** 0.8 * (0.65 + r() * 0.35));
-    g.strokeStyle = `rgb(${v},${v},${v})`;
-    g.lineWidth = 1 + r() * 1.7;
-    for (const ox of [0, x < 40 ? size : x > size - 40 ? -size : 0]) for (const oy of [0, y < 40 ? size : y > size - 40 ? -size : 0]) {
-      g.beginPath();
-      g.moveTo(x + ox, y + oy);
-      g.quadraticCurveTo(x + ox + Math.cos(a) * l * 0.5, y + oy + Math.sin(a) * l * 0.5, x + ox + Math.cos(a + b) * l, y + oy + Math.sin(a + b) * l);
-      g.stroke();
-    }
-  }
-  const px = g.getImageData(0, 0, size, size).data, data = new Uint8Array(size * size * 4), c255 = (v) => Math.min(255, Math.max(0, v * 255));
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const i = y * size + x, dx = h[at(x + 1, y)] - h[at(x - 1, y)], dy = h[at(x, y + 1)] - h[at(x, y - 1)], round = h[at(x + 4, y)] + h[at(x - 4, y)] + h[at(x, y + 4)] + h[at(x, y - 4)];
-    data[i * 4] = c255(tone[i] + (h[i] - round / 4) * 0.13);
-    data[i * 4 + 1] = c255(0.5 - dx * 0.22);
-    data[i * 4 + 2] = c255(0.5 - dy * 0.22);
-    data[i * 4 + 3] = px[i * 4];
-  }
-  const t = new T.DataTexture(data, size, size, T.RGBAFormat);
-  t.wrapS = t.wrapT = T.RepeatWrapping;
-  t.magFilter = T.LinearFilter;
-  t.minFilter = T.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.anisotropy = 8;
-  t.needsUpdate = true;
-  return t;
-}
-
 function grunge(size = 256, from = [4, 8, 6, 16], fall = 0.6) {
   const data = new Uint8Array(size * size * 4);
   for (let ch = 0; ch < 4; ch++) {
@@ -220,9 +158,8 @@ export const MATS = {};
 export const FAR = {}; // the same stuff for the yard, which is lit on its own
 export function makeMaterials(tier, renderer) {
   TEX.grunge = grunge();
-  TEX.soil = soil();
   TEX.grain = grunge(256, [24, 32, 20, 40], 0.85); // only the fine part, for looking at sideways
-  TEX.grunge.anisotropy = TEX.soil.anisotropy = TEX.grain.anisotropy = { low: 4, medium: 8, high: 16 }[tier?.name] ?? 8;
+  TEX.grunge.anisotropy = TEX.grain.anisotropy = { low: 4, medium: 8, high: 16 }[tier?.name] ?? 8;
   rich = tier.name !== 'low';
   scanSize(tier);
   makeSkins(renderer, tier);
@@ -379,7 +316,7 @@ export class Picture {
         col = vec4(c + n * (grain * (.35 + .65 * smoothstep(.0, .25, l) * smoothstep(1., .4, l)) * fade + .5 / 255.), 1.);
       }`, {
       map: { value: null }, glow: { value: null }, shade: { value: null }, eyes: { value: null }, used: { value: 0 }, shaded: { value: 0 }, exposure: { value: 1 }, bloom: { value: 0.075 }, fade: { value: 0 },
-      time: { value: 0 }, aspect: { value: 1 }, grain: { value: 0.022 }, tint: { value: new T.Color(1, 1, 1) },
+      time: { value: 0 }, aspect: { value: 1 }, grain: { value: 0.011 }, tint: { value: new T.Color(1, 1, 1) },
     });
   }
 

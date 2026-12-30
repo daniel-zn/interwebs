@@ -61,7 +61,7 @@ export class Outing {
     g.frame.hold(g.top.g, g.site);
     g.cloud.comeOut(new T.Vector3(g.x + 3, g.y + 2.4, g.z - 1.4));
     this.sky.begin(world.moon, 0.1815);
-    this.eyes = 2.4;
+    this.eyes = 2.8;
     this.said = new Set();
     this.age = 0;
     this.help = '';
@@ -91,7 +91,7 @@ export class Outing {
     this.hurry = (this.hurry ?? 0) + ((hurry ? 1 : 0) - (this.hurry ?? 0)) * Math.min(1, dt * 4);
     this.sky.update(dt * (1 + 90 * this.hurry), d, alt, g.camera);
     // Eyes get used to the dark, and take a moment about it.
-    const mu = this.sky.u.uUpAt.value.dot(this.sky.u.uSunAt.value), want = 1 - 0.22 * smooth(40e3, 300e3, alt) + 1.7 * (1 - smooth(-0.16, 0.06, mu)) * smooth(300e3, 30e3, alt);
+    const mu = this.sky.u.uUpAt.value.dot(this.sky.u.uSunAt.value), want = 1 - 0.22 * smooth(40e3, 300e3, alt) + (0.75 + 1.15 * (1 - smooth(-0.16, 0.06, mu))) * smooth(300e3, 30e3, alt);
     this.eyes += (want - this.eyes) * (1 - Math.exp(-dt * (0.8 + this.hurry * 4)));
     this.mu = mu;
     const once = (k, on, fn) => {

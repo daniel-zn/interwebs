@@ -10,6 +10,8 @@ import { AIRGL, CLOUD } from './air.js';
 import { AIR, HAZE, NOISE } from './glsl.js';
 import { TEX } from './gfx.js';
 import { PY, U } from './layout.js';
+import { scanStack } from './scans.js';
+import { SKINS } from './skins.js';
 import { Anchor, MARKS, OCT, OCTAVES, RAD, SHAPE, STYLES, Shape, add, angle, dot, len, mul, seaMetres, unit } from './sphere.js';
 import { DYES, SHELLS, SHOTS } from './state.js';
 
@@ -24,6 +26,12 @@ export const LIGHT = {
 export const KEY = LIGHT.uKeyDir.value.clone();
 export const SUN = LIGHT.uSunDir.value.clone();
 
+/** What comes up, seen from standing height. From orbit it's the colour on the shell; close to, it's only grass. */
+const NEARBY = [
+  { a: [0.036, 0.062, 0.015], b: [0.100, 0.130, 0.036] },
+  { a: [0.112, 0.053, 0.024], b: [0.262, 0.168, 0.072] },
+  { a: [0.040, 0.070, 0.074], b: [0.120, 0.168, 0.150] },
+];
 const LEVELS = 19, TILES = 4, HALF = 64; // level k reaches 64 * 2^k metres either way
 const DOTS = SHOTS + 2;
 const half = (k) => HALF * 2 ** k;
@@ -208,8 +216,24 @@ vec4 skyCloud(vec3 rd, float t1, out float tc) {
 const GROUND = /* glsl */`
 ${SOWING}
 uniform vec4 uBrush; uniform vec4 uBrushC; uniform vec4 uHit;
-uniform sampler2D uChalk, uSoil, uGrain; uniform sampler2DShadow uShadow; uniform mat4 uShadowM; uniform float uShadowOn;
+uniform highp sampler2DArray uSkinA; uniform sampler2D uChalk, uGrain; uniform mediump sampler2DArray uLandC, uLandN; uniform sampler2DShadow uShadow; uniform mat4 uShadowM; uniform float uShadowOn;
 ${SKYCLOUD}
+// What the ground's made of, close to: crumbly soil, small leaves, stones, dry sand, wet sand, straw. Each is a
+// photograph divided by its own average, so that it changes how things look near you and nothing further off.
+const vec3 LAND[6] = vec3[6](vec3(.194, .121, .058), vec3(.138, .099, .038), vec3(.103, .079, .049), vec3(.227, .174, .110), vec3(.152, .119, .075), vec3(.169, .118, .072));
+void strew(int s, float w, vec3 base, vec2 p, vec2 q, vec4 dp, vec4 dq, float pick, float near, inout vec4 sum, inout vec3 lean) {
+  w -= .06; if (w <= 0.) return; // (they come to one between them, so there's always something left)
+  vec3 c = vec3(1.); vec3 n = vec3(0., 0., .5); float h = .5;
+  if (near > 0.) {
+    // Two sizes of the same thing, in patches, and mostly only one of them has to be looked up.
+    float z = float(s), pk = (pick - .5) * 2.6 + .5; bool A = pk < .84, B = pk > .16; vec4 a = vec4(0.), b = a; vec3 na = vec3(.5), nb = na;
+    if (A) { a = textureGrad(uLandC, vec3(p, z), dp.xy, dp.zw); na = textureGrad(uLandN, vec3(p, z), dp.xy, dp.zw).xyz; }
+    if (B) { b = textureGrad(uLandC, vec3(q, z), dq.xy, dq.zw); nb = textureGrad(uLandN, vec3(q, z), dq.xy, dq.zw).xyz; }
+    float k = A && B ? smoothstep(.34, .66, pk + (nb.z - na.z) * .35) : A ? 0. : 1.; vec2 la = na.xy * 2. - 1., lb = nb.xy * 2. - 1.; lb = vec2(lb.x * .8 + lb.y * .6, lb.y * .8 - lb.x * .6);
+    c = mix(vec3(1.), mix(a.rgb, b.rgb, k) / LAND[s], near); n = vec3(mix(la, lb, k) * near, mix(na.z, nb.z, k)); h = mix(.5, n.z, near);
+  }
+  w *= exp2((h - .5) * 5.); sum += vec4(base * c, 1.) * w; lean += vec3(n.xy, h) * w;
+}
 // The same roughness at any distance: whichever size of it suits how far off you are.
 vec4 detail(vec2 p, float foot, float wide) {
   float l = log2(max(foot, 2e-4) * wide), i = floor(l), f = l - i, s = exp2(-i); vec2 x = dFdx(p) * s, y = dFdy(p) * s;
@@ -236,12 +260,8 @@ void main() {
   vec3 own = uOwn * d, ox = dFdx(own), oy = dFdy(own); vec2 cx = dFdx(vChart), cy = dFdy(vChart);
   vec4 g1 = detail(vChart, sharp, 190.), g2 = detail(vChart.yx + 917., foot, 110.), g3 = mottle(vChart, cx, cy, own, ox, oy);
   // And up close, what it's actually made of.
-  float fine = smoothstep(.12, .015, sharp), turf = .5; vec4 grit = vec4(.5);
-  if (sharp < .5) {
-    vec4 a = texture(uSoil, vFine / 2.3), b = texture(uSoil, vFine.yx / .92 + .37); grit = mix(vec4(.5), (a + b.rbga) * .5, fine);
-    float l = log2(max(sharp, 2e-3) * 420.), i = floor(l), s = exp2(-i); vec2 p = vChart * s, x = dFdx(vChart) * s, y = dFdy(vChart) * s;
-    turf = mix(mix(textureGrad(uSoil, p + i * .377, x, y).a, textureGrad(uSoil, p * .5 + (i + 1.) * .377, x * .5, y * .5).a, l - i), .5, smoothstep(.08, .5, sharp));
-  }
+  float fine = smoothstep(.55, .12, sharp); vec2 fx = dFdx(vFine), fy = dFdy(vFine);
+  vec2 fp = vFine / 2.3, fq = vec2(vFine.x * .8 - vFine.y * .6, vFine.x * .6 + vFine.y * .8) / 7.36; vec4 dp = vec4(fx, fy) / 2.3, dq = vec4(fx.x * .8 - fx.y * .6, fx.x * .6 + fx.y * .8, fy.x * .8 - fy.y * .6, fy.x * .6 + fy.y * .8) / 7.36;
   float h = uK < 8 ? vH.x : M.z, S = uSea * uRaise, wet = vH.y, up = uK < 8 ? vH.z : M.z * uRaise;
   vec3 E = uLE[uK], N = uLN[uK]; vec2 sl = M.xy * uRaise; float grassy = 1., sandy = 0.;
   vec2 st = inSite(vD); float site = smoothstep(420., 90., length(st));
@@ -258,7 +278,7 @@ void main() {
   }
   float steep = length(sl), high = smoothstep(25., 500., uAlt);
   vec3 tilt = E * sl.x + N * sl.y, bump = E * ((g1.r - .5) + (g2.g - .5) * .6) + N * ((g1.g - .5) + (g2.r - .5) * .6);
-  vec3 pits = -(uChartE * (grit.g - .5) + uChartN * (grit.b - .5));
+  vec3 pits = vec3(0.); float hollow = 1.;
 
   // --- the plates, bolted on over the works
   float front = 9., a = 0.;
@@ -270,14 +290,30 @@ void main() {
     float tone = fract(big.y * 13.7), tone2 = fract(mid.y * 7.7), join = smoothstep(.020, .010, seam), flange = smoothstep(.075, .060, seam);
     vec2 p = vChart; float grid = max(line(p.x, 96e3, 700., foot), line(p.y, 96e3, 700., foot)), small = max(line(p.x, 12e3, 160., foot), line(p.y, 12e3, 160., foot));
     vec3 cell = hash33(ivec3(ivec2(floor(p / 12e3)), 5)), cell2 = hash33(ivec3(ivec2(floor(p / 96e3)), 9));
-    vec3 primer = mix(vec3(.20, .050, .030), vec3(.27, .088, .042), g3.r) * (.72 + .5 * tone);
+    vec3 primer = mix(vec3(.175, .054, .034), vec3(.225, .088, .050), g3.r) * (.72 + .5 * tone);
+    // Old paint looks like old paint however near you get to it, so the same scan does for a mile of it or a yard.
+    float sl = log2(max(sharp, 2.5e-3) * 700.), si = floor(sl), sf = smoothstep(0., 1., sl - si); vec2 sq = p + (cell2.xy - .5) * 7e4, sx = dFdx(p), sy = dFdy(p); float sa = exp2(-si), sb = sa * .5;
+    vec3 wear = mix(textureGrad(uSkinA, vec3(sq * sa, 0.), sx * sa, sy * sa).rgb, textureGrad(uSkinA, vec3(sq.yx * sb + .37, 0.), sx.yx * sb, sy.yx * sb).rgb, sf);
     primer = mix(primer, vec3(.15, .17, .18), step(.74, tone)); primer = mix(primer, vec3(.27, .20, .10), step(.95, tone) + step(.90, tone2) * .7);
     primer *= (.78 + .34 * tone2) * (.86 + .28 * cell2.y) * mix(1., .72 + .5 * cell.x, .6 * smoothstep(9e3, 2e3, foot)) * (.62 + .7 * g2.g) * mix(1., .55, flange) * (1. - .5 * grid) * (1. - .4 * small * smoothstep(3e3, 300., foot)) * mix(.5, 1., smoothstep(.0, .02, mid.x));
+    float bare = smoothstep(.40, .85, wear.g * .55 + g2.b * .30 + g3.g * .35); primer *= .66 + .68 * wear.r;
+    // Sheets, welded edge to edge by somebody with a great deal of time.
+    vec3 sheet = hash33(ivec3(ivec2(floor(p / vec2(48., 24.))), 21)); float weld = max(line(p.x, 48., .09, foot), line(p.y, 24., .09, foot)) * smoothstep(6., 1.5, foot), near_ = smoothstep(24., 6., foot);
+    primer *= mix(1., (.72 + .5 * sheet.x) * (1. - .6 * weld), near_); primer = mix(primer, mix(vec3(.105, .052, .028), vec3(.092, .088, .082), smoothstep(.45, .7, cell2.z)) * (.5 + .9 * wear.r), bare * .7);
     vec2 e = vec2(atan(d.x, d.z) / 6.2831853 + .5, asin(clamp(d.y, -1., 1.)) / 3.1415927 + .5); float fy = fwidth(e.y);
     primer = mix(primer, vec3(.66, .64, .58), textureGrad(uChalk, e, vec2(fy * .5, 0.), vec2(0., fy)).r * smoothstep(.95, .8, abs(d.y)) * (.5 + .4 * g2.r));
-    float vein = smoothstep(.35, .75, g3.g) * .6 + g1.b * .5 + g2.b * .3; vec3 fire = mix(vec3(2.2, .26, .02), vec3(7., 2.3, .5), smoothstep(.55, 1.15, vein)) * (.10 + vein * vein * .55);
+    float vein = smoothstep(.35, .75, g3.g) * .6 + g1.b * .5 + g2.b * .3; vec3 fire = vec3(0.);
+    // Before the middle's lit you can see right in: frames, and whatever's holding up the frames.
+    float ribs = max(line(p.x, 190e3, 5200., foot), line(p.y, 190e3, 5200., foot)), struts = max(line(p.x + p.y, 95e3, 1300., foot), line(p.x - p.y, 95e3, 1300., foot));
+    vec3 hull = mix(vec3(.0075, .0072, .0074) * (.5 + wear.r + g3.g), vec3(.036, .034, .031) * (.25 + 1.5 * wear.r) * (.6 + .8 * cell2.x), max(ribs, struts * .45) * (1. - uHeat)); hull *= smoothstep(.0, .05, seam) * .7 + .3;
+    if (uHeat > 0. && on < .5) {
+      // Once it is, it gets a skin on it: nearly black, cracked, and still going underneath.
+      vec3 wa = vec3(g3.rgb - .5) * .035 + (g2.rgb - .5) * .012; vec2 raft = plates((d + wa) * 21. + uSeedO), chip = plates((d + wa) * 74. + uSeedO); float fine = exp(-abs(g1.g - .5) * 26.) * smoothstep(9e3, 900., foot);
+      float warm = smoothstep(.50, 1.05, vein) * (.45 + .55 * raft.y), split = exp(-raft.x * mix(34., 9., warm)) + .45 * warm * exp(-chip.x * 18.) + fine * .5 * warm, heat = clamp(split * (.35 + 1.1 * warm) + warm * warm * .30, 0., 1.3);
+      fire = vec3(.020, .012, .010) + vec3(4.4, .50, .036) * heat * heat + vec3(6., 3.3, .95) * pow(heat, 5.);
+    }
     glow = fire * uHeat * (1. - on) + vec3(3.2, .62, .08) * uHeat * join * on * .35;
-    base = mix(vec3(.010, .010, .013), primer, on); nrm = normalize(d + bump * .10 * on); rgh = .55; met = .3 * on;
+    base = mix(hull, primer, on); nrm = normalize(d + bump * .10 * on); rgh = mix(.93, .42 + .5 * wear.b, on); met = (.12 + .4 * bare) * on;
     // Camps, cranes and whole towns of riveters: this is what a world looks like with the night shift on it.
     float busy = smoothstep(.42, .70, g3.b) * (.25 + 1.2 * flange) + .18, crew = lamps(p, 26e3, .55 * busy, foot) * 1.3 + lamps(p + 7e3, 9e3, .6 * busy, foot) + lamps(p, 2600., .5 * busy, foot) * .8 + lamps(p, 400., .4 * busy, foot) * .6;
     float road = max(line(p.x + p.y * .13, 210e3, 260., foot), line(p.y - p.x * .09, 260e3, 260., foot));
@@ -293,19 +329,37 @@ void main() {
     stone = mix(stone, vec3(.27, .255, .24), smoothstep(2200., 5200., h) * .6);
     float band = smoothstep(.35, .65, fract(up / 74. + g1.r * .8)) * smoothstep(.45, .95, steep) * smoothstep(60., 6., foot);
     stone *= (.62 + .76 * g1.g) * (.80 + .40 * g3.b) * (1. - .28 * band) * (1. + .42 * rel);
-    stone *= .42 + 1.16 * grit.r;
-    nrm = normalize(d - tilt * mix(1., 5., high) + bump * (.22 + .35 * min(steep, 1.)) + pits * -1.5);
     glow = mix(glow, vec3(0.), rock) + vec3(3.4, .8, .13) * uHeat * exp(-abs(front - .01) * 55.) * step(.001, uRock) * step(uRock, .999) * (.5 + g2.r);
 
     // --- sea level, and what's just above it
     float dh = up - S, wetOn = step(.5, uWet), beach = wetOn * smoothstep(26. + foot * .02, 2., dh) * smoothstep(.35, .08, steep) * step(site, .5);
-    stone = mix(stone, vec3(.42, .345, .235) * (.8 + .4 * g1.r), max(beach * .8, sandy));
+    float shore = max(beach * .8, sandy), damp = max(smoothstep(.62, .95, wet) * .5, shore * smoothstep(1.6, .3, dh)) * (1. - high); vec3 sand = vec3(.42, .345, .235) * (.8 + .4 * g1.r) * mix(1., .72, smoothstep(30., 6., uAlt));
 
     // --- whatever's been sown
     float kind; vec4 sw = sowing(d, wet, h, steep, dh, g3.rgb, vec2(g1.b, g2.b), rel, kind); vec3 gc = sw.rgb; float gr = sw.a * grassy;
     // Woods, from far enough off that they're only a darkness on the hills.
     float wood = woods(own, ox, oy, wet) * smoothstep(.25, 1.4, foot * .5 + dist * .0012) * (1. - site);
-    stone = mix(stone, gc * (.55 + .76 * g1.g) * (.42 + 1.05 * mix(grit.a, turf, .5)) * (1. + .40 * rel) * mix(1., .50 + .35 * g2.g, wood), gr * .93);
+    // Tufts and stones too small to be anything but grain, however far off that starts.
+    float speck = .5; vec2 tilted = vec2(0.);
+    if (sharp < 9.) {
+      float l = log2(max(sharp, 2.5e-3) * 190.), i = floor(l), s = exp2(-i) / 1.9, z = gr > .5 ? 5. : 2.; vec2 p = vChart * s + i * .377, x = dFdx(vChart) * s, y = dFdy(vChart) * s;
+      vec3 a = mix(textureGrad(uLandN, vec3(p, z), x, y).xyz, textureGrad(uLandN, vec3(p * .5 + .19, z), x * .5, y * .5).xyz, l - i); float k = smoothstep(9., 2., sharp) * smoothstep(.003, .02, sharp);
+      speck = mix(.5, a.z, k); tilted = (a.xy * 2. - 1.) * k;
+    }
+    stone *= .74 + .52 * speck; gc *= .30 + 1.40 * speck; tilted *= gr > .5 ? .7 : .38;
+    gc *= (.60 + .66 * g1.g) * (1. + .40 * rel) * mix(1., .50 + .35 * g2.g, wood);
+    // Laid down in heaps rather than blended: whichever stands proudest shows.
+    float pebbly = clamp(smoothstep(.50, .78, g3.b * .6 + g2.b * .4) * .8 + smoothstep(.35, .8, steep) * .6, 0., 1.), old = smoothstep(.35, .75, g3.r * .5 + g1.b * .5), pick = g2.r * .75 + g1.r * .25;
+    float bare = (1. - shore) * (1. - gr * .93), wetter = shore * smoothstep(1.3, .5, dh); vec4 sum = vec4(0.); vec3 lean = vec3(0.);
+    strew(0, bare * (1. - pebbly), stone, fp, fq, dp, dq, pick, fine, sum, lean);
+    strew(2, bare * pebbly, stone * vec3(.90, .93, .97), fp, fq, dp, dq, pick, fine, sum, lean);
+    strew(3, (shore - wetter) * (1. - gr * .93), sand, fp, fq, dp, dq, pick, fine, sum, lean);
+    strew(4, wetter * (1. - gr * .93), sand * .55, fp, fq, dp, dq, pick, fine, sum, lean);
+    strew(1, gr * .93 * (1. - old * .6), gc, fp, fq, dp, dq, pick, fine, sum, lean);
+    strew(5, gr * .93 * old * .6, mix(gc, dot(gc, vec3(.4, .5, .1)) * vec3(1.45, 1.08, .62), .55 * smoothstep(30., 6., uAlt)), fp, fq, dp, dq, pick, fine, sum, lean);
+    sum.a = max(sum.a, 1e-4); stone = sum.rgb / sum.a; lean /= sum.a; hollow = mix(1., .45 + .85 * lean.z, fine); stone *= mix(1., .62, damp);
+    pits = (uChartE * lean.x + uChartN * lean.y) * 1.1; rgh = mix(rgh, .46, damp * (1.2 - lean.z * .5));
+    nrm = normalize(d - tilt * mix(1., 5., high) + bump * (.22 + .35 * min(steep, 1.)) * mix(1., .45, fine) + pits + uChartE * tilted.x + uChartN * tilted.y);
 
     // --- snow, on whatever is high enough or far enough round the top
     float cold = smoothstep(3300., 4700., h + (g3.r - .5) * 1700. + (g1.r - .5) * 300.) + smoothstep(.86, .95, abs(dot(d, uPole)) + (wet - .5) * .10 + (g3.g - .5) * .05);
@@ -334,7 +388,7 @@ void main() {
     vec4 s = uShadowM * vec4(uEye + vV + nrm * .05, 1.); vec3 c = s.xyz / s.w; float far = smoothstep(26., 20., dist);
     if (all(greaterThan(c, vec3(.002))) && all(lessThan(c, vec3(.998)))) { float t = 0.; for (int i = 0; i < 4; i++) t += texture(uShadow, vec3(c.xy + vec2(float(i % 2) - .5, float(i / 2) - .5) * .0011, c.z - .0009)); lit = mix(1., t * .25, far); }
   }
-  vec3 light = uKey * through(hk, mk) * max(dot(nrm, uKeyDir), 0.) * smoothstep(-.02, .10, mk + .02) * (1. - .80 * cl) * lit, spec = vec3(0.);
+  vec3 light = uKey * through(hk, mk) * max(dot(nrm, uKeyDir), 0.) * smoothstep(-.02, .10, mk + .02) * (1. - .80 * cl) * lit * mix(1., hollow, .35), spec = vec3(0.);
   float shin = exp2(10.5 - 9.5 * rgh); vec3 hv = normalize(uKeyDir + v);
   spec += uKey * through(hk, mk) * pow(max(dot(nrm, hv), 0.), shin) * (shin + 8.) * .035 * smoothstep(0., .1, mk) * (1. - cl) * lit;
   if (uSun.r > .01) {
@@ -342,7 +396,7 @@ void main() {
     light += T * max(dot(nrm, uSunDir), 0.) * smoothstep(-.02, .10, ms + .02); spec += T * pow(max(dot(nrm, normalize(uSunDir + v)), 0.), shin) * (shin + 8.) * .035 * smoothstep(0., .1, ms);
   }
   float day = smoothstep(-.12, .45, mk), fr = pow(1. - max(dot(nrm, v), 0.), 5.) * (1. - rgh * .7), skyv = .55 + .45 * dot(nrm, d);
-  vec3 sky = uKey * vec3(.045, .078, .135) * day * uAirAmt * (1. + .5 * cl), fill = mix(uFill * .30, uFill * .06, uAirAmt) + sky * skyv;
+  vec3 sky = uKey * vec3(.045, .078, .135) * day * uAirAmt * (1. + .5 * cl) * (1. + .9 * smoothstep(.5, .06, mk) * smoothstep(60., 4., uAlt)), fill = (mix(uFill * .30, uFill * .06, uAirAmt) + sky * skyv) * hollow;
   vec3 f0 = mix(vec3(.03), base, met), c = base * (light * .318 + fill * mix(.6, 1., g1.b) * (1. + .35 * min(rel, 0.))) * (1. - met * .5) + spec * mix(f0, vec3(1.), fr) * (1. - rgh) * 1.2 + sky * 2.6 * fr * (1. - rgh);
   c += glow * uLamps;
   // Where the long arm is pointing, chalked on in light.
@@ -433,7 +487,7 @@ export class Planet {
       uDeep: { value: new T.Vector3(...DYES[0].deep) }, uShallow: { value: new T.Vector3(...DYES[0].shallow) },
       uSown: { value: V(DOTS) }, uSownA: { value: V(DOTS) }, uSownB: { value: V(DOTS) }, uSownR: { value: new Array(DOTS).fill(0) }, uSownK: { value: new Array(DOTS).fill(0) },
       uLE: { value: V(LEVELS) }, uLN: { value: V(LEVELS) }, uLC: { value: V(LEVELS) }, uRange: { value: new T.Vector2() }, uRes: { value: this.res },
-      uMap: { value: this.map.texture }, uRaw: { value: this.raw.texture }, uGrunge: { value: TEX.grunge }, uSoil: { value: TEX.soil }, uGrain: { value: TEX.grain }, uChalk: { value: (TEX.chalk ??= chalk()) },
+      uMap: { value: this.map.texture }, uRaw: { value: this.raw.texture }, uGrunge: { value: TEX.grunge }, uSkinA: SKINS.uSkinA, uLandC: { value: scanStack('land-ground-c', 6, { flat: [118, 97, 70], srgb: true }) }, uLandN: { value: scanStack('land-ground-n', 6, { flat: [128, 128, 128] }) }, uGrain: { value: TEX.grain }, uChalk: { value: (TEX.chalk ??= chalk()) },
       uSiteE: { value: new T.Vector3() }, uSiteN: { value: new T.Vector3() }, uSiteC: { value: new T.Vector3(9, 9, 9) }, uSiteH: { value: 0 }, uSiteMap: { value: this.siteMap }, uSiteTone: { value: this.siteTone },
       uChartE: { value: new T.Vector3() }, uChartN: { value: new T.Vector3() }, uChartC: { value: new T.Vector3() }, uChartF: { value: new T.Vector2() }, uOwn: { value: new T.Matrix3() }, uUp: { value: new T.Vector3(0, 1, 0) }, uAlt: { value: 1000 }, uFar: { value: 0 },
       uKeyDir: { value: new T.Vector3() }, uSunDir: { value: new T.Vector3() }, uKey: LIGHT.uKey, uSun: LIGHT.uSun, uFill: LIGHT.uFill, uTime: AIR.uTime, uLamps: AIR.uLamps,
@@ -554,8 +608,14 @@ ${LIE}
   sow(i, dir, shell, r) {
     this.sown[i] = { d: unit(dir), r };
     this.u.uSownK.value[i] = shell;
-    this.u.uSownA.value[i].set(...SHELLS[shell].a);
-    this.u.uSownB.value[i].set(...SHELLS[shell].b);
+    this.tone(i);
+  }
+
+  /** The colour of what's been sown, from here. */
+  tone(i) {
+    const k = sm(45000, 5000, this.eye.alt), { a, b } = SHELLS[this.u.uSownK.value[i]], n = NEARBY[this.u.uSownK.value[i]];
+    this.u.uSownA.value[i].set(...a.map((v, j) => v + (n.a[j] - v) * k));
+    this.u.uSownB.value[i].set(...b.map((v, j) => v + (n.b[j] - v) * k));
   }
 
   /** Metres above the datum of the ground in some direction, as it is now. */
@@ -741,7 +801,7 @@ ${LIE}
     near(this.chart.e, u.uChartE.value);
     near(this.chart.n, u.uChartN.value);
     near(add(c, this.chart.d, -1), u.uChartC.value);
-    // Never a big number: it's for things a few millimetres across. (36.8 is a whole number of both sizes of soil.)
+    // Never a big number: it's for things a few millimetres across. (36.8 is a whole number of both sizes of ground, whichever way they're turned.)
     u.uChartF.value.set(...this.toChart(c).map((v) => v - Math.floor(v / 36.8) * 36.8));
     near(this.site.e, u.uSiteE.value);
     near(this.site.n, u.uSiteN.value);
@@ -755,6 +815,7 @@ ${LIE}
     this.sown.forEach((s, i) => {
       near(s.d, u.uSown.value[i]);
       u.uSownR.value[i] = s.r;
+      if (s.r > 0) this.tone(i);
     });
     for (const [v, at, w] of [[u.uBrush.value, this.ring, (this.ring?.r ?? 0) / RAD], [u.uHit.value, this.struck, this.struck?.t ?? 0]]) {
       if (at) near(add(at.d, c, -1), v);

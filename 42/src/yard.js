@@ -121,9 +121,6 @@ export class Yard {
       vec3 h = hash33(ivec3(ivec2(floor(q / 25.)), 6));
       vec3 c = mix(vec3(.036, .042, .042), vec3(.070, .064, .054), t) * (.62 + .30 * h.x + .55 * smoothstep(-.45, .55, gn(vec3(q * vec2(.13, .016), 21.)) + .4 * gn(vec3(q * .035, 22.))));
       c *= 1. - .5 * line(q.x, 25., .5) - .4 * line(q.y, 25., .5);
-      // The feet of the ribs, the rest of the way down.
-      float foot = abs(abs(fract(q.x / 125. - .5) - .5) * 125. - 7.);
-      c = mix(c, vec3(.022, .036, .032) * (.6 + .8 * t), smoothstep(3.4, 2.6, foot));
       c *= 1. - .25 * line(q.x, 5., .12) - .25 * line(q.y, 5., .12);
       c += towns(q, .5 + .5 * line(q.y - 6., 75., 9.)) * uLamps;
       c += vec3(1., .5, .16) * line(q.y - 6., 75., .10) * 1.1 * uLamps;`));
@@ -219,6 +216,14 @@ export class Yard {
         k.bar(s(a), s(c), 3, C.dkmint, o);
       }
       k.bar([-7, c[1], c[2]], [7, d[1], d[2]], 2, C.dkmint, { square: true, rough: 0.7, metal: 0.4 });
+    }
+    // Down the back wall to the floor: lattice, like everything else here that was paid for by weight.
+    const top = Yard.curve(0)[1], steps = 14, down = (i) => top + (HALL.floor - top) * i / steps, o = { square: true, rough: 0.7, metal: 0.4 };
+    for (const x of [-7, 7]) for (const z of [HALL.back - 1, HALL.back - 21]) k.bar([x, top + 4, z], [x, HALL.floor, z], 5, C.dkmint, o);
+    for (let i = 0; i < steps; i++) {
+      for (const x of [-7, 7]) k.bar([x, down(i), HALL.back - (i % 2 ? 1 : 21)], [x, down(i + 1), HALL.back - (i % 2 ? 21 : 1)], 2.4, C.dkmint, o);
+      k.bar([-7, down(i), HALL.back - 21], [7, down(i + 1), HALL.back - 21], 1.8, C.dkmint, o);
+      k.bar([-7, down(i), HALL.back - 21], [7, down(i), HALL.back - 21], 2.4, C.dkmint, o);
     }
     const rib = k.geometry('plain'), n = 49;
     const m = new T.InstancedMesh(rib, FAR.plain, n), M = new T.Matrix4();
@@ -478,9 +483,14 @@ export class Yard {
               // Mostly frame. They've been on it since before there was a Tuesday.
               vec2 big = plates(d * 3.7 + uSeed); float on = step(big.y, .40), bar = smoothstep(.055, .035, big.x);
               float vein = fbm(d * 7. + uSeed + uTime * .004, 5) + .5;
-              vec3 fire = mix(vec3(1.6, .16, .012), vec3(4.4, 1.5, .34), smoothstep(.45, .8, vein)) * (.10 + vein * vein * .8);
+              // It's got a skin on it, like custard: nearly black, cracked, and still going underneath.
+              vec3 wa = d * 9. + uSeed; wa = vec3(gn(wa), gn(wa + 5.), gn(wa + 11.)) * .10 + vec3(0., uTime * .0003, 0.);
+              vec2 raft = plates((d + wa) * 15. + uSeed), chip = plates((d + wa * 1.6) * 47. + uSeed);
+              float warm = smoothstep(.36, .78, vein) * (.45 + .55 * raft.y), split = exp(-raft.x * mix(34., 9., warm)) + .45 * warm * exp(-chip.x * 20.);
+              float heat = clamp(split * (.35 + 1.1 * warm) + warm * warm * .30, 0., 1.3);
+              vec3 fire = vec3(.020, .012, .010) + vec3(2.6, .30, .022) * heat * heat + vec3(3.4, 1.9, .55) * pow(heat, 5.); fire *= .42 + .58 * max(dot(n, v), 0.);
               vec3 skin = mix(vec3(.17, .055, .034), vec3(.13, .14, .145), step(.24, big.y)) * (.7 + .6 * vein);
-              c = mix(fire * .55, skin * (uKey * mu * .318 + uFill * .3), max(on, bar));
+              c = mix(fire * .85, skin * (uKey * mu * .318 + uFill * .3), max(on, bar));
               vec2 q = vec2(atan(d.x, d.z), asin(d.y)) * ${R.toFixed(1)}; c += towns(q, .55) * uLamps * max(on, bar);
             } else {
               float h = land(d), e = .012; vec3 g = vec3(land(d + vec3(e, 0., 0.)), land(d + vec3(0., e, 0.)), land(d + vec3(0., 0., e))) - h;

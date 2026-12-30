@@ -470,7 +470,7 @@ async function start() {
     game.touch = input.touch;
     const o = picture.mOut.uniforms;
     o.fade.value = game.fade;
-    o.exposure.value = (1.12 + (game.flash ?? 0) * 0.06) * game.out.eyes;
+    o.exposure.value = (1.12 + (game.flash ?? 0) * 0.06) * game.eyes;
     renderer.info.reset();
     if (game.wantPhoto) {
       game.wantPhoto = false;

@@ -58,7 +58,7 @@ export const stuff = async (file) => {
 export const scansIn = (most = 12) => Promise.race([Promise.all([...going]), new Promise((ok) => setTimeout(ok, most * 1000))]);
 
 /** A tall picture that's really `n` square ones, one above another, for a shader that wants to choose between them (a sampler2DArray). */
-export function scanStack(name, n, { flat = [128, 128, 128], srgb = false } = {}) {
+export function scanStack(name, n, { flat = [128, 128, 128], srgb = false, slant = 4 } = {}) {
   if (all.has(name)) return all.get(name);
   // Three has the class; it just isn't one of the names in our copy.
   const Stack = new T.WebGLArrayRenderTarget(1, 1, 1).texture.constructor, t = new Stack(new Uint8Array(Array.from({ length: n }, () => [...flat, 255]).flat()), 1, 1, n);
@@ -67,7 +67,7 @@ export function scanStack(name, n, { flat = [128, 128, 128], srgb = false } = {}
   t.minFilter = T.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
   t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace;
-  t.anisotropy = sharp;
+  t.anisotropy = Math.min(sharp, slant);
   t.needsUpdate = true;
   all.set(name, t);
   const p = (async () => {

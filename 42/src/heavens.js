@@ -139,7 +139,7 @@ export class Heavens {
     this.moonlight = full * night;
     LIGHT.uSun.value.setRGB(0.050, 0.064, 0.098).multiplyScalar(this.moonlight * (this.moon ? 1 : 0));
     LIGHT.uKey.value.setRGB(...KEYRGB);
-    LIGHT.uFill.value.setRGB(0.10, 0.14, 0.21);
+    LIGHT.uFill.value.setRGB(0.10, 0.14, 0.21).multiplyScalar(1 + night * air * (1.2 + 4.5 * this.moonlight * (this.moon ? 1 : 0.2)));
     if (this.moon) {
       this.moon.position.copy(SUN).multiplyScalar(FAR * R);
       this.moon.lookAt(0, 0, 0);
