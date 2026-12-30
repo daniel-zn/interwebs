@@ -142,9 +142,10 @@ export function mark(kind, a, b, r, { to = 0, am = 1, end = true } = {}) {
   const ab = add(b, a, -1), q = r / RAD;
   // How far down the octaves the features are as small as the brush. Those fray its edge.
   const cut = Math.max(0, Math.min(11, Math.floor(Math.log(1 / (q * OCT.land.f * 1.25)) / Math.log(OCT.land.m))));
+  // `range` and `dome` travel to the graphics card in one number, so they're rounded to what fits in it exactly.
   return {
     kind, a, b, ab, r, q, to, am, end, cut, l2: Math.max(dot(ab, ab), 1e-18), fray: 2 ** (cut + 1) * 1.7,
-    lift: 0.44 * Math.min(1, r / 70e3) ** 0.8, range: Math.min(1, r / 50e3) ** 0.8, dome: Math.round(Math.min(r * 0.09, 700) * 8) / 8, deep: Math.min(3600, r * 0.05),
+    lift: 0.44 * Math.min(1, r / 70e3) ** 0.8, range: Math.round(Math.min(1, r / 50e3) ** 0.8 * 1024) / 1024, dome: Math.round(Math.min(r * 0.09, 700) * 8) / 8, deep: Math.min(3600, r * 0.05),
   };
 }
 
