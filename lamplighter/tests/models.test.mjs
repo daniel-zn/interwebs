@@ -20,6 +20,7 @@ function corners(model, level) {
 }
 const extent = (points) => [0, 1, 2].map((c) => points.reduce(([a, b], p) => [Math.min(a, p[c]), Math.max(b, p[c])], [Infinity, -Infinity]));
 
+/** A damaged pack, or detail levels in the wrong order, would draw holes or cost more far off than close up. */
 test('every model unpacks into whole triangles, finest first', () => {
   for (const [name, m] of Object.entries(all)) {
     assert.ok(m.levels.length, name);
@@ -34,6 +35,7 @@ test('every model unpacks into whole triangles, finest first', () => {
   }
 });
 
+/** The fine files are fetched later and swapped in, so they must line up with the models already on show. */
 test('the finest detail fits what it is for', () => {
   for (const [pack, models] of Object.entries(fine)) {
     for (const [name, f] of Object.entries(models)) {
@@ -48,11 +50,13 @@ test('the finest detail fits what it is for', () => {
   }
 });
 
+/** Hair has to be in the first download, not only in the fine files. */
 test('nobody is ever bald, not even before the detail comes', () => {
   for (let i = 0; i < 6; i++) assert.ok(all[`head${i}`].hairs.length, `head${i}`);
   assert.ok(all.cat.hairs.length);
 });
 
+/** Every role the game casts needs its body and a head whose neck meets the collar. */
 test('everybody the game can ask for is there, with a head in the right place', () => {
   for (const [role, [kind, some]] of Object.entries(ROLES)) {
     for (const i of some) {
@@ -66,6 +70,7 @@ test('everybody the game can ask for is there, with a head in the right place', 
   }
 });
 
+/** The game hangs the lantern at GRIP, so a walker's hand has to be there. */
 test('a lantern hangs from the hand that carries it', () => {
   for (const i of ROLES.walker[1]) {
     const m = all[`carry${i}`], near = corners(m, m.levels[0]).filter((p) => Math.hypot(p[0] - GRIP[0], p[1] - GRIP[1], p[2] - GRIP[2]) < 0.07);
@@ -73,6 +78,7 @@ test('a lantern hangs from the hand that carries it', () => {
   }
 });
 
+/** The dark lines its watchers up by BRIM, which has to match the hats as modelled. */
 test('hats are where the watchers in the dark are lined up by them', () => {
   for (let i = 0; i < 6; i++) {
     const h = all[`head${i}`], [, y] = extent(corners(h, h.levels[0])), top = all[`stand${i}`].head[1] + y[1];
@@ -80,6 +86,7 @@ test('hats are where the watchers in the dark are lined up by them', () => {
   }
 });
 
+/** Bodies and heads are drawn separately, each head at its own body's neck. */
 test('people come apart into bodies and heads', () => {
   const out = cast({ walker: [[1, 2, 3, 0, 0, 0, 0, 1, 1, 1]], lamp: [[0]] }, all);
   assert.deepEqual(Object.keys(out).sort(), ['carry2', 'head2', 'lamp']);
@@ -87,6 +94,7 @@ test('people come apart into bodies and heads', () => {
   assert.ok(Math.abs(out.head2[0][1] - 2 - all.carry2.head[1]) < 1e-9);
 });
 
+/** The picture, mirror, clock hands, lantern and flames are placed by numbers in props.js, which must match the models. */
 test('things are where the game puts what moves on them', () => {
   const at = (name, material) => extent(corners(all[name], all[name].levels[0]).filter((p) => material === undefined || p[3] === material));
   const close = (a, b, e, what) => assert.ok(Math.abs(a - b) <= e, `${what}: ${a.toFixed(3)}, not ${b}`);
@@ -104,6 +112,7 @@ test('things are where the game puts what moves on them', () => {
   assert.ok(table[1] > 1.2 && table[1] < 1.24, `candles end under their flames: ${table[1]}`);
 });
 
+/** Only the fine files may be big: the walk waits for all the others. */
 test('the first download stays small enough for a phone', () => {
   const dir = new URL('../models/', import.meta.url), size = (f) => readFileSync(new URL(f, dir)).length;
   const first = readdirSync(dir).filter((f) => !f.includes('-fine')).reduce((n, f) => n + size(f), 0);
