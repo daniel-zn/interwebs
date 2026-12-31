@@ -81,10 +81,11 @@ export class Input {
     button.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.holding = true;
+      this.holder = e.pointerId;
       this.onAction('use', e);
     });
-    // Letting go counts wherever it happens: the button may have been put away under your thumb.
-    const letGo = () => (this.holding = false);
+    // Letting go counts wherever it happens, because the button may have been put away under your thumb. It has to be that thumb, though.
+    const letGo = (e) => (this.holding &&= e.pointerId !== this.holder);
     button.addEventListener('pointerleave', letGo);
     for (const type of ['pointerup', 'pointercancel']) addEventListener(type, letGo);
     for (const type of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });

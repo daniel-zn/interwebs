@@ -2001,9 +2001,10 @@ export class Game {
 
   /** Jump to the start of a job, with everything before it done. For tests and for looking around. */
   skipTo(id) {
-    const s = this.shift, W = this.want, w = s.world, n = JOBS.findIndex((j) => j.id === id);
+    const n = JOBS.findIndex((j) => j.id === id);
     if (n < 0) return;
-    if (this.frame !== HOME || this.launchT >= 0 || this.out.on || this.grip) this.reset();
+    if (this.frame !== HOME || this.launchT >= 0 || this.out.on || this.grip) this.reset(); // which starts a new shift, so it's before anybody looks at it
+    const s = this.shift, W = this.want, w = s.world;
     this.busy = null;
     this.odds.quit();
     this.phase = 'shift';

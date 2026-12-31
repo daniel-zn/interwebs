@@ -715,6 +715,7 @@ async function odds() {
   check((await get('g.odds.stage')) === 'idle' && !(await clean()), 'or if you go off in the car', await clean());
   await get("g.skipTo('gravity')");
   check(await get('g.home && g.launchT < 0 && g.docked && g.hall.visible'), 'and skipping to a job brings you home');
+  check((await get("g.shift.now.id + ' ' + [g.want.heat, g.want.sea, g.shift.world.sea, g.shift.snags.size].join(' ')")) === 'gravity 1 0.55 0.55 0', 'with everything before it done', await get("g.shift.now.id + ' ' + [g.want.heat, g.want.sea, g.shift.world.sea, g.shift.snags.size].join(' ')"));
   await get("g.skipTo('launch'); g.shift.world.name = 'Nearly'");
   await start('chord');
   await get('g.away()');
