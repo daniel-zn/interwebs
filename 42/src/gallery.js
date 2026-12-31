@@ -8,6 +8,7 @@ import { END, HALL, PLACES, PULPIT, RI, RO, SHOP, noise, out, place, polar } fro
 import { makeMoon } from './planet.js';
 import { scan, shapes } from './scans.js';
 import { SIGNS } from './script.js';
+import { oddsShop } from './odds.js';
 import { DYES, HEIGHTS, MOONS, SHELLS } from './state.js';
 import { THINGS, things } from './things.js';
 
@@ -174,7 +175,7 @@ function maquette(style) {
 
 /** Things to read on the shop fronts: [degrees, words, width, height, colour]. */
 const WALL_SIGNS = [
-  [27.6, 'DAYS SINCE LAST\nINCIDENT:  3', 2.3, 0.9, '#24502c'],
+  [29.2, 'DAYS SINCE LAST\nINCIDENT:  3', 2.3, 0.9, '#24502c'],
   [-23.8, 'DANGER: UNFINISHED HORIZON', 2.8, 0.5, '#7d2b1c'],
   [-12.1, 'IF YOU CAN READ THIS\nYOU ARE INDOORS', 2.4, 0.8, '#1c4a66'],
   [-4.5, 'RUNNING IS PERMITTED\nBUT WHERE', 2.4, 0.8, '#22333a'],
@@ -572,6 +573,7 @@ export class Gallery {
   }
 
   room(k, p) {
+    if (p.id === 'odds') return oddsShop(this, k, p);
     this.box(k, p, { shut: true });
     this.clock(k, p);
   }
@@ -1452,7 +1454,7 @@ export class Gallery {
     });
     const sign = (deg, text, w, h, bg, y = 2.3) => at(deg, RO, (q) => q.panel(w, h, 0, y, -0.05, 0xffffff, { mat: 'sign', uvs: S.enamel(text, w * 150, h * 150, { bg, scale: 0.7 }), ry: Math.PI, rough: 0.3 }));
     for (const [deg, text, w, h, bg] of WALL_SIGNS) sign(deg, text, w, h, bg, deg === 18.7 ? 2.5 : 2.4);
-    this.spots.incident = new T.Vector3(...polar(27.6 * Math.PI / 180, RO - 0.2, 2));
+    this.spots.incident = new T.Vector3(...polar(29.2 * Math.PI / 180, RO - 0.2, 2));
     // Clutter by the wall and the rail: crates, barrels, benches.
     for (const [deg, side] of [[-33.2, 0], [-27, 1], [-23.3, 0], [-18.4, 1], [-15.7, 0], [-8.8, 1], [-4.8, 0], [-0.6, 1], [3.4, 0], [7.8, 1], [11, 0], [15, 1], [18.9, 0], [22.4, 1], [28.2, 1], [33.4, 0]]) {
       const rad = side ? RI + 1.3 : RO - 1;

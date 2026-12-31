@@ -14,6 +14,7 @@ export const STAFF = {
   siskin: { name: 'Siskin', job: 'Apprentice', pitch: 285 },
   niece: { name: 'The Niece', job: 'Proprietor', pitch: 175 },
   tannoy: { name: 'Tannoy', job: '', pitch: 200, tannoy: true },
+  odds: { name: 'Odds', job: 'Machine', pitch: 0, bell: true },
 };
 
 // [speaker, line]
@@ -233,6 +234,36 @@ export const TALK = {
   ],
 };
 
+/** What the machine in ODDS can do, in no order at all: what comes up on the flaps, what it says, who else says something, and the ticket. */
+export const CHANCES = {
+  duck: { odds: '1 IN 8,204,336,119', name: 'DUCK, LARGE', out: true, says: 'One duck. Nine hundred kilometres, bill to tail. It isn’t one of ours.', stint: 'Somebody, somewhere, has run an enormous bath.', ticket: '“ADMIT ONE DUCK.” It doesn’t say to what. On the back, in pencil: “It got in.”' },
+  orange: { odds: '1 IN 5,512,040,877', name: 'ORANGE', out: true, says: 'On your left, Slip 41 is an orange. It was going to be somebody’s home. It’s mostly juice.', stint: 'They’ve left the sticker on.', ticket: '“ORANGE, 1.” Slip 41 have asked for it in writing. They’ve been told it’s peel.' },
+  wool: { odds: '1 IN 6,090,871,203', name: 'BALL OF WOOL', out: true, says: 'On your left, Slip 41 is a ball of wool. The continents have been put to one side.', stint: 'If you see a loose end, leave it.', ticket: '“WOOL, 1 BALL.” Enough for one hemisphere, or two if it’s stocking stitch.' },
+  snooker: { odds: '1 IN 3,147,000,004', name: 'SNOOKER', out: true, says: 'On your left, Slip 41 is worth one point.', stint: 'I’d have gone for the blue.', ticket: '“RED, 1.” Slip 41 say it went in off the moon, and they’re claiming it.' },
+  ducks: { odds: '1 IN 7,733,619,250', name: 'RAIN, RUBBER', out: true, says: 'Rain at first, rubber, heavy in places. Dying out later.', stint: 'It’s the same duck. It’s just the one duck, a lot.', ticket: '“DUCKS, SMALL, ASSORTED.” They were all the same. Where it says HOW MANY, it’s lost its place.' },
+  cups: { odds: '1 IN 9,960,012,481', name: 'TEA', out: true, says: 'It’s raining tea. It has all landed the right way up, and nobody’s spilt any.', stint: 'No sugar. There’s always something.', ticket: '“TEA, IN CUPS. SPILT: NONE.” NONE has been underlined twice, by a machine with no pen.' },
+  piano: { odds: '1 IN 4,018,552,636', name: 'GRAND PIANO', out: true, says: 'One grand piano, going down.', stint: 'It’ll have come from upstairs. We haven’t got an upstairs.', after: 'That was C major. It got there, then.', ticket: '“PIANO, 1. STOOL, 1. HAT, 1.” Where it says PIANIST there’s a question mark, and then a telephone number.' },
+  umbrellas: { odds: '1 IN 8,888,120,973', name: 'UMBRELLAS', out: true, says: 'Every umbrella anybody ever left on a train, in the same place at the same time.', stint: 'Mine’s the black one.', ticket: '“UMBRELLAS, LOST: ALL.” Valid for one umbrella, to be collected in person, a moment ago.' },
+  film: { odds: '1 IN 1,911,000,000', name: 'THE PAST', out: true, cards: [['SLIP 42', 'or, Nobody’s Day Out'], ['', 'Meanwhile, earlier.'], ['', '“Why is nobody saying anything?”'], ['', '“I am. You have to wait for the card.”'], ['THE END', 'It wasn’t.']], ticket: '“THE PAST, 1 REEL.” The ticket’s in black and white. You hold it up to the lamp. So’s your thumb, for a second.' },
+  snow: { odds: '1 IN 2,512,250,113', name: 'SNOW, INDOOR', out: true, says: 'Snow, indoors. Nobody let it in.', stint: 'I haven’t the heart to tell it there’s a roof.', ticket: '“SNOW, INDOOR.” It’s gone soft at the corners.' },
+  chord: { odds: '1 IN 9,400,700,218', name: 'HARMONY', out: true, says: '', ticket: '“CHORD, 1, D MAJOR.” Under COMPLAINTS: “None. That’s how we knew something was up.”' },
+  moons: { odds: '1 IN 6,626,070,150', name: 'MOONS', out: true, says: 'Every lamp on the gallery is a small moon. They’re full. They’re all full. It’s a coincidence.', stint: 'Who’s got the bulbs, then?', ticket: '“LAMPS, BORROWED. MOONS, RETURNED.” All present. One’s been marked down as sulking.' },
+  buses: { odds: '1 IN 3,333,333,333', name: 'THREE BUSES', out: true, says: 'Nothing for four hundred years, and then three at once.', stint: 'That was my bus.', ticket: '“VALID ON ANY ONE BUS.” You’d have had your pick.' },
+};
+/** What it fits to a world, by number, as the certificate has it. New ones go on the end: the number's in people's links. */
+export const ODDITIES = ['None fitted', 'Boulders, hung', 'Rain, going home', 'A lighthouse. No sea', 'Two doors, one doorway', 'A bus stop', 'A piano, in tune', 'A deckchair, large'];
+export const ODD_NOTES = {
+  fitted: 'It’s fitted one to Slip 42 as well. You’ll know it when you see it.',
+  busy: ['A brass plate on the lever', '“ONE AT A TIME.” Underneath: “That’s the whole trouble with it.”'],
+  timetable: ['A timetable', '“SERVICE 42. First bus: see last bus. Last bus: see first bus. On Sundays the bus stop doesn’t stop here.”'],
+  lighthouse: ['A card in the lighthouse window', '“To whom it may concern. I have kept it lit. There has been nothing to hit. I consider this a success.”'],
+  piano: ['Inside the lid', '“DO NOT MOVE. It took this long to get it to stay in tune.” There’s no road up here, and there are no tyre marks.'],
+  deckchair: ['A label, sewn in', '“ONE SIZE. If this is not your size, please wait.”'],
+  door: ['A door', 'It’s the sort you’d have on a back kitchen. There isn’t a back kitchen. It’s on the latch.'],
+  stones: ['A ring of boulders', 'Nothing’s holding them up. You check. Then you check who’s asking.'],
+  rain: ['Rain, going up', 'It’s falling out of the water and into the sky. It’ll have remembered something.'],
+};
+
 /** What you're told if you try a machine before its turn. */
 export const EARLY = 'It’s chalked: NOT YET. There’s an order to these things.';
 export const LATE = 'Stamped and done. Best leave it.';
@@ -268,6 +299,7 @@ export const NOTES = {
   plate: ['A brass plate', '“THIS GALLERY WAS OPENED by O. Oke, who then went back for the instructions.”'],
   incident: ['Safety record', '“DAYS SINCE LAST INCIDENT: 3.” In smaller writing: “Local days. Ask which local.”'],
   portraits: ['Sent off from this slip', ''],
+  odds: ['A card on the counter', '“BACK IN FIVE MINUTES, OR POSSIBLY BEFORE.” The tea next to it is still hot. It’s been still hot since the gallery opened.'],
 };
 export const NO_PORTRAITS = 'A row of empty frames and a brass label: YOUR WORLDS HERE. Somebody has polished the glass.';
 
@@ -288,6 +320,7 @@ export const SIGNS = {
   moving: 'MOVING THINGS',
   moons: 'NIGHT & MOONS',
   gravity: 'GRAVITY',
+  odds: 'ODDS',
   dock: 'SURFACE CAR',
   launch: 'AWAY',
   returns: 'RETURNS',

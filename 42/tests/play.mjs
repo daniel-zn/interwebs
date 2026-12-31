@@ -1,6 +1,7 @@
 // Works a whole shift on the real page, in headless Chromium with real input: node tests/play.mjs
 // The clock is stepped by hand, so a slow software renderer can't change the result.
 import { chromium } from 'playwright-core';
+import { pack } from '../src/code.js';
 import { serve } from '../tools/serve.mjs';
 
 const { server, url } = await serve();
@@ -365,7 +366,7 @@ async function reachable() {
   await page.keyboard.press('Tab');
   await page.keyboard.press('KeyP');
   check(await page.isVisible('#pause'), 'P pauses');
-  check(/10 of 12/.test(await page.textContent('#seen')), 'and says what you’ve noticed', await page.textContent('#seen'));
+  check(/10 of 13/.test(await page.textContent('#seen')), 'and says what you’ve noticed', await page.textContent('#seen'));
   await page.click('#mute');
   check((await page.textContent('#mute')) === 'Sound off', 'sound can be turned off');
   await page.click('#resume');
@@ -505,6 +506,163 @@ async function flight() {
   await pass(75);
   check((await get('g.phase')) === 'top' && (await get('g.atSite')), 'and takes you', await get('g.phase'));
   await done();
+}
+
+/** Pull the lever until everything unlikely has happened, and see that none of it's left lying about. */
+async function odds() {
+  const { page, get, pass, done } = await open('odds', { viewport: { width: 480, height: 270 } }, '&manual&job=gravity');
+  await get('G.hush()');
+  const state = () => get(`(() => { const crew = Object.entries(g.crew).map(([k, p]) => [k, ...p.g.position.toArray(), p.g.visible, p.turns, p.talk]), kids = (o) => o.children.map((c) => c.type + c.visible).join();
+    return { hall: g.hall.children.length, scene: g.scene.children.length, yard: g.yard.scene.children.length, next: kids(g.yard.others[0].m.parent), arm: g.layers().length, lamps: L.AIR.uLamps.value, snowed: L.AIR.uSnowed.value, colours: g.lights.filter((s) => s.lamp).every((s) => s.l.color.equals(s.lamp.c)), crew }; })()`);
+  /** Bring it to the moment that it happens. Shaders are made in their own time, whatever the clock says. */
+  const until = async (stage, limit = 40) => {
+    for (let i = 0; i < limit; i++) {
+      if ((await get('g.odds.stage')) === stage) return true;
+      await pass(0.25);
+      await page.waitForTimeout(30);
+    }
+    return false;
+  };
+  await page.keyboard.down('KeyW');
+  await get('G.go(sp.odds.x, sp.odds.z, 1.3)');
+  await page.keyboard.up('KeyW');
+  await pass(0.4);
+  check((await get('G.face(sp.odds)')) === 'Pull the lever', 'there’s a lever, and nobody to ask', await get('G.face(sp.odds)'));
+  const ids = await get('g.odds.deck.cards');
+  await get('L.draw()');
+  let seen = 0;
+  for (const id of ids) {
+    // From out by the rail, so that whatever it is gets drawn.
+    await get(`(() => { const p = sp.odds, r = Math.hypot(p.x, p.z), k = 474.5 / r; g.x = p.x * k; g.z = p.z * k; g.yaw = Math.atan2(p.x, p.z); g.pitch = 0.1; g.odds.queue = ['${id}']; L.step(0.2); L.draw(); })()`);
+    const before = await state();
+    if (id === ids[0]) {
+      await get('(() => { const p = sp.odds; (g.x = p.x * 0.9965, g.z = p.z * 0.9965); G.face(p); })()');
+      await page.keyboard.press('KeyE');
+      await pass(0.1);
+    } else await get('g.odds.pull()');
+    if ((await get('g.odds.stage')) !== 'wind') check(false, `${id}: it winds itself up`, await get('g.odds.stage'));
+    if (!(await until('on'))) check(false, `${id}: and then it happens`, await get('g.odds.stage'));
+    await get("g.x = sp.odds.x * 474.5 / Math.hypot(sp.odds.x, sp.odds.z), g.z = sp.odds.z * 474.5 / Math.hypot(sp.odds.x, sp.odds.z), g.yaw = Math.atan2(sp.odds.x, sp.odds.z)");
+    await get('(L.step(9, 1 / 15), L.draw())');
+    const during = await state();
+    if (JSON.stringify(during) === JSON.stringify(before) && id !== 'film') check(false, `${id}: something’s happened`);
+    await get('(() => { for (let t = 0; t < 45 && g.odds.stage !== "idle"; t += 0.2) L.step(0.2, 1 / 15); g.closeNote(); L.draw(); })()');
+    const after = await state();
+    const where = (s) => s.crew.map(([k, x, y, z, ...q]) => [k, Math.round(x * 2), Math.round(z * 2), q].join()), odd = ['hall', 'scene', 'yard', 'next', 'arm', 'lamps', 'snowed', 'colours'].filter((k) => after[k] !== before[k]).map((k) => `${k}: ${before[k]} → ${after[k]}`);
+    where(after).forEach((p, i) => p !== where(before)[i] && odd.push(`${where(before)[i]} → ${p}`));
+    check(!odd.length && (await get('g.odds.stage')) === 'idle', `${id}: and it’s put back`, odd.join('; ').slice(0, 400));
+    if (await get('!!g.odds.ticket')) seen++;
+  }
+  check(seen === ids.length && ids.length >= 9, 'with a ticket every time', `${seen} of ${ids.length}`);
+  // Going round again shouldn't leave the card any fuller than it was.
+  const full = () => get('[L.renderer.info.memory.geometries, L.renderer.info.memory.textures]'), held = await full();
+  for (const id of ['ducks', 'orange', 'umbrellas', 'duck']) {
+    await get(`(g.odds.queue = ['${id}'], g.odds.pull())`);
+    await until('on');
+    await get('(() => { L.step(3, 0.1); L.draw(); for (let t = 0; t < 45 && g.odds.stage !== "idle"; t += 0.2) L.step(0.2, 0.1); L.draw(); })()');
+  }
+  const now = await full();
+  check(now.every((v, i) => v <= held[i] + 1), 'and nothing kept', `${held} → ${now}`);
+  await get('(() => { const p = sp.oddsticket, k = 0.9965; g.x = p.x * k; g.z = p.z * k; })()');
+  check((await get('G.face(sp.oddsticket)')) === 'Take the ticket', 'which you can take', await get('G.face(sp.oddsticket)'));
+  await page.keyboard.press('KeyE');
+  await pass(0.1);
+  check(!!(await page.textContent('#note-text')) && !(await get('g.odds.ticket')), 'and read', await page.textContent('#note-text'));
+  const fitted = await get('g.shift.world.odd');
+  check(fitted > 0 && (await get('g.shift.seen.has("odds")')), 'it’s fitted one to the world as well', String(fitted));
+
+  // Stopping it halfway.
+  const start = async (id) => {
+    await get(`(() => { const p = sp.odds; g.x = p.x * 0.985; g.z = p.z * 0.985; g.odds.queue = ['${id}']; g.odds.pull(); })()`);
+    await until('on');
+    await pass(2);
+  };
+  const clean = () => get(`[g.odds.now && 'still going', g.odds.haste !== 1 && 'in a hurry', g.launchT < 0 && L.AIR.uLamps.value !== 1 && 'lamps', L.AIR.uSnowed.value && 'snow', !g.yard.others[0].m.visible && 'next door', g.yard.others[0].m.parent.children.length > 3 && 'more next door'].filter(Boolean).join(', ')`);
+  await get("g.skipTo('gravity')");
+  await start('umbrellas');
+  await page.keyboard.press('KeyP');
+  const at = await get('g.odds.t');
+  await page.waitForTimeout(200);
+  check((await get('g.odds.t')) === at && (await page.isVisible('#pause')), 'it stops when you do');
+  await page.keyboard.press('KeyP');
+  await get('(g.x = -300, g.z = 390, L.step(6))');
+  check((await get('g.odds.stage')) === 'idle' && !(await clean()), 'if you walk off, it tidies up by itself', await clean());
+  await get("g.skipTo('gravity')");
+  await start('snow');
+  await get("g.skipTo('snags')");
+  await pass(0.3);
+  check(!(await clean()), 'or if you’re suddenly somewhere else', await clean());
+  await start('wool');
+  await get('g.ascend()');
+  await pass(8);
+  check((await get('g.odds.stage')) === 'idle' && !(await clean()), 'or if you go off in the car', await clean());
+  await get("g.skipTo('launch'); g.shift.world.name = 'Nearly'");
+  await start('chord');
+  await get('g.away()');
+  await pass(6);
+  check((await get('g.odds.stage')) === 'idle' && !(await clean()), 'and it doesn’t get in the way of a launch', await clean());
+  await get("g.skipTo('gravity')");
+  await start('moons');
+  await page.keyboard.press('KeyP');
+  await page.click('#restart');
+  await pass(1);
+  check(!(await clean()) && !(await get('g.odds.ticket')) && !(await get('g.shift.world.odd')), 'starting again starts it again too', await clean());
+
+  // And down on the ground, one of each.
+  await get(`(g.phase = 'shift', g.skipTo('snags'), g.shift.world.odd = 1, L.step(0.5), g.ascend())`);
+  await get('(() => { for (let i = 0; i < 400 && g.phase !== "top"; i++) L.step(0.5, 0.1); L.step(1); })()');
+  check((await get('g.phase')) === 'top' && (await get('g.top.odd?.kind')) === 1, 'the odd thing’s there when you land', await get('g.phase'));
+  const kinds = await get('g.odds.kinds'), bad = [];
+  for (let i = 1; i <= kinds; i++) {
+    const r = await page.evaluate((k) => {
+      const L = window.slip42, g = L.game;
+      g.shift.world.odd = k;
+      g.top.clear(g);
+      g.top.build(g.shift.world);
+      L.step(0.2);
+      const o = g.top.odd, h = o.hands[0], near = Array.from({ length: 24 }, (_, i) => [h.x + Math.sin(i / 24 * Math.PI * 2) * (o.reach + 9), h.z + Math.cos(i / 24 * Math.PI * 2) * (o.reach + 9)]).find(([x, z]) => g.top.free(x, z));
+      [g.x, g.z] = near;
+      const from = window.guide.route(h.x, h.z, o.reach * 0.8);
+      if (!from) return 'no way there';
+      [g.x, g.z] = from.at(-1);
+      L.step(0.4);
+      window.guide.hush();
+      const say = window.guide.face(h);
+      L.draw();
+      if (say !== o.say) return `“${say}”`;
+      g.closeNote();
+      const p = [g.x, g.z];
+      g.use();
+      L.step(3.5);
+      L.draw();
+      const note = document.getElementById('note-text').textContent, moved = Math.hypot(g.x - p[0], g.z - p[1]);
+      const nan = [];
+      o.g.traverse((m) => m.geometry?.attributes.position?.array.some((v) => v !== v) && nan.push(m.type));
+      if (nan.length) return `holes in ${nan}`;
+      return o.doors ? (moved > 30 && g.top.free(g.x, g.z) ? '' : `through the door, and ${moved.toFixed(0)} m on`) : note ? '' : 'nothing to say';
+    }, i);
+    if (r) bad.push(`${i}: ${r}`);
+    // The boulders are fetched, so they turn up a moment after everything else.
+    if (i === 1) {
+      const up = await page.waitForFunction(() => {
+        let n = 0;
+        window.slip42.game.top.odd.g.traverse((m) => (n += m.isInstancedMesh ? m.count : 0));
+        return n > 10 && n;
+      }, null, { polling: 200, timeout: 15000 }).then((v) => v.jsonValue(), () => 0);
+      check(up, 'the boulders are up there', up);
+    }
+  }
+  check(kinds >= 6 && !bad.length, 'there’s one of each, and you can walk up to it', bad.join('; ') || String(kinds));
+  await done();
+
+  // By link, to somebody who's never been here.
+  const w = { seed: 4242, heights: 1, dye: 2, moon: 2, lift: 0.75, sea: 0.55, cloud: 0.56, name: 'Upper Fennerford', odd: 5, hand: [], sown: [{ dir: [0, 1, 0], shell: 1 }], beast: { size: 2, body: 1, legs: 1, neck: 2, head: 1, coat: 0, mark: 2 } };
+  const there = await open('odds by link', { viewport: { width: 480, height: 270 } }, `&manual#w=${pack(w)}`);
+  await there.page.click('#go');
+  await there.pass(1.3);
+  await there.get('L.step(60, 0.5)');
+  check((await there.get('g.phase')) === 'top' && (await there.get('g.out.on')) && (await there.get('g.top.odd?.kind')) === 5, 'and it’s there in a link', await there.get('g.phase'));
+  await there.done();
 }
 
 async function book() {
@@ -649,7 +807,7 @@ async function phone() {
 }
 
 try {
-  const all = { shift, reachable, restarts, flight, book, phone }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
+  const all = { shift, reachable, restarts, odds, flight, book, phone }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
   await Promise.all(only.map((k) => all[k]().catch((e) => check(false, 'a test fell over', e.stack?.slice(0, 600)))));
 } finally {
   await browser.close();

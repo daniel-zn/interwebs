@@ -115,7 +115,7 @@ export function outfit(material, { grime = 1, local = true, head = '', body = ''
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         ${HAZE}
-        uniform sampler2D uGrunge; uniform mat3 normalMatrix;
+        uniform sampler2D uGrunge; uniform mat3 normalMatrix; uniform float uSnowed;
         varying vec4 vMat; varying vec3 vWorld; varying vec3 vOwn; varying vec3 vOwnN; varying vec2 vLaid;
         vec4 grime_; float rough_, metal_;
         ${SKIN_GLSL} ${skin === null ? LOOK3(rich) : ''}
@@ -135,6 +135,7 @@ export function outfit(material, { grime = 1, local = true, head = '', body = ''
           c_ *= mix(1., (.80 + .30 * grime_.r) * mix(.55, 1., skin_.hollow), g_);
           c_ = mix(c_, vec3(.235, .20, .155), dust_);
           rough_ = clamp(rough_ + dust_ * .5 + (grime_.b - .5) * .16 * g_, .045, 1.); metal_ *= 1. - dust_ * .8;
+          ${near_ && grime > 0.25 ? `if (uSnowed > 0.) { float s_ = smoothstep(1.02 - uSnowed * 1.15, 1.20 - uSnowed * 1.15, grime_.r * .55 + grime_.a * .25 + .12 + (grime_.b - .5) * .25) * smoothstep(.45, .80, vOwnN.y) * (1. - min(vMat.z, 1.)); c_ = mix(c_, vec3(.84, .88, .94) * (.9 + .2 * grime_.b), s_); rough_ = mix(rough_, .95, s_); metal_ *= 1. - s_; }` : ''}
           diffuseColor.rgb = max(c_, 0.);
         }
         ${body}`)
@@ -214,6 +215,9 @@ const pass = (fragment, uniforms) => new T.RawShaderMaterial({
   fragmentShader: `precision highp float; in vec2 uv_; out vec4 col; ${fragment}`,
 });
 
+/** For when it's an old one: how old, whether there's a card up, and what's on it. */
+export const FILM = { old: { value: 0 }, carded: { value: 0 }, card: { value: null } };
+
 export class Picture {
   constructor(renderer, tier) {
     this.renderer = renderer;
@@ -285,7 +289,7 @@ export class Picture {
         for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec2 q = uv_ + vec2(x, y) * px; float k = exp(-abs(far_(q) - z) / (.02 * z + .02)) * (x == -2 || x == 2 ? .6 : 1.) * (y == -2 || y == 2 ? .6 : 1.); s += texture(map, q).r * k; w += k; }
         col = vec4(vec3(s / max(w, 1e-4)), 1.); }`, { map: { value: null }, depth: { value: depth }, uCam: this.mShade.uniforms.uCam, px: { value: new T.Vector2() } });
     // How film sees it: long shoulder, soft toe, and bright colours going pale before they clip. After Troy Sobotka's AgX.
-    this.mOut = pass(`uniform sampler2D map, glow, shade, eyes; uniform float used, exposure, bloom, fade, time, aspect, shaded, grain; uniform vec3 tint;
+    this.mOut = pass(`uniform sampler2D map, glow, shade, eyes; uniform float used, exposure, bloom, fade, time, aspect, shaded, grain, old, carded; uniform sampler2D card; uniform vec3 tint;
       const mat3 IN = mat3(.842479062253094, .0423282422610123, .0423756549057051, .0784335999999992, .878468636469772, .0784336, .0792237451477643, .0791661274605434, .879142973793104);
       const mat3 OUT = mat3(1.19687900512017, -.0528968517574562, -.0529716355144438, -.0980208811401368, 1.15190312990417, -.0980434501171241, -.0990297440797205, -.0989611768448433, 1.15107367264116);
       vec3 film(vec3 c) {
@@ -299,8 +303,20 @@ export class Picture {
         return pow(clamp(OUT * c, 0., 1.), vec3(2.2));
       }
       float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+      // Twelve frames a second, up and down a bit, with hairs in the gate and somebody's thumb on the lamp.
+      vec3 reel(vec3 c, vec2 p) {
+        float f = floor(time * 14.), k = hash(vec2(f, 3.1)), l = dot(c, vec3(.42, .50, .08)); vec2 q = p - .5;
+        l = texture(card, vec2(p.x, p.y)).r * carded * .92 + l * (1. - carded);
+        l = smoothstep(.015, .93, pow(max(l, 0.), .86) * 1.14) * (.90 + .14 * k + .05 * sin(time * 37.));
+        l *= 1. - smoothstep(.30, .92, length(q * vec2(1.02, 1.12) + (k - .5) * .008)) * 1.05;
+        for (int i = 0; i < 3; i++) { float s = floor(time * 14. / (3. + float(i) * 5.)), x = hash(vec2(s, 9. + float(i) * 7.)) + (hash(vec2(f, 5.)) - .5) * .004, w = abs(p.x - x) * 900.; l += step(.42, hash(vec2(s, 21. + float(i)))) * smoothstep(1.6, .2, w) * (.35 + .65 * step(.4, hash(vec2(floor(p.y * 30.), s)))) * (i == 1 ? -.5 : .34); }
+        for (int i = 0; i < 7; i++) { vec2 at = vec2(hash(vec2(f, 31. + float(i))), hash(vec2(f, 47. + float(i)))), e = (p - at) * vec2(aspect, 1.); float r = .0016 + .009 * pow(hash(vec2(f, 61. + float(i))), 5.); e += r * .7 * vec2(sin(e.y * 900.), cos(e.x * 700.)); l += smoothstep(r, r * .6, length(e)) * (hash(vec2(f, 77. + float(i))) > .45 ? .6 : -.7) * step(.35, hash(vec2(f, 91. + float(i)))); }
+        l += (hash(floor(gl_FragCoord.xy / 1.6) + f * 17.) - .5) * .085;
+        return clamp(l, 0., 1.) * vec3(1.0, .985, .955);
+      }
       void main() {
-        vec3 c = texture(map, uv_).rgb;
+        vec2 at_ = uv_; if (old > .001) at_ += old * (vec2(hash(vec2(floor(time * 14.), 1.)), hash(vec2(floor(time * 14.), 2.))) - .5) * vec2(.0022, .0062);
+        vec3 c = texture(map, at_).rgb;
         if (shaded > .5) { float l = max(c.r, max(c.g, c.b)), a = texture(shade, uv_).r; a = mix(a, 1., smoothstep(.6, 3., l)); c *= mix(vec3(a), 1. - (1. - a) * (1. - .35 * c / max(l, 1e-4)), .6); }
         c += texture(glow, uv_).rgb * bloom;
         vec2 q = (uv_ - .5) * vec2(min(aspect, 1.8) / 1.5, 1.);
@@ -310,13 +326,14 @@ export class Picture {
         c /= pow(max(seen.gba, .05) / max(dot(seen.gba, vec3(.3, .6, .1)), .05), vec3(used * .95));
         c = film(c * exposure * tint);
         float l = dot(c, vec3(.2126, .7152, .0722));
+        if (old > .001) c = mix(c, pow(reel(pow(c, vec3(1. / 2.2)), at_), vec3(2.2)), old);
         c = mix(vec3(0.), c, fade);
         c = mix(12.92 * c, 1.055 * pow(max(c, 0.), vec3(1. / 2.4)) - .055, step(.0031308, c));
         vec2 g = gl_FragCoord.xy + floor(fract(time * .731) * 977.); float n = hash(g) + hash(g + 71.7) - 1.;
         col = vec4(c + n * (grain * (.35 + .65 * smoothstep(.0, .25, l) * smoothstep(1., .4, l)) * fade + .5 / 255.), 1.);
       }`, {
       map: { value: null }, glow: { value: null }, shade: { value: null }, eyes: { value: null }, used: { value: 0 }, shaded: { value: 0 }, exposure: { value: 1 }, bloom: { value: 0.075 }, fade: { value: 0 },
-      time: { value: 0 }, aspect: { value: 1 }, grain: { value: 0.011 }, tint: { value: new T.Color(1, 1, 1) },
+      time: { value: 0 }, aspect: { value: 1 }, grain: { value: 0.011 }, tint: { value: new T.Color(1, 1, 1) }, ...FILM,
     });
   }
 

@@ -1,7 +1,7 @@
 // All sound is made here, live: the hall, the machines, the staff (who speak in vowels) and a small
 // works band for the occasions. Phones only let audio start inside a finished tap or a key press.
 
-const hz = (n) => 440 * 2 ** ((n - 69) / 12);
+const hz = (n) => 440 * 2 ** ((n - 69) / 12), clampTo = (x, a, b) => Math.max(a, Math.min(b, x));
 const VOWELS = [[730, 1090], [530, 1840], [390, 1990], [570, 840], [440, 1020], [660, 1720], [300, 870]];
 
 // The band's pieces: [beat, length, notes, level]. Tunes written for this yard.
@@ -385,6 +385,106 @@ export class Sound {
 
   horn(n = 45, at = 0, pan = 0, g = 0.12) {
     for (const [m, l] of [[1, 1], [1.004, 0.8], [1.5, 0.5]]) this.tone({ f: hz(n) * m, a: 0.35, d: 3.4, g: g * l, type: 'sawtooth', cut: 420, wet: 1.4, at, pan });
+  }
+
+  /** A piano: a hammer, and then a string that isn't quite in tune with itself. `honky` is one that's spent its life in a picture house. */
+  key(n, g = 0.06, wet = 0.4, at = 0, honky = false) {
+    if (!this.ctx) return;
+    const f = hz(n), long = clampTo(5.2 - (n - 30) * 0.075, 0.7, 6) * (honky ? 0.42 : 1);
+    this.puff({ f: 900 + n * 22, to: 400, q: 0.8, a: 0.001, d: 0.028, g: g * 1.1, wet: wet * 0.5, at });
+    for (const [m, l, d] of n < 74 ? [[1, 1, 1], [2.002, 0.55, 0.75], [3.006, 0.32, 0.55], [4.014, 0.17, 0.4], [5.03, 0.09, 0.3]] : [[1, 1, 1], [2.002, 0.35, 0.6], [3.01, 0.1, 0.35]]) this.tone({ f: f * m * (honky && m > 2 ? 1.007 : 1), d: long * d, g: g * l, wet, at, type: m === 1 ? 'triangle' : 'sine' });
+    if (honky) this.tone({ f: f * 1.0085, d: long * 0.9, g: g * 0.7, wet, at, type: 'triangle' });
+  }
+
+  /** A bar of something, on the one that's up the hill. There are three, and it goes round. */
+  hammer(i = 0) {
+    const beat = 0.52, bars = [
+      [[0, 50], [0, 57], [0.5, 66], [1, 69], [1.5, 74], [2, 73, 1.2], [3, 69], [3.5, 71], [4, 43], [4, 59, 0.8], [4, 74, 1.2]],
+      [[0, 47], [0, 54], [0.5, 62], [1, 66], [1.5, 71], [2, 78, 1.2], [2.75, 76], [3, 74], [3.5, 73], [4, 40], [4, 55, 0.8], [4, 71, 1.1]],
+      [[0, 45], [0, 52], [0.5, 61], [1, 64], [1.5, 67], [2, 73], [2.5, 76], [3, 79, 1.2], [3.6, 78], [4, 38], [4, 57, 0.8], [4, 66, 0.8], [4, 74, 1.1]],
+    ];
+    for (const [b, n, v = 1] of bars[i % 3]) this.key(n, 0.055 * v, 0.35, 0.1 + b * beat * (1 + b * 0.02));
+  }
+
+  /** One tooth of the comb in a music box. */
+  comb(n, g = 0.05) {
+    const f = hz(n);
+    for (const [m, l, d] of [[1, 1, 1.5], [2.0, 0.22, 0.8], [5.4, 0.16, 0.18]]) this.tone({ f: f * m, a: 0.002, d, g: g * l, wet: 0.7 });
+    this.puff({ f: 5200, to: 3800, q: 3, a: 0.001, d: 0.012, g: g * 0.3, wet: 0.1 });
+  }
+
+  /** Something hollow, made of rubber, being told something it doesn't want to hear. */
+  squeak(k = 1, g = 0.05, d = 0.1, pan = 0) {
+    this.tone({ f: 620 / k, to: 1180 / k, type: 'triangle', a: 0.012, d: d * 0.6, g, wet: 0.25, pan });
+    this.tone({ f: 1240 / k, to: 760 / k, type: 'sawtooth', cut: 2600 / k, a: 0.01, d, g: g * 0.35, at: d * 0.45, wet: 0.25, pan });
+  }
+
+  /** A cup, put down on a saucer by somebody who's trying to be quiet. */
+  clink(g = 0.05, pan = 0) {
+    const f = 2300 + Math.random() * 900;
+    for (const [m, l, d] of [[1, 1, 0.16], [1.83, 0.6, 0.1], [2.7, 0.3, 0.06]]) this.tone({ f: f * m, a: 0.001, d, g: g * l, wet: 0.35, pan });
+    this.tone({ f: 210, to: 120, d: 0.04, g: g * 1.4, wet: 0.1, pan });
+  }
+
+  /** A card falling over on a departures board. */
+  flap(g = 1) {
+    if (g > 0.02) this.puff({ f: 2300 + Math.random() * 900, to: 1100, q: 1.6, a: 0.001, d: 0.022, g: 0.13 * g, wet: 0.1 });
+  }
+
+  /** A bell on a counter. */
+  ping() {
+    for (const [m, l, d] of [[1, 1, 2.2], [2.71, 0.4, 1.1], [5.1, 0.16, 0.5]]) this.tone({ f: 1720 * m, a: 0.001, d, g: 0.05 * l, wet: 0.6 });
+  }
+
+  /** A great deal of brass getting up to speed, or thinking better of it. */
+  wheeze(secs, down = false) {
+    if (!this.ctx) return;
+    const n = Math.round(secs * 7);
+    for (let i = 0, at = 0; i < n * 2 && at < secs; i++) {
+      const k = down ? 1 - at / secs : at / secs;
+      this.puff({ from: this.brown, type: 'lowpass', f: 240 + 500 * k, to: 120, a: 0.02, d: 0.10, g: 0.5 + 0.4 * k, wet: 0.2, at });
+      this.puff({ f: 3000 + 1200 * k, to: 1800, q: 1.2, a: 0.01, d: 0.07, g: 0.04 + 0.05 * k, wet: 0.2, at: at + 0.05 });
+      at += 0.30 - 0.21 * k;
+    }
+    this.tone({ f: down ? 420 : 70, to: down ? 60 : 420, type: 'sawtooth', cut: 900, a: secs * 0.5, d: secs * 0.6, g: 0.035, wet: 0.4 });
+  }
+
+  /** Everybody, on one vowel, in tune. */
+  choir(notes, secs, g = 0.12) {
+    const c = this.ctx;
+    if (!c) return null;
+    const t = c.currentTime + 0.02, all = c.createGain(), stop = [];
+    all.gain.setValueAtTime(0, t);
+    all.gain.linearRampToValueAtTime(g * 0.45, t + 0.35);
+    all.gain.linearRampToValueAtTime(g, t + secs * 0.65);
+    all.gain.setTargetAtTime(0, t + secs - 0.08, 0.05);
+    for (const [f, q, l] of [[720, 5, 1.5], [1120, 7, 1.0], [2600, 8, 0.32], [3300, 9, 0.14], [260, 1, 0.9]]) {
+      const b = c.createBiquadFilter(), a = c.createGain();
+      b.type = 'bandpass';
+      b.frequency.value = f;
+      b.Q.value = q;
+      a.gain.value = l;
+      all.connect(b).connect(a);
+      this.out(a, 1.1, 0);
+    }
+    for (const n of notes) for (const d of [-7, 1, 8]) {
+      const o = c.createOscillator(), v = c.createOscillator(), w = c.createGain(), e = c.createGain();
+      o.type = 'sawtooth';
+      o.frequency.value = hz(n);
+      o.detune.value = d + (Math.random() - 0.5) * 5;
+      v.frequency.value = 4.8 + Math.random() * 0.9;
+      w.gain.setValueAtTime(0, t);
+      w.gain.linearRampToValueAtTime(11, t + 1.6);
+      v.connect(w).connect(o.detune);
+      e.gain.value = (n < 45 ? 1.5 : n > 70 ? 0.55 : 0.9) / 3;
+      o.connect(e).connect(all);
+      for (const s of [o, v]) {
+        s.start(t + Math.random() * 0.06);
+        s.stop(t + secs + 0.6);
+        stop.push(s);
+      }
+    }
+    return { stop: () => all.gain.setTargetAtTime(0, c.currentTime, 0.06) };
   }
 
   /** Whoever's talking stops. */

@@ -558,6 +558,7 @@ export class Companion {
     if (g.atSite && !g.out.on && g.shift.is('snags')) for (const [k, q] of Object.entries(g.top.snags ?? {})) if (!g.shift.snags.has(k) && q?.p && along(q.p, 0.8)) return 'snag';
     if (g.atSite && g.shift.is('byhand') && along(CROWN.clone().setY(CROWN.y + 1), 1.4)) return 'crown';
     if (along(g.frame.in(g.car.p).add(new T.Vector3(0, 1.3, 0)), 1.6)) return 'dock';
+    if (g.atSite && g.top.odd?.seen(eye, f)) return 'oddity';
     // Down to whatever ground it is.
     const from = g.frame.out(eye), way = g.frame.turn(f), P = g.planet;
     for (let s = 1.2; s < 60e3; s *= 1.06) {

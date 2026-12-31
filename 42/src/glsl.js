@@ -12,6 +12,7 @@ export const AIR = {
   uOpen: { value: 0 }, // how far the doors are open, 0..1
   uTime: { value: 0 },
   uLamps: { value: 1 }, // brightness of everything that glows
+  uSnowed: { value: 0 }, // how much has settled on the gallery, which ought to be none
 };
 
 export const HAZE = /* glsl */`
