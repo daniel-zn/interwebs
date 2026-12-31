@@ -6,6 +6,10 @@ tonight, and it isn't finished: light its middle, wind up some mountains, fill
 the seas, pump in the air, sow it, hang a moon, switch on the gravity, and then
 take the car down and walk on it. What you choose is what gets launched.
 
+The bus drops you on a moor at dusk, by a shed with STAFF on the door. The yard is
+under it, a long way down, by lift. That takes about a minute and a half, once per
+visit; "Take the stairs" (X, or B on a gamepad) skips it.
+
 It's full size. The world is 6,371 km from the middle to the sea, the gallery hangs
 a thousand kilometres above it, and all of it is there: you can put the car down
 anywhere that's dry and get out. The car is geared to the view. Among the trees
@@ -44,8 +48,8 @@ you down, or has it take you where the job is.
 
 G (X on a gamepad, the round button on a phone) gets the Companion out and puts it
 away. While it's out, E goes on to the next bit, or looks up what's in front of
-you, and the mouse wheel (or the cross) goes on and back. It mumbles; to have the browser read it aloud, there's a switch on the pause
-sheet.
+you, and the mouse wheel (or the cross) goes on and back. It mumbles; to have the
+browser read it aloud, there's a switch on the pause sheet.
 
 M mutes. Machines are turned with A and D (or the left stick, or a drag on the left).
 
