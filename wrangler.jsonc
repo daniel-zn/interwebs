@@ -14,12 +14,14 @@
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page",
     // Mounted projects (_mounts/mounts.json): their paths go to worker.js, which passes them to their Worker.
-    "run_worker_first": ["/infall", "/infall/*", "/kalumkari", "/kalumkari/*"]
+    "run_worker_first": ["/infall", "/infall/*", "/kalumkari", "/kalumkari/*", "/starship-cycle", "/starship-cycle/*", "/yarr", "/yarr/*"]
   },
   // One service binding per mounted project's Worker.
   "services": [
     { "binding": "INFALL", "service": "surprise-me" },
-    { "binding": "KALUMKARI", "service": "kalumkari-site" }
+    { "binding": "KALUMKARI", "service": "kalumkari-site" },
+    { "binding": "STARSHIP_CYCLE", "service": "starship-cycle" },
+    { "binding": "YARR", "service": "yarr" }
   ],
   "routes": [
     { "pattern": "interwebs.danielzn.com", "custom_domain": true }

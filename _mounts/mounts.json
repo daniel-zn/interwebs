@@ -6,5 +6,19 @@
   "kalumkari": {
     "binding": "KALUMKARI",
     "card": false
+  },
+  "starship-cycle": {
+    "binding": "STARSHIP_CYCLE",
+    "title": "Starship Cycle",
+    "description": "A real-time replica of a full Starship flight cycle, in the browser.",
+    "kind": "Game",
+    "accent": "#e8a15a"
+  },
+  "yarr": {
+    "binding": "YARR",
+    "title": "Blackbeard's Wake",
+    "description": "A procedural pirate-ship world you sail in the browser.",
+    "kind": "Game",
+    "accent": "#e0784a"
   }
 }

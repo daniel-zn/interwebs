@@ -89,8 +89,9 @@ are never treated as projects. `arcade` is taken: the build stops if a project u
 ## Mounting another repo
 
 A project can also live in its own repository and Cloudflare Worker and still be
-served at `interwebs.danielzn.com/<folder>/`, listed or not. For example, `/infall/` is the `surprise-me` Worker (Infall) and `/kalumkari/`
-is the `kalumkari-site` Worker, both unlisted. The site's `worker.js`
+served at `interwebs.danielzn.com/<folder>/`, listed or not. For example, `/yarr/` is the `yarr` Worker (Blackbeard's Wake)
+and `/starship-cycle/` the `starship-cycle` Worker, both with cards in the arcade; `/infall/` is the `surprise-me`
+Worker (Infall) and `/kalumkari/` the `kalumkari-site` Worker, both unlisted. The site's `worker.js`
 forwards that folder's requests to the Worker through a service binding. Only
 mounted paths run it (`assets.run_worker_first`); everything else is served as
 plain static assets.

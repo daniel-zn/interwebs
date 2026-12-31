@@ -5,15 +5,24 @@
 // "/<folder>/", so requests are passed on unchanged.
 import mounts from './_mounts/mounts.json' with { type: 'json' };
 
+const MOVING = new Set(['starship-cycle', 'yarr']);
+
 export default {
-  fetch(request, env) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     for (const [folder, { binding }] of Object.entries(mounts)) {
       // /<folder> -> /<folder>/, so the mounted site's relative asset paths resolve.
       if (url.pathname === `/${folder}`) {
         return new Response(null, { status: 307, headers: { location: `/${folder}/${url.search}` } });
       }
-      if (url.pathname.startsWith(`/${folder}/`)) return env[binding].fetch(request);
+      if (url.pathname.startsWith(`/${folder}/`)) {
+        const response = await env[binding].fetch(request);
+        // TEMPORARY (Starship Cycle and Blackbeard's Wake moving here): until their Workers serve /<folder>/, ask them at /.
+        if (response.status !== 404 || !MOVING.has(folder)) return response;
+        const before = new URL(url);
+        before.pathname = url.pathname.slice(folder.length + 1);
+        return env[binding].fetch(new Request(before, request));
+      }
     }
     return env.ASSETS.fetch(request);
   },
