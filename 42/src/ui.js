@@ -1,5 +1,6 @@
 // The few words on screen: captions, what your hand would do, and the job card.
 import { FEATURES } from './beasts.js';
+import { VOICE } from './entries.js';
 import { JOBS } from './state.js';
 
 const $ = (id) => document.getElementById(id);
@@ -33,6 +34,7 @@ export class UI {
     this.set('who', name ?? '');
     this.set('said', text ?? '');
     $('caption').classList.toggle('on', !!text);
+    $('caption').classList.toggle('book', name === VOICE.name);
   }
 
   /** The long arm's tools, along the bottom. Nothing in `o` puts them away. */

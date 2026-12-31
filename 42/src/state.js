@@ -125,7 +125,8 @@ export class Shift {
       ['Weather', `Generally ${sky}`],
       ['Growing', tally.length ? tally.map(([n]) => n).join(', ') : 'Not a thing'],
       ['Moon', MOONS[w.moon]?.name ?? 'None'],
-      ['By hand', w.byhand ? 'One small cloud' : 'Pending'],
+      ['By hand', w.byhand ? 'One small cloud, let go' : 'Pending'],
+      ['Client', w.byhand ? 'The same cloud. Delighted' : 'Not known'],
     ];
   }
 }

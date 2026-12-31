@@ -276,6 +276,24 @@ export class Sound {
     this.tone({ f: 930, d: 0.2, g: 0.06, type: 'triangle', at: 0.07 });
   }
 
+  /** The Companion being opened, or put away. */
+  book(on) {
+    this.puff({ f: on ? 700 : 500, to: on ? 1500 : 240, q: 0.7, a: 0.03, d: 0.13, g: 0.12, wet: 0.1 });
+    this.tone({ f: on ? 210 : 150, to: 90, d: 0.07, g: 0.14, wet: 0.1, at: on ? 0.12 : 0.05 });
+    if (on) this.tone({ f: 5200, to: 7400, a: 0.2, d: 0.6, g: 0.006, wet: 0, at: 0.3 });
+  }
+
+  /** One entry giving way to another. */
+  leaf() {
+    this.puff({ f: 2200, to: 5200, q: 0.9, a: 0.02, d: 0.09, g: 0.07, wet: 0.1 });
+    this.tick(0.5);
+  }
+
+  /** It's thought of something. */
+  ting() {
+    for (const [m, l] of [[1, 1], [2.76, 0.4], [5.4, 0.15]]) this.tone({ f: 1480 * m, d: 1.1 / m + 0.2, g: 0.05 * l, wet: 0.5 });
+  }
+
   ring(kind) {
     const f = [520, 610, 410, 700, 330][kind] ?? 500;
     for (const [m, l, d] of [[1, 1, 3.4], [2.02, 0.5, 2.6], [3.01, 0.25, 1.8], [4.2, 0.1, 1.1]]) this.tone({ f: f * m, d, g: 0.10 * l, wet: 0.9 });

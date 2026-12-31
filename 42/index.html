@@ -22,7 +22,8 @@
     <p id="about" class="sr-only">
       Walk with W A S D and look with the mouse or the left and right arrow keys. The same keys fly the car, the way
       you're looking: slowly near the ground, and faster the higher you go. E or a click does whatever the words at
-      the bottom of the screen say. Shift hurries, Tab shows your job card, M turns the sound off and on, and Escape pauses.
+      the bottom of the screen say. Shift hurries, Tab shows your job card, G opens the
+      Companion, a book that talks about whatever you're looking at, M turns the sound off and on, and Escape pauses.
       On a touch screen, drag on the left to walk or fly, on the right to look, and use the button at the bottom right.
     </p>
 
@@ -72,6 +73,7 @@
       </div>
     </div>
     <button id="use" type="button">Use</button>
+    <button id="book" type="button" aria-label="The Companion"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5h16v15H4zM7 7.5h10v7H7zM8 17h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
     <button id="sun" type="button">Hurry the sun</button>
     <i id="dot" aria-hidden="true"></i>
 
@@ -102,16 +104,19 @@
         <div class="fine"><dt>Mouse</dt><dd>look</dd></div>
         <div class="fine"><dt>E or click</dt><dd>use, talk, move things along</dd></div>
         <div class="fine"><dt>Shift</dt><dd>hurry</dd></div>
+        <div class="fine"><dt>G</dt><dd>look it up in the Companion</dd></div>
         <div class="fine in"><dt>Tab</dt><dd>job card</dd></div>
         <div class="fine out"><dt>Hold T</dt><dd>hurry the sun along</dd></div>
         <div class="fine out"><dt>F, in the car</dt><dd>the little arm, for moving mountains</dd></div>
         <div class="coarse"><dt>Drag on the left</dt><dd>walk, or fly the car; pull further to hurry</dd></div>
         <div class="coarse"><dt>Drag on the right</dt><dd>look</dd></div>
         <div class="coarse"><dt>The button</dt><dd>use, talk, move things along</dd></div>
+        <div class="coarse"><dt>The book</dt><dd>look it up in the Companion</dd></div>
       </dl>
       <div class="row">
         <button id="resume" type="button">Back to work</button>
         <button id="mute" class="quiet" type="button" aria-pressed="false">Sound on</button>
+        <button id="aloud" class="quiet" type="button" aria-pressed="false">The Companion mumbles</button>
         <button id="link-out" class="quiet out" type="button">Copy a link to here</button>
         <button id="restart" class="quiet" type="button">Start a new shift</button>
       </div>

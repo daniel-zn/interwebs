@@ -23,6 +23,7 @@ export const TALK = {
     ['dunnock', 'You’ll be the relief inspector. Dunnock. Slip 42’s mine.'],
     ['dunnock', 'The last inspector passed a world with no back on it. Lovely front. So look behind things.'],
     ['dunnock', 'It goes out tonight. Twelve jobs left on the card. Each one wants doing, and then it wants your stamp.'],
+    ['dunnock', 'You’ll need one of these. The Inspector’s Companion. It knows everything, and some of it’s right.'],
     ['dunnock', 'The lever on the pulpit lights the middle. Go on. It’s only the middle.'],
   ],
   dunnock: [
@@ -108,6 +109,7 @@ export const TALK = {
   knot: [
     [['knot', 'If you stand still it’ll rain on you. It’s only being friendly.'], ['ruff', 'It’s only being rain.']],
     [['ruff', 'We don’t give them names. Give one a name and it wants to be a climate.']],
+    [['ruff', 'That small one’s been at the plans. I found it on Heights, reading. It’d got them soaked.'], ['knot', 'It’s taking an interest!']],
     [['knot', 'I did a whole fortnight of sunshine once.'], ['ruff', 'They evacuated.']],
   ],
   pipit_hello: [
@@ -194,7 +196,11 @@ export const TALK = {
   ],
   after: [
     ['niece', 'There. That’s somebody’s whole sky now, and they’ll never know it was you.'],
-    ['niece', 'Same time tomorrow?'],
+    ['dotterel', 'Inspector. I’ve found out who the client is. That ring on the order. It isn’t off a glass.'],
+    ['dotterel', 'It’s a damp patch. It’s the same damp patch that’s under Ruff’s bench.'],
+    ['ruff', '…I’ve been telling the client to get down off the shelves.'],
+    ['knot', 'It only wanted somewhere to live, Ruff. It came to see it wasn’t any trouble.'],
+    ['niece', '“Surprise us.” Well. I think we did. Same time tomorrow?'],
   ],
   out_morning: [
     ['dunnock', 'Hello? Is this tube working? Hello. That’s the car’s speaking tube. Don’t shout, it’s only light years.'],
@@ -217,6 +223,7 @@ export const TALK = {
   ],
   dotterel: [
     [['dotterel', 'Client asked for a bit of everything. I’ve costed a bit of everything. It comes to everything.']],
+    [['dotterel', 'It’s all paid for. In advance, in coins. The coins came wet. I’ve had them on the radiator since March.']],
     [['dotterel', 'I’ll need you to sign for the sky. Not all of it. Just where it says sky.']],
     [['dotterel', 'Weekends are extra. We put them in regardless. Nobody’s noticed they’re all at the same end.']],
   ],
@@ -255,6 +262,13 @@ export const TANNOY = [
   'A horizon has been handed in. If you’ve lost one, come to Lost Property, and keep coming.',
   'The fire drill at three has been moved. There will be a fire at four.',
   'The world on Slip 40 is inhabited again. Would somebody please have a word.',
+  'Would the client for Slip 42 please come to reception. Would reception please be mopped.',
+  'This is a test. If you can hear this, you’ve passed.',
+  'Whoever is counting the stars, please stop. We’ve been sent some more.',
+  'Staff with a spare moment are asked to hand it in. Slip 38 is four minutes short.',
+  'There’s a draught on somebody’s equator. Would the last person out of Level Nine please go back.',
+  'The missing spoon has been found. Slip 31 may now be opened up and put back together.',
+  'A small amount of forever has been spilled outside Goods In. Please go round it. Take sandwiches.',
 ];
 
 /** Things to stop and look at: what you see when you do. */
@@ -263,7 +277,7 @@ export const NOTES = {
   nothing: ['The sign', 'OFFICIALLY THERE IS NOTHING HERE. It’s been here so long that it’s in the guidebook, under Views.'],
   gauge: ['A rain gauge', 'Full. There’s a card tied to it that says EMPTY DAILY, and under that, in pencil: into what?'],
   moor: ['The moor', 'It’s all like this. You’ve seen the best of it from the bus.'],
-  stairs: ['The stairs', 'One flight, 1,214,000,000 steps. Nine are loose. You’re late now, but you’ve got lovely calves.'],
+  stairs: ['The stairs', 'One flight, 67,218,430 steps. Nine are loose. You’re late now, but you’ve got lovely calves.'],
   board: ['Noticeboard', '“FOUND: one Tuesday, slightly used.” “Works choir: basses wanted, also trebles, also a choir.” “Whoever is feeding the volcano, STOP.”'],
   peg: ['A hat on a peg', 'The peg says OKE. The hat has been dusted every morning for four hundred years. It’s still damp.'],
   returns: ['Returned worlds', '“Too loud.” “Client had pictured it flatter.” “Smells of goats; no goats fitted.” “Inhabited.” “Inhabited.” “Client says inhabited is fine now, please send it back.”'],

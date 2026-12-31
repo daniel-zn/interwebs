@@ -1625,6 +1625,7 @@ export class Down {
     b.classList.toggle('on', old);
     b.addEventListener('click', () => this.stairs());
     document.querySelector('.app').append(b);
+    document.body.classList.add('arriving');
     g.ui.title('Nowhere much', old ? 'You know the way. Or there’s the stairs.' : 'You’ve been told to ask at the hut.');
     this.help = 10;
     this.noise();
@@ -2128,6 +2129,7 @@ export class Down {
       g.ui.caption('', '');
       g.ui.prompt('', '');
       this.button.remove();
+      document.body.classList.remove('arriving');
       this.calmly();
       AIR.uLamps.value = 1;
       if (S.ctx) for (const [n, v, s] of [[S.hum, 0.16, 2], [S.air.g, 0.16, 2], [S.motor, 0, 0.4], [S.wind.g, 0, 0.6], [S.quake.g, 0, 0.4]]) S.level(n, v, s);
