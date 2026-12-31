@@ -26,7 +26,7 @@ async function start() {
   const world = buildWorld();
   const sound = new Sound();
   let paused = false;
-  let renderer = null;
+  let renderer = null, paintEdges = null;
 
   const input = new Input(canvas, { onAction: (kind, e) => act(kind, e) });
   const ui = createUI(input);
@@ -104,18 +104,53 @@ async function start() {
     if (document.hidden) setPaused(true);
     sound.hush(document.hidden || paused);
   });
+
+  // The graphics card can let go of everything at any time, and phones do it whenever they are short of memory or the
+  // page has been away. The walk stands still, all of it is made again, and it goes on from where you were.
+  let turn = 0, waiting = 0;
+  const tier = query.get('quality') || guessTier(gl);
+  async function light() {
+    const mine = ++turn;
+    for (const quality of [tier, 'low']) {
+      try {
+        const made = await createRenderer(gl, canvas, world, quality);
+        if (mine !== turn || gl.isContextLost()) return made.stop();
+        renderer = made;
+        clearTimeout(waiting);
+        $('sorry').hidden = true;
+        $('begin').hidden = false;
+        input.clear();
+        return;
+      } catch (e) {
+        if (mine !== turn || gl.isContextLost()) return; // it starts over by itself once the card is back
+        if (quality === 'low') throw e;
+        console.warn('Trying again with less:', e);
+      }
+    }
+  }
+  const failed = (e) => {
+    console.error(e);
+    sorry('Something went wrong lighting the lantern. Reload to try again.');
+  };
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    sorry('The graphics card let go of the lantern. Reload to pick it up again.');
+    turn++;
+    renderer?.stop();
+    renderer = null;
+    sorry('The lantern went out for a moment.');
+    clearTimeout(waiting);
+    waiting = setTimeout(() => sorry('The graphics card let go of the lantern. Reload to pick it up again.'), 12000);
   });
+  canvas.addEventListener('webglcontextrestored', () => light().catch(failed));
 
-  renderer = await createRenderer(gl, canvas, world, query.get('quality') || guessTier(gl));
-  const paintEdges = bleed(canvas);
+  await light();
+  paintEdges = bleed(canvas);
   document.body.classList.remove('loading');
 
-  let last = performance.now();
+  let last = performance.now(), stumbles = 0;
   function draw(dt) {
     game.update(dt, input.read(dt));
+    if (!renderer) return;
     renderer.render(game.frame(canvas.clientWidth / Math.max(1, canvas.clientHeight), input.touch ? [0, 0] : input.pointer));
     input.lantern = game.phase === 'walk' ? game.lanternAt : null;
     paintEdges();
@@ -124,14 +159,22 @@ async function start() {
     requestAnimationFrame(loop);
     const ms = Math.max(0, now - last); // the first frame can be stamped before the page got here
     last = now;
-    if (paused || document.hidden || manual) return;
-    renderer.adapt(ms);
-    draw(Math.min(ms / 1000, 0.06));
+    if (paused || document.hidden || manual || !renderer) return;
+    // One frame that goes wrong is only one frame. Only when nothing works any more is it time to say so.
+    try {
+      renderer.adapt(ms);
+      draw(Math.min(ms / 1000, 0.06));
+      stumbles = 0;
+    } catch (e) {
+      if (++stumbles === 1) console.error(e);
+      if (stumbles === 120) failed(e);
+    }
   }
   // For tests and screenshots: stop the clock and step by hand.
   let manual = query.has('manual');
   window.lamplighter = {
-    game, renderer, input,
+    game, input,
+    get renderer() { return renderer; },
     step(seconds, dt = 1 / 30) {
       manual = true;
       for (let t = 0; t < seconds - 1e-6; t += dt) game.update(dt, input.read(dt));
@@ -150,5 +193,5 @@ async function start() {
 
 start().catch((e) => {
   console.error(e);
-  sorry('Something went wrong lighting the lantern.');
+  sorry('Something went wrong lighting the lantern. Reload to try again.');
 });

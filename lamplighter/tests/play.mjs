@@ -13,11 +13,12 @@ const check = (ok, label, extra = '') => {
   if (!ok) failed++;
 };
 
-async function open(name, options, query = '&manual') {
+async function open(name, options, query = '&manual', { before, expected = /^$/ } = {}) {
   const browser = await launch(), page = await (await browser.newContext(options)).newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('console', (m) => m.type() === 'error' && !expected.test(m.text()) && errors.push(m.text()));
+  await before?.(page);
   await page.goto(`${url}?quality=low${query}`);
   await page.waitForFunction(() => window.lamplighter && !document.body.classList.contains('loading'), null, { timeout: 30000 });
   const get = (js) => page.evaluate(`(() => { const L = lamplighter, g = L.game; return ${js}; })()`);
@@ -141,6 +142,23 @@ async function phone() {
   await page.touchscreen.tap(...(await get('[L.input.lantern[0] * innerWidth, L.input.lantern[1] * innerHeight]')));
   await pass(3);
   check(await get('g.out'), 'phone: a tap puts it out');
+  await page.touchscreen.tap(...(await get('[L.input.lantern[0] * innerWidth, L.input.lantern[1] * innerHeight]')));
+  await pass(3);
+  // The lantern hangs where a thumb comes down to look around, which mustn't lift it or put it out.
+  const [x, y] = await get('[L.input.lantern[0] * innerWidth, L.input.lantern[1] * innerHeight]'), y1 = await get('g.yaw');
+  await touch('touchStart', [4, x, y]);
+  let most = 0;
+  for (let i = 1; i <= 8; i++) {
+    await touch('touchMove', [4, x - i * 12, y]);
+    await pass(0.1);
+    most = Math.max(most, await get('g.raise'));
+  }
+  await touch('touchEnd');
+  check(Math.abs((await get('g.yaw')) - y1) > 0.2 && most < 0.05 && !(await get('g.out')), 'phone: looking around from the lantern leaves it alone', most.toFixed(2));
+  // Fingers that leave without a word: the page hears of the next touch only.
+  await page.evaluate(() => { lamplighter.input.stick = { id: 77, x0: 80, y0: 600, x: 80, y: 500 }; });
+  await page.touchscreen.tap(300, 200);
+  check((await get('L.input.stick')) === null, 'phone: nobody walks on without a finger');
   await page.tap('#menu');
   check(await page.isVisible('#pause'), 'phone: the pause button works');
   await done();
@@ -253,6 +271,80 @@ async function sound() {
   await done();
 }
 
+/** Things that go wrong on real phones. */
+async function trouble() {
+  let refused = 0;
+  const { page, get, pass, done } = await open('trouble', { viewport: { width: 390, height: 700 } }, '&manual&s=60', {
+    expected: /Failed to load resource/,
+    async before(page) {
+      // The hand gets a pixel here and there that is no number, whenever this test asks for it.
+      await page.route('**/src/shaders.js', async (route) => {
+        const response = await route.fetch(), was = await response.text(), end = 'oC = vec4(uHeld > .5 ? c : inFog(c, vP), 1.);';
+        check(was.split(end).length === 2, 'trouble: the hand can be spoiled');
+        const nan = 'uintBitsToFloat(gl_FragCoord.x > 260. ? 0x7fc00000u : 0x7f800000u)';
+        await route.fulfill({ response, body: was.replace(end, `${end}\n  if (uHeld > .5 && uPulse.w > 900. && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y) * 3., 41.) < 1.) oC = vec4(vec3(${nan}), 1.);`) });
+      });
+      // The connection drops twice, one picture never comes, and the browser can't unpack anything.
+      await page.route('**/models/people.bin', (route) => (refused++ < 2 ? route.abort() : route.continue()));
+      await page.route('**/models/skin.webp*', (route) => route.abort());
+      await page.addInitScript(() => { delete window.DecompressionStream; });
+    },
+  });
+  check(refused === 3, 'trouble: a download that breaks off is tried again');
+  await pass(1);
+  const spoiled = await page.evaluate(() => {
+    const L = lamplighter, gl = document.getElementById('game').getContext('webgl2'), [w, h] = L.renderer.size;
+    const picture = (r) => {
+      L.game.pulse = { p: [0, 0, 0], r, k: 0 };
+      L.draw();
+      const out = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, out);
+      return out;
+    };
+    const a = picture(0), b = picture(999);
+    let few = 0, bright = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = Math.max(...[0, 1, 2].map((c) => Math.abs(a[i + c] - b[i + c])));
+      if (d > 12) few++;
+      if (Math.min(b[i], b[i + 1], b[i + 2]) - Math.min(a[i], a[i + 1], a[i + 2]) > 40) bright++;
+    }
+    L.game.pulse = { p: [0, 0, 0], r: 0, k: 0 };
+    return { few, bright, all: w * h };
+  });
+  check(spoiled.few > 5, 'trouble: some pixels of the hand are spoiled', spoiled.few);
+  check(spoiled.few < spoiled.all * 0.01 && spoiled.bright === 0, 'trouble: and it stays at those pixels, without a flash', JSON.stringify(spoiled));
+
+  await page.evaluate(() => { lamplighter.game.yaw = NaN; lamplighter.game.swing.vz = Infinity; });
+  await pass(0.5);
+  check((await get('[g.s, g.yaw, g.swing.z, ...g.pos].every(Number.isFinite)')) && Math.abs((await get('g.s')) - 60) < 1, 'trouble: a lost number does not lose you');
+
+  // Toolbars that slide away: the picture waits until they have settled.
+  const tall = await get('L.renderer.size[1]');
+  await page.waitForTimeout(200);
+  await page.setViewportSize({ width: 390, height: 640 });
+  const during = await page.evaluate(() => { lamplighter.draw(); return lamplighter.renderer.size[1]; });
+  await page.waitForTimeout(200);
+  const after = await page.evaluate(() => { lamplighter.draw(); return lamplighter.renderer.size[1]; });
+  check(during === tall && after === 640, 'trouble: sliding toolbars cost one new picture, not one for each frame', `${tall}, ${during}, ${after}`);
+
+  const at = await get('g.s');
+  await page.evaluate(() => { (window.lose = document.getElementById('game').getContext('webgl2').getExtension('WEBGL_lose_context')).loseContext(); });
+  await page.waitForFunction(() => !lamplighter.renderer);
+  check(await page.isVisible('#sorry'), 'trouble: it says so when the graphics card lets go');
+  await page.evaluate(() => lose.restoreContext());
+  const back = await page.waitForFunction(() => lamplighter.renderer, null, { timeout: 30000 }).then(() => true, () => false);
+  check(back && !(await page.isVisible('#sorry')), 'trouble: and lights the lantern again by itself');
+  await pass(0.2);
+  const lit = await page.evaluate(() => {
+    const gl = document.getElementById('game').getContext('webgl2'), [w, h] = lamplighter.renderer.size, out = new Uint8Array(w * h * 4);
+    lamplighter.draw();
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    return out.reduce((n, v, i) => n + (i % 4 === 0 && v > 60 ? 1 : 0), 0) / (w * h);
+  });
+  check(lit > 0.2 && (await get('g.s')) === at, 'trouble: with you where you were', lit.toFixed(2));
+  await done();
+}
+
 /** The one part that runs on the real clock: the loop has to move by itself. */
 async function clock() {
   const { page, get, done } = await open('clock', { viewport: { width: 320, height: 180 } }, '');
@@ -267,7 +359,7 @@ async function clock() {
 }
 
 await Promise.all([desktop(), ending(), phone(), sound()]);
-await Promise.all([sights(), dark(), clock()]);
+await Promise.all([sights(), dark(), clock(), trouble()]);
 server.close();
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll play checks passed');
 process.exit(failed ? 1 : 0);

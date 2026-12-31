@@ -1,7 +1,7 @@
 // Draws one frame from a plain description of the scene (see `frame` in game.js).
 import { buffer, compilePrograms, depthCube, depthTarget, pickFormat, sceneTarget, target, texture, vertexArray } from './gl.js';
 import { bayMesh, flowerMesh, furMesh, noisePixels } from './meshes.js';
-import { CORNER, finer, fromFloats, layers, loadPack, stuffPixels } from './models.js';
+import { CORNER, finer, fromFloats, layers, loadPack, stubborn, stuffPixels } from './models.js';
 import { ROLES, cast } from './people.js';
 import * as props from './props.js';
 import { cameraBasis, clamp, cross, dot, identity, mad, mat4mul, perspective, rng, viewFrom } from './math.js';
@@ -35,7 +35,7 @@ export function guessTier(gl) {
   const info = gl.getExtension('WEBGL_debug_renderer_info');
   const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
   if (/swiftshader|llvmpipe|software|basic render/i.test(name)) return 'low';
-  if (matchMedia('(pointer: coarse)').matches) return 'medium';
+  if (matchMedia('(pointer: coarse)').matches) return navigator.deviceMemory < 4 || navigator.connection?.saveData ? 'low' : 'medium';
   return 'high';
 }
 
@@ -52,16 +52,17 @@ const THINGS = {
     comes in once the walk can begin. */
 const PACKS = ['hand', 'lantern', 'people', 'animals', 'things'], FINE = ['people', 'animals', 'things'];
 const file = (name) => new URL(`../models/${name}`, import.meta.url).href;
-async function picture(url) {
+const picture = (url) => stubborn(async (again) => {
   const img = new Image();
-  img.src = url;
+  img.src = again ? `${url}?${again}` : url;
   await img.decode();
   return img;
-}
+});
 
 export async function createRenderer(gl, canvas, world, tierName) {
   const building = compilePrograms(gl, SOURCES);
-  const fetching = Promise.all([picture(file('skin.webp')), ...PACKS.map((name) => loadPack(file(`${name}.bin`)))]);
+  // Without the relief of skin everybody is a little smoother, and that is all.
+  const fetching = Promise.all([picture(file('skin.webp')).catch(() => null), ...PACKS.map((name) => loadPack(file(`${name}.bin`)))]);
   fetching.catch(() => {}); // told when it is waited for
   let tier = TIERS[tierName] || TIERS[guessTier(gl)];
   const fmt = pickFormat(gl);
@@ -199,15 +200,24 @@ export async function createRenderer(gl, canvas, world, tierName) {
   };
   const stuffTex = sharp(texture(gl, 512, 512, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, stuffPixels(512, noisePixels(256, 9)), { wrap: gl.REPEAT, mips: true }));
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); // the picture is one byte to a dot
-  const skinTex = sharp(texture(gl, skin.naturalWidth, skin.naturalHeight, gl.R8, gl.RED, gl.UNSIGNED_BYTE, skin, { mips: true }));
+  const skinTex = sharp(skin ? texture(gl, skin.naturalWidth, skin.naturalHeight, gl.R8, gl.RED, gl.UNSIGNED_BYTE, skin, { mips: true })
+    : texture(gl, 1, 1, gl.R8, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([158])));
   const emptyVao = gl.createVertexArray();
   const programs = await building.finish();
 
   // ---------------------------------------------------------------- size and quality
   let scene, resolved, depth, beams, chain = [], width = 0, height = 0, scale = 1, sampled = false;
+  let across = 0, tall = 0, since = 0;
   function resize(force) {
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const cw = Math.max(1, canvas.clientWidth), ch = Math.max(1, canvas.clientHeight);
+    // While a phone's toolbars slide in or out the height changes with every frame. The picture stretches along until
+    // they have settled: making everything anew that often is what makes phones give up.
+    if (ch !== tall) since = performance.now();
+    const sliding = !force && cw === across && Math.abs(ch - height * (cw / width)) < ch * 0.25 && performance.now() - since < 160;
+    across = cw;
+    tall = ch;
+    if (sliding) return;
     const cap = Math.min(1, Math.sqrt((tier.pixels * 1e6) / (cw * ch * dpr * dpr)));
     const w = Math.max(2, Math.round(cw * dpr * cap * scale)), h = Math.max(2, Math.round(ch * dpr * cap * scale));
     if (!force && w === width && h === height) return;
@@ -285,9 +295,9 @@ export async function createRenderer(gl, canvas, world, tierName) {
     FACES.forEach(([d, up], face) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, cube.faces[face]);
       gl.clear(gl.DEPTH_BUFFER_BIT);
-      const vp = mat4mul(lens, viewFrom(from, cross(d, up), up, d.map((v) => -v)));
+      const look = [cross(d, up), up, d.map((v) => -v)], vp = mat4mul(lens, viewFrom(from, ...look));
       if (draws[face].length) {
-        programs.meshShade.use({ uVP: vp, uModel: identity(), uTime: f.time, uCam: from.slice(0, 3), uPixel: 0 });
+        programs.meshShade.use({ uLook: mat4mul(lens, viewFrom([0, 0, 0], ...look)), uModel: identity(), uTime: f.time, uCam: from.slice(0, 3), uPixel: 0 });
         for (const [m, first, count] of draws[face]) {
           const l = m.levels[Math.min(1, m.levels.length - 1)];
           programs.meshShade.set(m.set);
@@ -335,7 +345,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
     if (++ticks < 45) return;
     if (slow > 23 && scale > 0.6) {
       scale = Math.max(0.6, scale * 0.86);
-      resize();
+      resize(true);
       ticks = 0;
       settled++;
     } else if (slow > 26 && tier !== TIERS.low) {
@@ -345,7 +355,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
       ticks = 0;
     } else if (slow < 17.2 && scale < 1 && settled < 3 && ticks > 600) {
       scale = Math.min(1, scale * 1.12);
-      resize();
+      resize(true);
       ticks = 0;
     }
   }
@@ -455,11 +465,14 @@ export async function createRenderer(gl, canvas, world, tierName) {
     const tanY = Math.tan(cam.fov / 2);
     let basis = cameraBasis(cam.yaw, cam.pitch, cam.roll), eye = cam.pos;
     const lens = perspective(cam.fov, aspect, 0.06, 2600);
-    let seen = viewFrom(eye, basis.right, basis.up, basis.back);
+    let seen = viewFrom(eye, basis.right, basis.up, basis.back), turned = viewFrom([0, 0, 0], basis.right, basis.up, basis.back);
     if (mirror) {
       const { p, n } = mirror, d = dot(p, n), turn = (v) => mad(v, n, -2 * dot(v, n));
       const [a, b, c] = n;
-      seen = mat4mul(seen, new Float32Array([1 - 2 * a * a, -2 * a * b, -2 * a * c, 0, -2 * a * b, 1 - 2 * b * b, -2 * b * c, 0, -2 * a * c, -2 * b * c, 1 - 2 * c * c, 0, 2 * d * a, 2 * d * b, 2 * d * c, 1]));
+      const flip = new Float32Array([1 - 2 * a * a, -2 * a * b, -2 * a * c, 0, -2 * a * b, 1 - 2 * b * b, -2 * b * c, 0, -2 * a * c, -2 * b * c, 1 - 2 * c * c, 0, 2 * d * a, 2 * d * b, 2 * d * c, 1]);
+      seen = mat4mul(seen, flip);
+      flip.fill(0, 12, 15);
+      turned = mat4mul(turned, flip);
       eye = mad(turn(eye), n, 2 * d);
       basis = { forward: turn(basis.forward), right: turn(basis.right), up: turn(basis.up) };
       // Nothing behind the glass gets in the way: the near plane lies along it.
@@ -483,7 +496,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
     const lights = new Float32Array(12);
     f.lights.slice(0, 3).forEach((l, i) => lights.set(l, i * 4));
     const common = {
-      uVP: vp, uCam: eye, uTime: f.time, uL: lights, uPale: f.pale, uSea: f.sea,
+      uVP: vp, uLook: mat4mul(lens, turned), uCam: eye, uTime: f.time, uL: lights, uPale: f.pale, uSea: f.sea,
       uFog: [f.fog.dist, f.fog.power, f.fog.y, f.fog.low], uSky: [f.sky.bright, f.sky.from, f.sky.to, f.sky.beacon], uBeacon: f.sky.dir,
       uPulse: [...f.pulse.p, f.pulse.r], uPulseK: f.pulse.k, uHalo: cube && beams && f.held ? [0, f.halo[1], f.halo[2]] : f.halo, uOcc: occ, uOccR: occR,
       uPixel: (2 * tanY) / height, uNoise: 0, uSkin: 4, uStuff: 5,
@@ -716,11 +729,13 @@ export async function createRenderer(gl, canvas, world, tierName) {
   }
 
   /** Fetches the finest detail, and puts it in place a little at a time. */
+  let gone = false;
   const detail = (async () => {
-    if (tier === TIERS.low) return;
     for (const name of FINE) {
+      if (gone || tier === TIERS.low) return;
       const more = await loadPack(file(`${name}-fine.bin`));
       for (const [k, fine] of Object.entries(more)) {
+        if (gone) return;
         models[k].redo(fine);
         await new Promise((ok) => setTimeout(ok, 30));
       }
@@ -730,6 +745,8 @@ export async function createRenderer(gl, canvas, world, tierName) {
 
   return {
     render, adapt, detail,
+    /** For when the graphics card has let go: nothing of this can be used any more, and another takes its place. */
+    stop() { gone = true; },
     get size() { return [width, height]; },
     get stats() { return { width, height, scale, tier: Object.keys(TIERS).find((k) => TIERS[k] === tier), bays: [...counts], furry: [...furry] }; },
   };

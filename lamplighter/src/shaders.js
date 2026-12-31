@@ -5,6 +5,22 @@ const HEAD = `
 precision highp float;
 precision highp int;
 precision highp sampler2D;
+// GLSL leaves these three undefined, and phones differ: smoothstep() with its edges the other way round or in the same
+// place, pow() of something negative, and normalize() of nothing.
+float ramp(float a, float b, float x) {
+  float t = clamp((x - a) / (abs(b - a) > 1e-7 ? b - a : 1e-7), 0., 1.);
+  return t * t * (3. - 2. * t);
+}
+float sq(float x) { return x * x; }
+vec3 way(vec3 v, vec3 other) {
+  float d = dot(v, v);
+  return d > 1e-30 ? v * inversesqrt(d) : other;
+}
+// Numbers that are none, or too big to be a colour, come out as black. Blurred, a single one of them would white out a
+// quarter of the screen. Looks at the bits, because a compiler may decide that isnan() can't happen.
+vec4 sound(vec4 c) {
+  return mix(clamp(c, 0., 48.), vec4(0), equal(floatBitsToUint(c) & 0x7f800000u, uvec4(0x7f800000u)));
+}
 `;
 
 const FRAME = `
@@ -38,11 +54,11 @@ const ATMOSPHERE = `
 // The sky with the light out: ink, with a slow river of paler dust in it, and a shine about the moon.
 vec3 night(vec3 d) {
   float h = d.y, az = atan(d.x, d.z);
-  vec3 c = mix(vec3(.026, .031, .042), vec3(.0036, .0046, .0082), smoothstep(-.04, .55, h));
-  c *= mix(.10, 1., smoothstep(-.42, .02, h));
+  vec3 c = mix(vec3(.026, .031, .042), vec3(.0036, .0046, .0082), ramp(-.04, .55, h));
+  c *= mix(.10, 1., ramp(-.42, .02, h));
   vec3 q = vec3(d.x * .8 + d.y * .6, d.y * .8 - d.x * .6, d.z);
-  float n = texture(uNoise, vec2(atan(q.x, q.z) * .4775, q.y * .8)).r, band = exp(-pow((q.y - .16 - .22 * (n - .5)) * 4.2, 2.));
-  c += vec3(.0125, .0145, .0205) * band * smoothstep(.3, .85, n) * 1.6;
+  float n = texture(uNoise, vec2(atan(q.x, q.z) * .4775, q.y * .8)).r, band = exp(-sq((q.y - .16 - .22 * (n - .5)) * 4.2));
+  c += vec3(.0125, .0145, .0205) * band * ramp(.3, .85, n) * 1.6;
   float m = max(dot(d, uMoon.xyz), 0.);
   c += mix(vec3(.030, .036, .046), vec3(.012, .036, .072), uLids.w) * (pow(m, 5.) * .55 + pow(m, 34.) * 1.1) * (.25 + uLids.x);
   return c * (.8 + .4 * texture(uNoise, vec2(az * .3183, h * .55 - uTime * .0006)).r);
@@ -54,11 +70,11 @@ vec3 sky(vec3 d) {
   low = mix(low, vec3(.115, .110, .107), uPale);
   mid = mix(mid, vec3(.37, .356, .345), uPale);
   high = mix(high, vec3(.60, .580, .562), uPale);
-  float a = smoothstep(uSky.y, uSky.z, h);
-  vec3 c = mix(low, mid, smoothstep(0., .62, a));
-  c = mix(c, high, smoothstep(.42, 1., a));
+  float a = ramp(uSky.y, uSky.z, h);
+  vec3 c = mix(low, mid, ramp(0., .62, a));
+  c = mix(c, high, ramp(.42, 1., a));
   // Red deepens again overhead.
-  c *= 1. - .62 * smoothstep(.22, .95, h);
+  c *= 1. - .62 * ramp(.22, .95, h);
   // Slow curtains in the fog.
   float az = atan(d.x, d.z);
   float n = texture(uNoise, vec2(az * .3183, h * .55 - uTime * .0006)).r + texture(uNoise, vec2(az * .6366 + uTime * .0009, h * 1.3 + .37)).g * .5;
@@ -68,14 +84,14 @@ vec3 sky(vec3 d) {
   if (uSea.y > 0.) {
     // Shafts of light coming down through the water.
     float s = texture(uNoise, vec2(az * .9549 + uTime * .004, uTime * .0031)).r * texture(uNoise, vec2(az * 1.9099 - uTime * .006, .6)).g;
-    c *= 1. + uSea.y * smoothstep(-.25, .7, h) * (smoothstep(.16, .5, s) * 2.6 - .5);
+    c *= 1. + uSea.y * ramp(-.25, .7, h) * (ramp(.16, .5, s) * 2.6 - .5);
   }
   c *= uSky.x;
   return uDark > 0. ? mix(c, night(d), uDark) : c;
 }
 float fogAmount(vec3 p, float d) {
   float f = 1. - exp(-pow(d / uFog.x, uFog.y));
-  float k = smoothstep(uFog.z - 34., uFog.z - 112., p.y);
+  float k = ramp(uFog.z - 34., uFog.z - 112., p.y);
   return mix(f, 1., k * uFog.w);
 }
 // Light scattered towards the eye by fog around a lamp (exact for even fog).
@@ -110,9 +126,9 @@ float grit(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .005
 float cage(vec3 d) {
   vec3 q = uCage * d;
   float e = q.y / max(length(q.xz), 1e-4);
-  float s = smoothstep(-1.45, -.80, e) * (1. - smoothstep(.95, 1.7, e));
+  float s = ramp(-1.45, -.80, e) * (1. - ramp(.95, 1.7, e));
   float a = abs(fract((atan(q.z, q.x) - .6) * .63662 + .5) - .5) * 1.5708;
-  return s * mix(.24, 1., smoothstep(.035, .135, a));
+  return s * mix(.24, 1., ramp(.035, .135, a));
 }
 // 1 where the flame can be seen from p.
 float reached(vec3 p, float turn, int taps) {
@@ -121,7 +137,7 @@ float reached(vec3 p, float turn, int taps) {
   if (far > uShadeK.z * .95) return 1.;
   float n = uShadeK.y, f = uShadeK.z, z = (f + n) / (f - n) - 2. * f * n / ((f - n) * (far - .012 - far * .006));
   z = z * .5 + .5;
-  vec3 t = normalize(cross(d, vec3(.21, .94, .27))), b = normalize(cross(d, t));
+  vec3 t = way(cross(d, vec3(.21, .94, .27)), vec3(1, 0, 0)), b = normalize(cross(d, t));
   float w = far * .011 + uShadeK.w * far * 1.2, s = 0.;
   for (int i = 0; i < taps; i++) {
     float a = (turn + float(i)) * 2.399963, r = sqrt((float(i) + .5) / float(taps)) * w;
@@ -143,9 +159,9 @@ float shadow(vec3 p, vec3 l) {
     vec4 o = uOcc[i];
     vec2 q = o.xz - p.xz;
     float t = clamp(dot(q, d) / dd, 0., 1.), h = mix(p.y, l.y, t), soft = .012 + .16 * (1. - t) * r + .02 * (1. - t);
-    float hit = smoothstep(r + soft, r - soft, length(q - d * t));
-    hit *= smoothstep(o.y - .05, o.y + .02, h) * smoothstep(o.y + o.w + soft, o.y + o.w - soft, h);
-    hit *= smoothstep(r * 1.02, r * 1.4, length(q));
+    float hit = ramp(r + soft, r - soft, length(q - d * t));
+    hit *= ramp(o.y - .05, o.y + .02, h) * ramp(o.y + o.w + soft, o.y + o.w - soft, h);
+    hit *= ramp(r * 1.02, r * 1.4, length(q));
     s *= 1. - .96 * hit;
   }
   return s;
@@ -203,7 +219,7 @@ uniform vec4 uLegA[5];
 uniform vec4 uLegB[5];
 const float LEN = 18.;
 ${WHOLE}vec3 lump(vec3 p) {
-  float k = smoothstep(.2, 1.5, -p.y);
+  float k = ramp(.2, 1.5, -p.y);
   return vec3(
     sin(p.y * 1.05 + p.z * .71 + 2. * sin(p.z * .21)) * .16 + sin(p.y * 2.9 - p.z * 2.3) * .06,
     (sin(p.x * 1.1 + p.z * .63 + 1.7 * sin(p.z * .13)) * .07 + sin(p.z * 1.9 + p.x * 2.1) * .03) * (1. + 2. * k),
@@ -222,8 +238,8 @@ vec3 bend(vec3 q, out vec3 R, out vec3 F) {
     float t = min((-9.5 - q.y) * s / B.z, 1.), m = 1. - t;
     vec2 p = 3. * m * m * t * A.xy + 3. * m * t * t * A.zw + t * t * t * B.xy;
     vec2 g = normalize(3. * m * m * A.xy + 6. * m * t * (A.zw - A.xy) + 3. * t * t * (B.xy - A.zw) + vec2(0., -1e-3));
-    float w = mix(1., .52, smoothstep(0., .75, t)) + .22 * smoothstep(.86, .97, t);
-    w *= sqrt(max(0., 1. - pow(smoothstep(.95, 1., t), 2.)));
+    float w = mix(1., .52, ramp(0., .75, t)) + .22 * ramp(.86, .97, t);
+    w *= sqrt(max(0., 1. - pow(ramp(.95, 1., t), 2.)));
     float off = (q.z - (far ? LEN : 0.)) * s * w;
     vec3 hip = far ? i1.xyz : i0.xyz;
     return hip + F * (p.x - g.y * off) + vec3(0., -9.5 * s + p.y + g.x * off, 0.) + R * q.x * s * w;
@@ -266,7 +282,7 @@ void main() {
   vec4 big = texture(uNoise, uv * .021), mid = texture(uNoise, uv * .13 + .3), fine = texture(uNoise, uv * .61);
   float leaf = fine.g * .7 + texture(uNoise, uv * 1.7 + .6).g * .45 + mid.g * .25 - .2;
   n = normalize(n + (vec3(fine.r, mid.r, fine.g) - .5) * 1.5);
-  float alb = mix(.05, .74, smoothstep(.38, .82, leaf)) * (.55 + .8 * big.r);
+  float alb = mix(.05, .74, ramp(.38, .82, leaf)) * (.55 + .8 * big.r);
   if (vO.y > .7) alb *= .30; // bare earth under the grass
   if (inner) alb *= .16;     // the rubble inside, where it broke off
   vec3 c = WHITE * alb * .55 * lit(vP, n, .35, 0.) + ambient(n) * (.22 + .38 * alb);
@@ -288,7 +304,7 @@ void main() {
   float d = length(v);
   v /= d;
   float size = sqrt(i0.w), e = d / size;
-  float grow = smoothstep(uRange.x, uRange.y, e) * (1. - smoothstep(uRange.z, uRange.w, e)) * size * step(.1, whole(aP, floor(i1.w * .5)));
+  float grow = ramp(uRange.x, uRange.y, e) * (1. - ramp(uRange.z, uRange.w, e)) * size * step(.1, whole(aP, floor(i1.w * .5)));
   float sway = sin(uTime * (1.1 + aB.w) + p.x * .31 + p.z * .27 + aB.w * 6.) * .10;
   p += (dir + vec3(sway, -.18 * aB.y, sway * .6)) * aB.z * aB.y * grow;
   vec3 side = normalize(cross(dir, v) + 1e-4);
@@ -348,19 +364,19 @@ void main() {
   float patch_ = texture(uNoise, cell * .043).r, tuft = texture(uNoise, cell * .21 + .5).g;
   float worn = abs(x - .45 * sin(s * .11) - .2 * sin(s * .37 + 1.));
   float h = mix(.16, .52, patch_) * (.45 + 1.1 * tuft) * (.6 + .6 * aR.z);
-  h *= mix(.30, 1., smoothstep(.28, 1.15, worn));
-  h *= smoothstep(.5, .40, abs(ds) / uRing.x) * smoothstep(uRing.y - 1.5, uRing.y + .5, abs(ds) + step(uRing.y, .01) * 9.);
+  h *= mix(.30, 1., ramp(.28, 1.15, worn));
+  h *= ramp(.5, .40, abs(ds) / uRing.x) * ramp(uRing.y - 1.5, uRing.y + .5, abs(ds) + step(uRing.y, .01) * 9.);
   h *= (.8 + .2 * uRing.z) * step(-71.9, s) * step(s, uBay0.y - .05);
   float a = aR.w * 6.2832;
   vec3 lean = (R * cos(a) + F * sin(a)) * (.18 + .5 * aR.z * aR.z);
   // Blades spill over the edges.
-  lean += R * sign(x) * smoothstep(2.7, 3.6, abs(x)) * .75;
+  lean += R * sign(x) * ramp(2.7, 3.6, abs(x)) * .75;
   float gust = texture(uNoise, vec2(s * .012 - uTime * .035, x * .02 + uTime * .006)).r;
   lean += (R * .55 + F * .35) * (gust - .42) * 1.5 + R * .05 * sin(uTime * 2.6 + aR.w * 40. + s);
   if (uSea.y > 0.) lean += uSea.y * (R * sin(uTime * .8 + s * .33 + x * .4) + F * sin(uTime * .57 + s * .21)) * .55;
   // Pressed down where you stand.
   vec3 away = p - uFoot.xyz;
-  float near = 1. - smoothstep(.06, .46, length(away.xz));
+  float near = 1. - ramp(.06, .46, length(away.xz));
   lean += normalize(vec3(away.x, 0., away.z) + 1e-4) * near * 1.5 * uFoot.w;
   h *= 1. - .55 * near * uFoot.w;
   vec3 v = uCam - p;
@@ -383,7 +399,7 @@ in vec3 vB;
 out vec4 oC;
 void main() {
   vec3 n = normalize(gl_FrontFacing ? vN : vN);
-  float alb = mix(.02, 1., vB.x * vB.x * .6 + vB.x * .4) * (.30 + .80 * vB.y * vB.y) * (1. + vB.z * smoothstep(.45, .7, vB.x) * .5);
+  float alb = mix(.02, 1., vB.x * vB.x * .6 + vB.x * .4) * (.30 + .80 * vB.y * vB.y) * (1. + vB.z * ramp(.45, .7, vB.x) * .5);
   vec3 c = WHITE * alb * .46 * lit(vP, n, .55, .45) + ambient(n) * (.08 + alb * .62);
   oC = vec4(inFog(c, vP), 1.);
 }`;
@@ -399,7 +415,7 @@ out vec3 vK;
 void main() {
   vec3 R, F, root = deck(aI.x, aI.y, R, F);
   float a = aI.z * 6.2832, size = .42 + .30 * aI.w, d = distance(root, uCam);
-  float open = smoothstep(16., 3., distance(root, uL[0].xyz)) * .55 + .45;
+  float open = ramp(16., 3., distance(root, uL[0].xyz)) * .55 + .45;
   float c = cos(a), s = sin(a);
   vec3 q = aP;
   float head = max(q.y - 1., 0.);
@@ -414,7 +430,7 @@ void main() {
   vec3 lean = R * (gust - .4) * .35 + (R * c + F * s) * .12;
   vec3 stem = root + vec3(0., t * size - .04, 0.) + lean * t * t * size;
   vec3 p = stem + (aK.y > .5 ? vec3(q.x, q.y - 1., q.z) * .82 : vec3(q.x, 0., q.z) * .6);
-  p = mix(root, p, smoothstep(34., 26., d) * uBloom);
+  p = mix(root, p, ramp(34., 26., d) * uBloom);
   vP = p;
   vN = normalize(vec3(mat2(c, s, -s, c) * aN.xz, aN.y).xzy);
   vK = vec3(aK, aI.w);
@@ -428,7 +444,7 @@ out vec4 oC;
 void main() {
   vec3 n = normalize(vN);
   float l = lit(vP, n, .7, .8);
-  vec3 alb = vK.y < .5 ? vec3(.115, .10, .075) : vK.y < 1.5 ? mix(vec3(.20, .002, .004), vec3(.42, .008, .012), smoothstep(0., .7, vK.x)) * (.8 + .4 * vK.z) : vK.y < 2.5 ? vec3(.46, .02, .03) : vec3(.30, .11, .06);
+  vec3 alb = vK.y < .5 ? vec3(.115, .10, .075) : vK.y < 1.5 ? mix(vec3(.20, .002, .004), vec3(.42, .008, .012), ramp(0., .7, vK.x)) * (.8 + .4 * vK.z) : vK.y < 2.5 ? vec3(.46, .02, .03) : vec3(.30, .11, .06);
   vec3 c = alb * (min(l, 2.2) + .07 * uSky.x * (1. - uDark));
   // With the light out they are white, and lit from inside.
   if (uDark > 0. && vK.y > .5) c += uDark * vec3(.105, .135, .19) * (.25 + vK.x * vK.x) * (.75 + .25 * sin(uTime * .8 + vP.x * .5 + vP.z * .4));
@@ -445,10 +461,11 @@ layout(location = 4) in vec4 aJ;  // dissolve, phase, glow (or pitch, for animal
 layout(location = 5) in vec4 aR;  // how far it goes with what moves
 layout(location = 6) in vec2 aU;  // place on the cloth or the skin
 uniform mat4 uModel;
+uniform mat4 uLook;               // uVP, for places measured from the eye
 uniform int uMotion;              // 0 stands or walks, 1 flaps, 2 swims, 3 turns about its own Z, 4 swims slowly, 5 breathes, 6 turns its head to you
 uniform vec4 uBox;                // middle and half size of the model
 uniform vec4 uJoint;              // walking: heights of hip, knee, ankle and shoulder; a head: where it turns, and how far
-out vec3 vP, vN, vO, vF;
+out vec3 vP, vN, vO, vF, vE; // vE is vP, from the eye
 out vec4 vM, vK, vR;
 out vec2 vU;
 void hinge(inout vec3 q, inout vec3 n, vec2 at, float a) {
@@ -477,21 +494,21 @@ void main() {
     q.x = sign(q.x) * (min(abs(q.x), .05) + cos(a) * w);
     q.y += sin(a) * w - sin(aJ.y) * .035;
   } else if (uMotion == 2) {
-    q.x += sin(q.z * 15. + aJ.y) * (.006 + .05 * smoothstep(.1, -.19, q.z));
+    q.x += sin(q.z * 15. + aJ.y) * (.006 + .05 * ramp(.1, -.19, q.z));
   } else if (uMotion == 3) {
     float c = cos(aJ.y), s = sin(aJ.y);
     q.xy = mat2(c, s, -s, c) * q.xy;
     m.xy = mat2(c, s, -s, c) * m.xy;
   } else if (uMotion == 4) {
-    float k = smoothstep(5., -16., q.z);
+    float k = ramp(5., -16., q.z);
     q.y += sin(q.z * .13 + aJ.y) * (.2 + 2.7 * k * k);
-    q.y += sin(aJ.y * .5 + .6) * 1.1 * smoothstep(2.6, 6.6, abs(q.x)) * step(0., q.z);
+    q.y += sin(aJ.y * .5 + .6) * 1.1 * ramp(2.6, 6.6, abs(q.x)) * step(0., q.z);
   } else if (uMotion == 5) {
     q.y += max(0., q.y - .59) * .13 * sin(aJ.y);
   } else if (uMotion == 6) {
     // Towards your eye, as far as a neck goes; and back to the front once you are behind.
     vec3 l = (uCam - aI.xyz) * rot - uJoint.xyz * aJ.w;
-    float yaw = atan(l.x, l.z), up = atan(l.y, length(l.xz)), k = aJ.y * smoothstep(2.7, 1.9, abs(yaw)) * smoothstep(34., 22., length(l));
+    float yaw = atan(l.x, l.z), up = atan(l.y, length(l.xz)), k = aJ.y * ramp(2.7, 1.9, abs(yaw)) * ramp(34., 22., length(l));
     yaw = clamp(yaw, -uJoint.w, uJoint.w) * k;
     up = clamp(up, -.5, .45) * k;
     vec3 e = m;
@@ -509,34 +526,36 @@ void main() {
     q.yz = vec2(q.y * c + q.z * s, q.z * c - q.y * s);
     m.yz = vec2(m.y * c + m.z * s, m.z * c - m.y * s);
   }
-  q += vec3(sin(q.y * 7. + uTime * 2.), 2.2 + sin(q.x * 9. + q.z * 5.) * .6, cos(q.y * 5. + uTime)) * aJ.x * aJ.x * .5 * smoothstep(-.2, 1.9, q.y + .4);
+  q += vec3(sin(q.y * 7. + uTime * 2.), 2.2 + sin(q.x * 9. + q.z * 5.) * .6, cos(q.y * 5. + uTime)) * aJ.x * aJ.x * .5 * ramp(-.2, 1.9, q.y + .4);
   q *= aJ.w;
-  vec4 p = uModel * vec4(rot * q + aI.xyz, 1.);
-  vP = p.xyz;
-  vN = mat3(uModel) * (rot * m);
+  // From the eye, not from where the bridge begins: a kilometre along, there are only tenths of millimetres left between
+  // one number and the next, and the hand would tremble.
+  mat3 turn = mat3(uModel);
+  vec3 p = turn * (rot * q) + (turn * aI.xyz + uModel[3].xyz - uCam);
+  vN = turn * (rot * m);
   // Lines of light, and hairs, never get thinner than a pixel. Hairs lie flat to the eye.
-  if (what == 16.) p.xyz += rot * m * max(0., distance(p.xyz, uCam) * uPixel * .62 - .012);
+  if (what == 16.) p += rot * m * max(0., length(p) * uPixel * .62 - .012);
   if (what == 22. || what == 23.) {
     float w = aU.x * .04 * aJ.w;
-    vec3 e = uCam - p.xyz;
     // Finer than a pixel, some are left out instead, so that far hair is thin and not thick.
-    float least = length(e) * uPixel * .40, seed = fract(dot(aK, vec4(12.9, 78.2, 37.7, 91.3)) * 7.31);
-    if (w != 0.) p.xyz += normalize(cross(vN, e)) * sign(w) * max(abs(w), least * smoothstep(seed * .9, seed * .9 + .1, abs(w) / least));
-    vP = p.xyz;
+    float least = max(length(p) * uPixel * .40, 1e-6), seed = fract(dot(aK, vec4(12.9, 78.2, 37.7, 91.3)) * 7.31);
+    if (w != 0.) p += way(cross(p, vN), vec3(0)) * sign(w) * max(abs(w), least * ramp(seed * .9, seed * .9 + .1, abs(w) / least));
   }
+  vE = p;
+  vP = p + uCam;
   vO = o;
-  vF = mat3(uModel) * (rot * ahead);
+  vF = turn * (rot * ahead);
   vK = vec4(aK.rgb * aK.rgb, aK.a);
   vR = aR;
   vU = aU * 4.;
   vM = vec4(what, aJ.x, uMotion == 4 ? .55 : uMotion == 1 || uMotion == 2 ? 0. : aJ.z, aJ.y);
   // A leg in mid-stride stays behind the skirts of the coat, however far it swings.
-  if (uMotion == 0 && uJoint.x > 0. && aJ.y != 0.) p.xyz += normalize(p.xyz - uCam) * .15 * step(.008, aR.z) * smoothstep(.34, .44, o.y);
-  gl_Position = uVP * p;
+  if (uMotion == 0 && uJoint.x > 0. && aJ.y != 0.) p += normalize(p) * .15 * step(.008, aR.z) * ramp(.34, .44, o.y);
+  gl_Position = uLook * vec4(p, 1.);
 }`;
 
 const meshFS = `${HEAD}${FRAME}${ATMOSPHERE}${LIGHT}
-in vec3 vP, vN, vO, vF;
+in vec3 vP, vN, vO, vF, vE;
 in vec4 vM, vK, vR;
 in vec2 vU;
 uniform float uHeld; // 1 for the lantern and hand in front of the eye
@@ -551,9 +570,9 @@ out vec4 oC;
 bool is(float k) { return abs(vM.x - k) < .5; }
 // Tips a normal by how a height changes from one pixel to the next.
 vec3 raise(vec3 n, float hx, float hy) {
-  vec3 x = dFdx(vP), y = dFdy(vP), a = cross(y, n), b = cross(n, x);
+  vec3 x = dFdx(vE), y = dFdy(vE), a = cross(y, n), b = cross(n, x);
   float d = dot(x, a);
-  return normalize(abs(d) * n - sign(d) * (hx * a + hy * b));
+  return way(abs(d) * n - sign(d) * (hx * a + hy * b), n);
 }
 vec3 stuff(vec3 n, vec2 u, vec4 which, float deep) {
   vec2 x = dFdx(u), y = dFdy(u);
@@ -586,14 +605,14 @@ vec4 lights(Look k, vec3 n, vec3 v, vec3 t) {
     float a = near ? uL[i].w * .062 / (r2 + .014) * .88 : uL[i].w / (.32 + r2 * .46 + r2 * r2 * .0075) * (1. - r2 / 2500.);
     float f = dot(n, d);
     vec3 on = max(vec3(0), (f + k.wrap) / (1. + k.wrap));
-    if (k.kind == 1) on *= sqrt(max(0., 1. - pow(dot(t, d), 2.)));
+    if (k.kind == 1) on *= sqrt(max(0., 1. - sq(dot(t, d))));
     if (a * on.x < .001) continue;
     if (near) a *= mix(.30, 1., cage(-d));
     else if (uHeld > .5) a *= .8;
     else if (i == 0 && uShadeK.x > .5) a *= mix(is(18.) || is(24.) ? .26 : .05, 1., reached(vP + n * .012, grit(gl_FragCoord.xy) * 6.2832, 4)) * mix(.13, 1., cage(vP - uL[0].xyz)) * 1.12;
     else a *= shadow(vP, uL[i].xyz);
-    vec3 h = normalize(d + v);
-    float s = k.kind == 0 ? pow(max(0., dot(n, h)), k.gloss) : pow(max(0., 1. - pow(dot(t, h), 2.)), k.gloss * .5);
+    vec3 h = way(d + v, n); // nothing, when the light is exactly behind it
+    float s = k.kind == 0 ? pow(max(0., dot(n, h)), k.gloss) : pow(max(0., 1. - sq(dot(t, h))), k.gloss * .5);
     sum += a * vec4(on, s * (k.gloss + 8.) * .04 * max(0., f) * (k.shine + (1. - k.shine) * pow(1. - clamp(dot(h, v), 0., 1.), 5.)));
   }
   float ring = (distance(vP, uPulse.xyz) - uPulse.w) / (1.6 + uPulse.w * .07);
@@ -605,34 +624,34 @@ Look eye(inout vec3 n, vec3 v, bool cat) {
   vec3 f = normalize(vF), g = v, e = n;
   float a = acos(clamp(dot(g, f), -1., 1.)), lim = cat ? .5 : .55;
   vec3 side = g - f * dot(g, f);
-  if (a > 1e-3) g = f * cos(min(a, lim)) + normalize(side) * sin(min(a, lim));
+  if (a > 1e-3) g = f * cos(min(a, lim)) + way(side, f) * sin(min(a, lim));
   g = normalize(mix(f, g, clamp(vM.w, 0., 1.)));
   float r = acos(clamp(dot(e, g), -1., 1.)) / (cat ? 1.02 : .50);
   vec3 x = normalize(cross(vec3(0, 1, 0), g)), y = cross(g, x);
   vec2 q = vec2(dot(e, x), dot(e, y));
   float an = atan(q.y, q.x), rays = texture(uNoise, vec2(an * .637, r * .10)).g, veins = texture(uNoise, vec2(an * .95, r * .35)).b;
   float pupil = cat ? length(q * vec2(3.9 - 1.6 * uDark, 1.)) * 1.38 : r * (2.55 - 1.1 * uDark);
-  vec3 iris = (cat ? vec3(.050, .235, .60) : vK.rgb) * (.35 + 1.25 * rays) * mix(1.35, .55, smoothstep(.35, .98, r));
-  iris *= smoothstep(.93, 1.10, pupil);
-  vec3 white = vec3(.46, .40, .37) * (1. - .28 * smoothstep(.45, .75, veins) * vec3(.1, 1., 1.)) * mix(1., .55, smoothstep(1.2, 2.6, r));
-  return Look(mix(iris, white, smoothstep(.93, 1.07, r)) * mix(.45, 1., vK.a), vec3(.3, .2, .15), 420., .06, 0., 0);
+  vec3 iris = (cat ? vec3(.050, .235, .60) : vK.rgb) * (.35 + 1.25 * rays) * mix(1.35, .55, ramp(.35, .98, r));
+  iris *= ramp(.93, 1.10, pupil);
+  vec3 white = vec3(.46, .40, .37) * (1. - .28 * ramp(.45, .75, veins) * vec3(.1, 1., 1.)) * mix(1., .55, ramp(1.2, 2.6, r));
+  return Look(mix(iris, white, ramp(.93, 1.07, r)) * mix(.45, 1., vK.a), vec3(.3, .2, .15), 420., .06, 0., 0);
 }
 void main() {
-  vec3 n = normalize(vN), v = normalize(uCam - vP), t = n, face = cross(dFdx(vP), dFdy(vP));
+  vec3 v = normalize(-vE), n = way(vN, v), t = n, face = cross(dFdx(vE), dFdy(vE));
   if (is(22.) || is(23.)) n = normalize(v - t * dot(v, t) + 1e-4);
   else if (dot(face, n) * dot(face, v) < 0.) n = -n;
   float edge = 0., ao = vK.a;
   if (vM.y > 0.) {
     float k = texture(uNoise, vO.xy * vec2(1.6, .9) + vO.z * .8).g * .55 + texture(uNoise, vO.zy * 5.).b * .3 + .12;
     if (k < vM.y * 1.1) discard;
-    edge = smoothstep(.10, .0, k - vM.y * 1.1);
+    edge = ramp(.10, .0, k - vM.y * 1.1);
   }
   vec3 c;
   if (is(1.)) {
     // Glass, lit from inside by the flame.
-    float rim = 1. - abs(dot(n, v)), glow = exp(-pow((vO.y + .188) * 24., 2.));
+    float rim = 1. - abs(dot(n, v)), glow = exp(-sq((vO.y + .188) * 24.));
     c = WHITE * vM.z * (.035 + .26 * glow + rim * rim * .22) + mix(vec3(.012, .009, .009), vec3(.010, .013, .018), uDark) + tone(vec3(.10, .003, .004)) * rim * uSky.x;
-    c += WHITE * edge * 1.6 * smoothstep(0., .1, vM.y);
+    c += WHITE * edge * 1.6 * ramp(0., .1, vM.y);
     oC = vec4(inFog(c, vP), 1.);
     return;
   }
@@ -665,7 +684,7 @@ void main() {
     if (uShown == 1) pic = texture(uView, u + (dab.rg - .5) * vec2(.010, .016) + (fine.rg - .5) * .006).rgb;
     // Thick paint at the edges, where it isn't finished.
     vec2 e = min(u, 1. - u);
-    float bare = smoothstep(.035 + .05 * dab.g, .02 + .05 * dab.g, min(e.x * 1.78, e.y));
+    float bare = ramp(.035 + .05 * dab.g, .02 + .05 * dab.g, min(e.x * 1.78, e.y));
     pic = mix(pic * (.86 + .3 * fine.g), vec3(.42, .39, .36), bare);
     float l = lit(vP, normalize(n + (fine.rgb - .5) * .25), .3, 0.);
     oC = vec4(inFog(pic * (.22 + .75 * min(l, 1.3)), vP), 1.);
@@ -674,7 +693,7 @@ void main() {
   if (is(9.)) {
     vec3 r = reflect(-v, n);
     vec3 seen = uShown == 2 ? texture(uView, gl_FragCoord.xy / uSize).rgb : sky(r) * .5;
-    float old = texture(uNoise, vO.xy * .9).r, spots = smoothstep(.70, .86, texture(uNoise, vO.xy * 2.7 + .2).g);
+    float old = texture(uNoise, vO.xy * .9).r, spots = ramp(.70, .86, texture(uNoise, vO.xy * 2.7 + .2).g);
     seen = seen * vec3(.84, .79, .78) * (1. - .75 * spots * old) + vec3(.004, .003, .003);
     oC = vec4(inFog(seen, vP), 1.);
     return;
@@ -704,7 +723,7 @@ void main() {
     bool woven = is(19.);
     vec2 u = woven ? vU * 17. : (vO.xy + vO.z * .7) * 14.;
     vec4 w = texture(uStuff, u);
-    float worn = texture(uNoise, vU * 3.1 + vO.xy * .7).g, fleck = smoothstep(.72, .95, texture(uStuff, u * .73 + .3).a);
+    float worn = texture(uNoise, vU * 3.1 + vO.xy * .7).g, fleck = ramp(.72, .95, texture(uStuff, u * .73 + .3).a);
     n = stuff(n, u, vec4(1, 0, 0, .45), .00030);
     k.alb *= (.55 + .60 * w.r) * (.86 + .28 * worn) * (1. + .35 * fleck) * (uHeld > .5 ? 1. : .58);
     k.wrap = vec3(.18); k.gloss = 7.; k.shine = .008; k.sheen = 1.3;
@@ -726,7 +745,7 @@ void main() {
   } else if (is(0.)) {
     // Blacked iron: worn bright on the edges, a bloom of rust in the corners.
     float r = texture(uNoise, vO.xy * 5.3 + vO.z * 3.7).g, f = texture(uNoise, vO.zy * 21. + vO.x * 9.).b, d = texture(uNoise, vO.xz * 34. + vO.y * 19.).g;
-    float rust = smoothstep(.60, .92, r * .8 + .30 * d + .30 * (1. - ao)) * step(.02, k.alb.r);
+    float rust = ramp(.60, .92, r * .8 + .30 * d + .30 * (1. - ao)) * step(.02, k.alb.r);
     k.alb = mix(k.alb * (.45 + .6 * f), vec3(.060, .029, .019) * (.5 + d), rust * .75);
     n = grainy(n, vO * 22., .00016 + .0004 * rust);
     k.gloss = mix(mix(74., 50., d), 9., rust); k.shine = mix(.10, .03, rust);
@@ -739,7 +758,7 @@ void main() {
       float a = float(i) * 1.9 + .5;
       vec2 u = mat2(cos(a), sin(a), -sin(a), cos(a)) * (vO.zy + float(i) * 7.3 + vO.x * .3) * vec2(.09, 1.9);
       float w = texture(uNoise, u * .21).g + .10 * texture(uNoise, u.yx * .07 + .2).r, d = max(fwidth(w), .0016);
-      k.alb = mix(k.alb, vec3(.26, .26, .27), .42 * (1. - smoothstep(d, d * 2.2, abs(w - .60))) * smoothstep(.52, .60, texture(uNoise, vO.zy * .05 + float(i) * .31).b));
+      k.alb = mix(k.alb, vec3(.26, .26, .27), .42 * (1. - ramp(d, d * 2.2, abs(w - .60))) * ramp(.52, .60, texture(uNoise, vO.zy * .05 + float(i) * .31).b));
     }
     float g = texture(uNoise, vO.zy * vec2(.05, .16) + vO.x * .02).g;
     n = grainy(n, vO * vec3(.9, .9, .4), .05);
@@ -749,11 +768,11 @@ void main() {
   else if (is(30.)) {
     // A feather: barbs slanting off the shaft, which part here and there at the edge.
     float far = max(vR.x, .01) * .32, s = vU.y * far / .0009 - abs(vU.x) * far * 110., w = fwidth(s);
-    float edge = abs(vU.x) + smoothstep(.75, 1., vU.y) * .3, split = texture(uNoise, vec2(s * .021, far * 9.)).b;
+    float edge = abs(vU.x) + ramp(.75, 1., vU.y) * .3, split = texture(uNoise, vec2(s * .021, far * 9.)).b;
     if (edge > .80 + .45 * split && w < 1.5) discard;
-    float fine = 1. - smoothstep(.35, 1.1, w);
+    float fine = 1. - ramp(.35, 1.1, w);
     k.alb *= 1. + .55 * sin(s * 6.283) * fine;
-    n = normalize(n + (cross(n, normalize(dFdx(vP))) * .16 * cos(s * 6.283)) * fine);
+    n = normalize(n + (cross(n, way(dFdx(vE), n)) * .16 * cos(s * 6.283)) * fine);
     k.kind = 0; k.gloss = 30.; k.shine = .055; k.sheen = 1.2; k.wrap = vec3(.15);
     k.alb += vec3(.001, .0015, .0045) * (1. - abs(dot(n, v)));
   } else if (is(13.)) { k.gloss = 20.; k.shine = .016; k.sheen = .3; }
@@ -765,9 +784,9 @@ void main() {
       vec2 u = vU * vec2(135., 150.);
       u.x += .5 * mod(floor(u.y), 2.);
       vec2 f = fract(u) - vec2(0., .5);
-      float w = fwidth(u.x), r = length(vec2(f.x, f.y * 1.1)), here = 1. - smoothstep(.25, .8, w);
-      n = normalize(n + normalize(vF * .001 + vec3(1e-5) + dFdx(vP)) * .30 * (r - .55) * here);
-      k.alb *= mix(1., (.62 + .5 * smoothstep(.95, .45, r)) * (.8 + .4 * texture(uNoise, floor(u) * .037).g), here);
+      float w = fwidth(u.x), r = length(vec2(f.x, f.y * 1.1)), here = 1. - ramp(.25, .8, w);
+      n = normalize(n + normalize(vF * .001 + vec3(1e-5) + dFdx(vE)) * .30 * (r - .55) * here);
+      k.alb *= mix(1., (.62 + .5 * ramp(.95, .45, r)) * (.8 + .4 * texture(uNoise, floor(u) * .037).g), here);
       k.shine *= mix(1., .4 + 1.2 * texture(uNoise, floor(u) * .071).b, here);
     } else { k.shine = .05; k.wrap = vec3(.5, .2, .2); }
   }
@@ -775,7 +794,7 @@ void main() {
 
   if (uSoul > .5 && vM.z > 0. && uHeld < .5) {
     // Somebody who isn't quite there: bright at the edges, gone at the feet, thin all through. The face is clearest.
-    float rim = 1. - abs(dot(n, v)), foot = smoothstep(.05, 1.15, vO.y);
+    float rim = 1. - abs(dot(n, v)), foot = ramp(.05, 1.15, vO.y);
     float drift = texture(uNoise, vec2(vO.x + vO.z, vO.y * .6 - uTime * .05) * .45).g, skin = is(18.) || is(24.) || is(22.) ? 1. : 0.;
     float there = (.24 + .8 * rim * rim + .3 * drift + .45 * skin) * mix(.12, 1., foot) * min(1., vM.z * 1.6);
     float grain = grit(gl_FragCoord.xy + fract(uTime * 7.) * 61.);
@@ -788,7 +807,7 @@ void main() {
     oC = vec4(inFog(own, vP), uVeil > .5 ? there : 1.);
     return;
   }
-  vec3 along = k.kind == 2 ? normalize(cross(n, vec3(.02, 1., .01))) : t;
+  vec3 along = k.kind == 2 ? way(cross(n, vec3(.02, 1., .01)), t) : t;
   float nv = clamp(dot(n, v), 0., 1.), pale = clamp(dot(k.alb, vec3(.5, .35, .15)) * 3.2, 0., 1.);
   vec4 l = lights(k, n, v, along) * vec4(vec3(mix(.45, 1., ao)), mix(.2, 1., ao));
   // Close to a flame the eye takes in less: pale things don't burn out, and black feathers and silk stay black.
@@ -799,11 +818,11 @@ void main() {
   c = WHITE * (k.alb * l.xyz * mix(1.7, 1.45, pale) + l.w * (is(28.) ? k.alb * 2. : vec3(1)));
   c += k.alb * ambient(n) * mix(uHeld > .5 ? mix(7., 3.4, uDark) : 5., uHeld > .5 ? mix(3.6, 1.6, uDark) : 3.4, pale) * ao * (.4 + .6 * ao);
   // What the sky does on smooth things, and round every edge.
-  if (k.gloss > 40. && k.kind == 0) c += sky(reflect(-v, n)) * (k.shine + (1. - k.shine) * pow(1. - nv, 5.)) * (is(28.) ? k.alb * 2. : vec3(.7)) * ao * ao * smoothstep(40., 130., k.gloss);
+  if (k.gloss > 40. && k.kind == 0) c += sky(reflect(-v, n)) * (k.shine + (1. - k.shine) * pow(1. - nv, 5.)) * (is(28.) ? k.alb * 2. : vec3(.7)) * ao * ao * ramp(40., 130., k.gloss);
   float rim = pow(1. - nv, uHeld > .5 ? 3. : 4.);
   c += rim * tone(uHeld > .5 ? vec3(.05, .002, .003) : vec3(.035, .001, .002)) * mix(uSky.x, uHeld > .5 ? 1.4 : 2.2, uDark) * (n.y * .4 + .6) * ao;
   c += k.alb * glows;
-  c += WHITE * edge * 1.6 * smoothstep(0., .1, vM.y);
+  c += WHITE * edge * 1.6 * ramp(0., .1, vM.y);
   oC = vec4(uHeld > .5 ? c : inFog(c, vP), 1.);
 }`;
 
@@ -833,8 +852,8 @@ float stars(vec3 d, float px) {
   else { u = d.xy / a.z; side = d.z > 0. ? 5. : 6.; }
   // Thickest along the pale river, and never evenly spread.
   vec3 q = vec3(d.x * .8 + d.y * .6, d.y * .8 - d.x * .6, d.z);
-  float drift = texture(uNoise, vec2(atan(q.x, q.z) * .4775, q.y * .8)).r, river = exp(-pow((q.y - .16 - .22 * (drift - .5)) * 4.2, 2.));
-  float few = .945 - .17 * river * smoothstep(.3, .8, drift) - .05 * drift;
+  float drift = texture(uNoise, vec2(atan(q.x, q.z) * .4775, q.y * .8)).r, river = exp(-sq((q.y - .16 - .22 * (drift - .5)) * 4.2));
+  float few = .945 - .17 * river * ramp(.3, .8, drift) - .05 * drift;
   float s = 0., n = 21.;
   for (int i = 0; i < 3; i++) {
     vec2 g = u * n, c = floor(g);
@@ -852,19 +871,19 @@ float stars(vec3 d, float px) {
 vec4 eye(vec2 p, vec2 up, float open, float wide, float px) {
   float bow = pow(max(0., 1. - p.x * p.x), .78);
   float low = -mix(.40, .52, open) * bow, top = mix(-.235, .60, open) * bow;
-  float in_ = smoothstep(-px, px, p.y - low) * smoothstep(-px, px, top - p.y) * step(abs(p.x), 1.);
+  float in_ = ramp(-px, px, p.y - low) * ramp(-px, px, top - p.y) * step(abs(p.x), 1.);
   vec2 q = up - vec2(0., .03);
   float r = length(q), a = atan(q.y, q.x);
   float fibre = texture(uNoise, vec2(a * .9549, r * .16 + .1)).g * .65 + texture(uNoise, vec2(a * 2.5465, r * .5)).g * .35;
-  vec3 blue = mix(vec3(.30, .82, 1.25), vec3(.012, .10, .42), smoothstep(.16, .92, r)) * (.35 + 1.25 * fibre * fibre * 1.6);
-  blue += vec3(.22, .60, .72) * exp(-pow((r - .30 - .35 * wide) * 7., 2.)) * fibre;
+  vec3 blue = mix(vec3(.30, .82, 1.25), vec3(.012, .10, .42), ramp(.16, .92, r)) * (.35 + 1.25 * fibre * fibre * 1.6);
+  blue += vec3(.22, .60, .72) * exp(-sq((r - .30 - .35 * wide) * 7.)) * fibre;
   float w = mix(.050, .60, wide) * pow(max(0., 1. - pow(abs(q.y) / mix(.60, .66, wide), 2.)), .62);
-  blue *= smoothstep(w - .012 - px, w + .02 + px, abs(q.x));
+  blue *= ramp(w - .012 - px, w + .02 + px, abs(q.x));
   float crater = texture(uNoise, p * .31 + .2).r * .5 + texture(uNoise, p * .9).g * .5;
   vec3 pale = vec3(.72, .78, .84) * (.62 + .55 * crater);
   vec3 c = mix(pale, blue, uLids.w);
   c += vec3(.9, 1., 1.1) * exp(-dot((p - vec2(-.27, .26)) * vec2(1., 1.25), (p - vec2(-.27, .26)) * vec2(1., 1.25)) * 150.) * uLids.w * open;
-  c *= mix(1., .30 + .70 * smoothstep(0., .34, top - p.y), open);
+  c *= mix(1., .30 + .70 * ramp(0., .34, top - p.y), open);
   return vec4(c, in_);
 }
 void main() {
@@ -883,7 +902,7 @@ void main() {
       head = min(head, max(max(ear.x * .93 + ear.y * .37 - .98, -ear.x * .80 + ear.y * .60 - 1.15), -ear.y - 1.2));
       // Hair, standing out from it in all directions.
       float a = atan(h.x, h.y) / 6.2832, fur = (texture(uNoise, vec2(a * 9., length(h) * .10)).b - .5) * .34 + (texture(uNoise, vec2(a * 3., .3)).g - .5) * .30;
-      float dark = smoothstep(.16, -.10, head + fur) * smoothstep(0., .25, uLids.z);
+      float dark = ramp(.16, -.10, head + fur) * ramp(0., .25, uLids.z);
       far -= dark;
       c *= 1. - .62 * dark * uDark;
       float t = .20;
@@ -892,11 +911,11 @@ void main() {
       if (uLids.z > .001) {
         vec2 l = p + vec2(3.04, 0.);
         vec4 o = eye(turn * l, l, uLids.z, uLids.y, w);
-        o.a *= smoothstep(0., .04, uLids.z);
+        o.a *= ramp(0., .04, uLids.z);
         if (o.a > e.a) e = o;
       }
     }
-    far *= smoothstep(-.03, .10, d.y);
+    far *= ramp(-.03, .10, d.y);
     c += uDark * uDark * far * (1. - uSea.y) * vec3(.80, .88, 1.) * stars(d, px);
     c = mix(c, e.rgb * mix(1.15, .95, uLids.w), e.a * uDark);
   }
@@ -928,7 +947,7 @@ void main() {
     float wisp = texture(uNoise, p.xz * .16 + vec2(p.y * .11 - uTime * .021, uTime * .013)).r * texture(uNoise, vec2(p.x + p.z, p.y * 1.6 + uTime * .05) * .23).g;
     vec3 o = p - uL[0].xyz;
     // The cap lets some past: a black column over the lantern would look like a mistake.
-    sum += reached(p, turn * 6.2832, 1) * mix(cage(o), .75, smoothstep(.35, 1.25, o.y / max(length(o.xz), 1e-4))) * (.10 + 3.2 * wisp) / (1. + .22 * dot(o, o));
+    sum += reached(p, turn * 6.2832, 1) * mix(cage(o), .75, ramp(.35, 1.25, o.y / max(length(o.xz), 1e-4))) * (.10 + 3.2 * wisp) / (1. + .22 * dot(o, o));
   }
   oC = vec4(vec3(.0068, .0050, .0047) * uL[0].w * uLens.z * (e - a) * s * sum / float(uSteps), 1.);
 }`;
@@ -948,7 +967,7 @@ void main() {
   float near = 0.;
   for (int i = 0; i < 3; i++) if (uL[i].w > 0.) near += uL[i].w / (1. + .35 * dot(uL[i].xyz - p, uL[i].xyz - p));
   float twinkle = .65 + .35 * sin(uTime * (.7 + aR.w * 2.) + aR.w * 90.);
-  vA = (uDust.z * (.25 + .75 * aR.w * aR.w) + near * .55) * twinkle * smoothstep(.5, .4, max(abs(off.x), max(abs(off.y), abs(off.z)))) * smoothstep(.25, .9, d);
+  vA = (uDust.z * (.25 + .75 * aR.w * aR.w) + near * .55) * twinkle * ramp(.5, .4, max(abs(off.x), max(abs(off.y), abs(off.z)))) * ramp(.25, .9, d);
   gl_Position = uVP * vec4(p, 1.);
   float size = uDust.y * (.55 + aR.w * aR.w * 1.1) * (1. + 2.2 / (.6 + d * .5));
   gl_PointSize = clamp(size, 1., 9.);
@@ -960,7 +979,7 @@ in float vA;
 out vec4 oC;
 void main() {
   vec2 q = gl_PointCoord * 2. - 1.;
-  float a = smoothstep(1., .15, dot(q, q)) * vA;
+  float a = ramp(1., .15, dot(q, q)) * vA;
   oC = vec4(vec3(1., .93, .90) * a * (1. - uPale), min(1., a * uPale * 1.5)); // ash, in the white
 }`;
 
@@ -978,13 +997,13 @@ void main() {
   float d = length(v), k = aJ.x;
   if (aJ.y > 1.5 && aJ.y < 2.5) {
     float late = uWave.w - distance(aI.xyz, uWave.xyz) - aJ.z * 30.;
-    k *= smoothstep(0., 14., late) * (1. + 2.5 * exp(-late * .03) * step(0., late));
+    k *= ramp(0., 14., late) * (1. + 2.5 * exp(-late * .03) * step(0., late));
   }
   k *= exp(-pow(d / (uFog.x * 1.9), 1.5));
   float size = max(aI.w, d * uPixel * (aJ.y > 2.5 ? 5. : 9.));
   if (aJ.y > .5 && aJ.y < 1.5) size = aI.w;
   vec3 X = normalize(uRayX), Y = aJ.y > .5 && aJ.y < 1.5 ? vec3(0., 1., 0.) : normalize(uRayY);
-  vec3 p = aI.xyz + (X * aQ.x + Y * aQ.y) * size - v / d * (aJ.y > .5 && aJ.y < 1.5 ? .07 : min(.12, d * .1) * step(1., d));
+  vec3 p = aI.xyz + (X * aQ.x + Y * aQ.y) * size - v / d * (aJ.y > .5 && aJ.y < 1.5 ? .07 : min(.12, d * .1) * ramp(1., 1.8, d));
   p = mix(uCam, p, 1. - aJ.w / max(d, .3)); // nearer or further off, but looking the same
   vQ = aQ;
   vA = vec3(k, aJ.yz);
@@ -1003,15 +1022,15 @@ void main() {
     vec2 q = vQ * vec2(1.9, 1.05);
     q.y += .42;
     float wob = sin(uTime * 11. + q.y * 5. + vA.z * 9.) * .5 + sin(uTime * 17.3 + q.y * 9.) * .3;
-    q.x += wob * .13 * smoothstep(-.3, 1.2, q.y);
-    float w = .36 * sqrt(max(0., q.y + .12)) * (1. - smoothstep(.25, 1.18 + .08 * wob, q.y));
-    float body = smoothstep(w, w * .35, abs(q.x)) * step(-.12, q.y) * step(1e-3, w);
+    q.x += wob * .13 * ramp(-.3, 1.2, q.y);
+    float w = .36 * sqrt(max(0., q.y + .12)) * (1. - ramp(.25, 1.18 + .08 * wob, q.y));
+    float body = ramp(w + 1e-4, w * .35, abs(q.x)) * step(-.12, q.y) * step(1e-3, w);
     float halo = exp(-r * r * 9.) * .25;
     vec3 c = mix(vec3(1., .80, .62), vec3(1., .97, .93), body);
-    oC = vec4(c * vA.x * (body * 3.2 + halo) * smoothstep(1., .75, r), 0.);
+    oC = vec4(c * vA.x * (body * 3.2 + halo) * ramp(1., .75, r), 0.);
     return;
   }
-  float a = (exp(-r * r * 420.) * 1.5 + exp(-r * 8.) * .40 + exp(-r * 3.2) * .055) * smoothstep(1., .55, r);
+  float a = (exp(-r * r * 420.) * 1.5 + exp(-r * 8.) * .40 + exp(-r * 3.2) * .055) * ramp(1., .55, r);
   vec3 tint = vA.y > 4.5 ? vec3(.70, .85, 1.08) : vA.y > 3.5 ? vec3(.12, .46, 1.) : vA.y > 2.5 ? vec3(1., .16, .07) : vec3(1., .90, .86);
   oC = vec4(tint * a * vA.x, 0.);
 }`;
@@ -1042,11 +1061,11 @@ out vec4 oC;
 void main() {
   float n = texture(uNoise, vU + vec2(uTime * .0011, 0.)).r * .62 + texture(uNoise, vU * 2.7 - vec2(uTime * .0017, uTime * .0006)).g * .38;
   vec2 e = 1. - vQ * vQ;
-  float a = smoothstep(.36, .82, n) * e.x * e.y * vA;
+  float a = ramp(.36, .82, n) * e.x * e.y * vA;
   vec3 d = vP - uCam;
   float l = length(d);
   d /= l;
-  a *= smoothstep(.05, .35, abs(d.x)) * smoothstep(22., 80., l);
+  a *= ramp(.05, .35, abs(d.x)) * ramp(22., 80., l);
   oC = vec4(sky(d) * 1.12 + vec3(.012, .009, .009) * uSky.x, a * (1. - uSea.y));
 }`;
 
@@ -1095,7 +1114,7 @@ void main() {
     alpha = mix(.86, 1., fres);
   } else {
     vec3 n = normalize(vec3(w.x * .62, -1., w.y * .62));
-    float up = dot(v, -n), window = smoothstep(.50, .86, up);
+    float up = dot(v, -n), window = ramp(.50, .86, up);
     vec3 out_ = refract(v, n, 1.33);
     if (dot(out_, out_) < .01) out_ = vec3(v.x, .05, v.z);
     float net = pow(texture(uNoise, vP.xz * .06 + w * .10).a, 3.);
@@ -1124,9 +1143,10 @@ out vec4 oC;
 vec3 tap(vec2 o) {
   vec3 c = texture(uTex, vU + o * uTexel).rgb;
   if (uFirst > .5) {
+    c = sound(c.rgbb).rgb;
     // Only white light blooms; the red stays flat. Weighting stops single hot pixels from flickering.
     float w = min(c.r, min(c.g, c.b));
-    c = c * smoothstep(mix(.10, .72, uPale), mix(.9, 1.5, uPale), w);
+    c = c * ramp(mix(.10, .72, uPale), mix(.9, 1.5, uPale), w);
     c /= 1. + max(c.r, c.g) * .22;
   }
   return c;
@@ -1172,9 +1192,9 @@ void main() {
   vec2 q = vU - .5;
   // The lens spreads colours a little towards the corners.
   vec2 ca = q * dot(q, q) * .006;
-  vec3 c = vec3(texture(uTex, vU - ca).r, texture(uTex, vU).g, texture(uTex, vU + ca).b);
+  vec3 c = sound(vec4(texture(uTex, vU - ca).r, texture(uTex, vU).g, texture(uTex, vU + ca).b, 1.)).rgb;
   c += texture(uBloom, vU).rgb * uGlow;
-  c *= 1. - uVignette * smoothstep(.16, .95, dot(q, q) * 1.7);
+  c *= 1. - uVignette * ramp(.16, .95, dot(q, q) * 1.7);
   // Shoulder above .55 so the reds keep their colour.
   vec3 hot = max(c - .55, 0.);
   c = min(c, .55) + .45 * (1. - exp(-hot / .45));
@@ -1186,21 +1206,28 @@ void main() {
   oC = vec4(c + (hash(vU * uSize + uSeed * 71.) - .5) / 255., 1.);
 }`;
 
+// Everything that ends up in the picture goes through `sound` first.
+const kept = (fs) => `${fs.replace('void main() {', 'void paint() {')}
+void main() {
+  paint();
+  oC = sound(oC);
+}`;
+
 export const SOURCES = {
-  bay: [bayVS, bayFS],
-  fur: [furVS, furFS],
-  grass: [grassVS, grassFS],
-  flower: [flowerVS, flowerFS],
-  mesh: [meshVS, meshFS],
+  bay: [bayVS, kept(bayFS)],
+  fur: [furVS, kept(furFS)],
+  grass: [grassVS, kept(grassFS)],
+  flower: [flowerVS, kept(flowerFS)],
+  mesh: [meshVS, kept(meshFS)],
   meshShade: [meshVS, shadeFS],
   flowerShade: [flowerVS, shadeFS],
   grassShade: [grassVS, shadeFS],
-  beam: [skyVS, beamFS],
-  sky: [skyVS, skyFS],
-  dust: [dustVS, dustFS],
-  glow: [glowVS, glowFS],
-  mist: [mistVS, mistFS],
-  water: [waterVS, waterFS],
+  beam: [skyVS, kept(beamFS)],
+  sky: [skyVS, kept(skyFS)],
+  dust: [dustVS, kept(dustFS)],
+  glow: [glowVS, kept(glowFS)],
+  mist: [mistVS, kept(mistFS)],
+  water: [waterVS, kept(waterFS)],
   down: [quadVS, downFS],
   up: [quadVS, upFS],
   final: [quadVS, finalFS],

@@ -2,6 +2,8 @@
 // A corner is 24 bytes: place and material (4 shorts), normal or the way a hair runs (10 bits each), colour and how open
 // the spot is (4 bytes), four weights for moving it (4 signed bytes), and its place on the cloth or skin (2 shorts).
 
+import { gunzipSlowly } from './inflate.js';
+
 export const CORNER = 24;
 /** Materials. The first eighteen are as old as the bridge; see `material` in shaders.js. */
 export const HAIR = 22, FUR = 23;
@@ -124,8 +126,21 @@ function together(parts) {
 async function gunzip(response) {
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes; // the server or browser has done it already
+  if (typeof DecompressionStream === 'undefined') return gunzipSlowly(bytes);
   const out = new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')));
   return new Uint8Array(await out.arrayBuffer());
+}
+
+/** Tries something again when it goes wrong, after longer and longer waits: phones lose their connection for a moment. */
+export async function stubborn(task, waits = [400, 1500, 4000]) {
+  for (let i = 0; ; i++) {
+    try {
+      return await task(i);
+    } catch (e) {
+      if (i >= waits.length) throw e;
+      await new Promise((ok) => setTimeout(ok, waits[i]));
+    }
+  }
 }
 
 /** Takes a pack apart: name -> { mid, half, levels, hairs, ... }. */
@@ -147,11 +162,12 @@ export const finer = (model, fine) => ({ ...model, levels: [...fine.levels, ...m
 /** A model's levels of detail, each with its share of the hair. */
 export const layers = ({ levels, hairs = [] }) => levels.map((l, i) => (hairs[i] ? together([l, hairs[i]]) : l));
 
-export async function loadPack(url) {
-  const r = await fetch(url);
+export const loadPack = (url) => stubborn(async (again) => {
+  // A download that broke off may have been kept that way.
+  const r = await fetch(url, again ? { cache: 'reload' } : {});
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   return unpack(await gunzip(r));
-}
+});
 
 /** A model made in code (place, normal, material: seven floats a corner) in the same form. */
 export function fromFloats({ vertices, indices }) {

@@ -52,6 +52,7 @@ npm run check          # both
 | `src/render.js` | Draws that description; picks how much detail to draw |
 | `src/shaders.js` | All the GLSL |
 | `src/models.js` | Reads the model files |
+| `src/inflate.js` | Unpacks them where the browser can't |
 | `src/people.js` | Who is who: which body and which head each of them has |
 | `src/meshes.js` | Builds the bridges, their overgrowth and the lilies in code |
 | `src/props.js` | The same for what is behind the door, and where things sit on the furniture |
@@ -77,6 +78,21 @@ used as a texture. Only one of them is ever drawn at a time.
 The game starts at a detail level guessed from the device and then lowers the
 resolution, and after that the density of grass, if frames take too long.
 
+## When things go wrong
+
+Phones lose their connection, their graphics memory and sometimes a number:
+
+- One pixel that isn't a number used to be blurred into a white disc over a
+  quarter of the screen. Every scene shader now ends in `sound()`, which turns
+  such a pixel black, and `ramp()`, `sq()` and `way()` stand in for the parts of
+  GLSL that are undefined at the edges.
+- When the graphics card lets go, the walk stands still, everything is made
+  again, and it goes on from the same spot.
+- Downloads that break off are tried again. Without the fine models or the relief
+  of skin the walk goes on without them.
+
+`tests/play.mjs` makes each of these happen on purpose.
+
 ## The models
 
 Nothing here was scanned or modelled by hand; it is all worked out by scripts.
@@ -90,7 +106,8 @@ baleen put in one by one.
 
 Every model comes in up to four levels of detail. About 4 MB loads before the
 walk begins, and another 9 MB, the finest level and most of the hair, comes in
-afterwards. The lowest detail level, which phones get, never asks for that part.
+afterwards. The lowest detail level never asks for that part. Phones start on the
+middle one, or on the lowest if they have little memory or are saving data.
 
 To make them again you need Blender (4.0 or 5.2) on the path for the cloth, a checkout of
 MakeHuman, and Python with `tools/models/requirements.txt`. From this folder:

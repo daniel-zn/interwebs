@@ -65,6 +65,7 @@ export class Game {
     this.raise = 0;
     this.swing = { x: 0, z: 0, vx: 0, vz: 0 };
     this.lag = [0, 0];
+    this.sure = { s: 0, t: 0, yaw: 0, pitch: 0, flame: 1, dark: 0 };
     this.checkpoint = 0;
     this.lamps = LAMPS.map((l) => ({ ...l, lit: 0, heat: 0, on: false }));
     this.count = 0;
@@ -142,6 +143,7 @@ export class Game {
 
   // ---------------------------------------------------------------- update
   update(dt, input) {
+    this.steady();
     this.time += dt;
     this.clock += dt;
     this[this.phase](dt, input);
@@ -159,6 +161,18 @@ export class Game {
       follow: this.followNear(), pale: this.pale, under: this.curios.under, water: this.phase === 'walk' ? this.curios.level : -70,
       dark: this.dark, choir: this.curios.dark.choirAt, great: this.phase === 'cross' ? 1 : smooth(780, 1080, this.s), ending: this.fade[3],
     });
+  }
+
+  /** Should a number ever get lost on the way, you are put back where you last stood instead of nowhere for good. */
+  steady() {
+    const all = [this.s, this.t, this.yaw, this.pitch, this.raise, this.stride, this.bob, this.dip, this.shake, this.flame, this.dark, ...this.pos, ...this.vel, ...this.lag, ...Object.values(this.swing)];
+    if (all.every(Number.isFinite)) {
+      if (this.phase === 'walk') Object.assign(this.sure, { s: this.s, t: this.t, yaw: this.yaw, pitch: this.pitch, flame: this.flame, dark: this.dark });
+      return;
+    }
+    Object.assign(this, { ...this.sure, vel: [0, 0, 0], lag: [0, 0], raise: 0, stride: 0, bob: 0, dip: 0, shake: 0 });
+    this.pos = onPath(this.s, this.t);
+    this.swing = { x: 0, z: 0, vx: 0, vz: 0 };
   }
 
   /** Height of the bridge where you are. */

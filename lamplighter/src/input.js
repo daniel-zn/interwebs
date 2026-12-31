@@ -1,4 +1,8 @@
 // Keyboard and mouse, touch, and gamepad, folded into one small state.
+
+/** How long a finger has to rest on the lantern before it lifts it, and how far it may stray meanwhile. */
+const REST = 0.16, STILL = 14;
+
 export class Input {
   constructor(surface, { onAction }) {
     this.surface = surface;
@@ -49,6 +53,7 @@ export class Input {
     // Touch: the left side walks, the right side looks.
     surface.addEventListener('touchstart', (e) => {
       this.touch = true;
+      this.missing(e);
       for (const t of e.changedTouches) {
         const p = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, at: e.timeStamp, rested: 0 };
         // Taking hold of the lantern raises it; the same finger can still look around. A tap puts it out.
@@ -63,7 +68,10 @@ export class Input {
     }, { passive: true });
     surface.addEventListener('touchmove', (e) => {
       e.preventDefault();
+      this.missing(e);
       for (const t of e.changedTouches) {
+        // A finger that sets off at once is looking around: the lantern hangs right where a thumb comes down.
+        if (this.held?.id === t.identifier && this.held.rested < REST && Math.hypot(t.clientX - this.held.x0, t.clientY - this.held.y0) > STILL) this.held = null;
         if (this.view?.id === t.identifier) {
           this.lookX += (t.clientX - this.view.x) * 0.0052;
           this.lookY += (t.clientY - this.view.y) * 0.0046;
@@ -77,11 +85,12 @@ export class Input {
         if (this.held?.id === t.identifier) {
           const h = this.held;
           this.held = null;
-          if (e.type === 'touchend' && e.timeStamp - h.at < 280 && Math.hypot(t.clientX - h.x0, t.clientY - h.y0) < 14) this.onAction('douse', e);
+          if (e.type === 'touchend' && e.timeStamp - h.at < 280 && Math.hypot(t.clientX - h.x0, t.clientY - h.y0) < STILL) this.onAction('douse', e);
         }
         if (this.view?.id === t.identifier) this.view = null;
         if (this.stick?.id === t.identifier) this.stick = null;
       }
+      this.missing(e);
     };
     surface.addEventListener('touchend', lift);
     surface.addEventListener('touchcancel', lift);
@@ -90,6 +99,12 @@ export class Input {
 
   get locked() {
     return document.pointerLockElement === this.surface;
+  }
+
+  /** Lets go for fingers that have left without a word, as they do when a phone puts something over the page. */
+  missing(e) {
+    const here = new Set(Array.from(e.touches, (t) => t.identifier));
+    for (const part of ['held', 'view', 'stick']) if (this[part] && !here.has(this[part].id)) this[part] = null;
   }
 
   clear() {
@@ -107,7 +122,7 @@ export class Input {
     let r = on('KeyD') - on('KeyA', 'KeyQ');
     let run = !!on('ShiftLeft', 'ShiftRight');
     // A finger has to rest on the lantern a moment before it means to lift it.
-    let raise = this.mouse || (!!this.held && (this.held.rested += dt) > 0.16) || !!on('Space');
+    let raise = this.mouse || (!!this.held && (this.held.rested += dt) > REST) || !!on('Space');
     let lx = this.lookX, ly = this.lookY;
     this.lookX = this.lookY = 0;
     // Arrow keys turn, for playing without a mouse.
