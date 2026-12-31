@@ -93,6 +93,10 @@ kbd { font: inherit; font-size: 0.95em; min-width: 1.75em; text-align: center; p
 #help { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 10.6vh); transform: translateX(-50%); color: var(--lamp); text-shadow: 0 0 3px #000, 0 1px 12px #000; white-space: nowrap; pointer-events: none; }
 #use { display: none; position: absolute; right: calc(env(safe-area-inset-right) + 1.1rem); bottom: calc(env(safe-area-inset-bottom) + 1.6rem); min-width: 7rem; min-height: 4rem; max-width: 46vw; font-size: 1.12rem; opacity: 0; pointer-events: none; touch-action: none; }
 #use.on { opacity: 1; pointer-events: auto; }
+#book { display: none; position: absolute; right: calc(env(safe-area-inset-right) + 1.1rem); bottom: calc(env(safe-area-inset-bottom) + 6.4rem); width: 3.4rem; height: 3.4rem; padding: 0.7rem; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--enamel), inset 0 0 0 3.5px var(--cream); }
+#book svg { display: block; width: 100%; height: 100%; }
+.reading #book { background: var(--lamp); color: #22180c; }
+.shaping #book, .making #book { display: none !important; }
 /* The long arm's tools. */
 #tools { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 2.4vh); transform: translateX(-50%); display: grid; gap: 0.5rem; justify-items: center; max-width: 96vw; text-shadow: 0 0 3px #000, 0 1px 12px #000; }
 #tools .row { justify-content: center; flex-wrap: nowrap; }
@@ -108,6 +112,13 @@ kbd { font: inherit; font-size: 0.95em; min-width: 1.75em; text-align: center; p
 #tool-size { min-width: 7.2em; font-variant-numeric: tabular-nums; }
 .shaping #prompt, .shaping #help { display: none; }
 .shaping #caption { bottom: calc(env(safe-area-inset-bottom) + 21vh); }
+
+/* The Companion's in your left hand and most of the right of the picture. It types what it says, when there's room to. */
+@media (min-aspect-ratio: 1) {
+  .reading #caption, .reading #prompt, .reading #help { left: 27%; }
+  .reading #caption { width: min(44vw, 34rem); bottom: calc(env(safe-area-inset-bottom) + 17vh); }
+}
+@media (min-width: 900px) and (min-aspect-ratio: 1) { .reading #caption.book { opacity: 0; transition: none; } }
 
 /* The wheels on the counter in Moving Things. */
 #maker { position: absolute; left: calc(env(safe-area-inset-left) + 1.6rem); top: 50%; transform: translateY(-46%); width: 18.5rem; padding: 0.9rem 1rem 1rem; background: #0f2d28e0; }
@@ -179,6 +190,7 @@ body:not(.abroad) .out, .abroad .in { display: none !important; }
   .fine { display: none !important; }
   .coarse { display: grid !important; }
   #use { display: block; }
+  .playing #book { display: block; }
   .abroad.playing #sun { display: block; }
   #prompt { display: none; }
   #caption { bottom: calc(env(safe-area-inset-bottom) + 7.2rem); }

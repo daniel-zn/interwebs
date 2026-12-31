@@ -125,12 +125,14 @@ async function start() {
     input.clear();
     sound.hush(on);
     if (on) {
+      game.companion.hush();
       const n = game.out.on ? 0 : game.shift.seen.size;
       $('restart').textContent = game.out.on ? 'Back to the yard' : 'Start a new shift';
       $('pause-title').textContent = game.out.on ? game.shift.world.name : 'Tea break';
       $('resume').textContent = game.out.on ? 'Stay a bit' : 'Back to work';
       $('link-out').textContent = 'Copy a link to here';
-      $('seen').textContent = n ? `Curiosities noticed: ${n} of ${CURIOS.length}` : '';
+      const [some, all] = game.companion.count;
+      $('seen').textContent = [n ? `Curiosities noticed: ${n} of ${CURIOS.length}.` : '', some ? `Entries looked up: ${some} of ${all}.` : ''].filter(Boolean).join(' ');
       document.exitPointerLock?.();
       $('resume').focus({ preventScroll: true });
     } else if (relock) {
@@ -163,6 +165,7 @@ async function start() {
       else if (paused) setPaused(false);
       else if (e === 0 || e === 7) game.use();
       else if (e === 3 || e === 8) ui.toggleCard();
+      else if (e === 2) game.companion.toggle();
       return;
     }
     const button = e.target.tagName === 'BUTTON';
@@ -174,6 +177,7 @@ async function start() {
     else if (/^(Digit|Numpad)[1-4]$/.test(e.code) && game.tool('pick', e.code.at(-1) - 1)) return;
     else if (TOOLKEYS[e.code] && game.tool(...TOOLKEYS[e.code])) return;
     else if (e.code === 'Tab' || e.code === 'KeyC') game.out.on || ui.toggleCard();
+    else if (e.code === 'KeyG') game.companion.toggle();
     else if (['KeyE', 'Enter', 'Space'].includes(e.code) && !button) game.use();
   }
   $('tools').addEventListener('click', (e) => {
@@ -182,6 +186,18 @@ async function start() {
     if (b.dataset.tool) game.tool('pick', +b.dataset.tool);
     else game.tool(b.dataset.do, +(b.dataset.by ?? 0));
     canvas.focus({ preventScroll: true });
+  });
+  $('book').addEventListener('click', () => {
+    if (!paused) game.companion.toggle();
+    canvas.focus({ preventScroll: true });
+  });
+  $('aloud').hidden = !game.companion.voices;
+  $('aloud').addEventListener('click', () => {
+    const c = game.companion;
+    c.hush();
+    c.aloud = !c.aloud;
+    $('aloud').textContent = c.aloud ? 'The Companion reads aloud' : 'The Companion mumbles';
+    $('aloud').setAttribute('aria-pressed', String(c.aloud));
   });
   $('maker').addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -532,7 +548,7 @@ async function start() {
     game.skipTo(query.get('job'));
   }
   // Compile everything before the curtain goes up, so nothing stutters later: the ground, the stray and the rest included.
-  const early = [game.cloud.g, game.shell, game.cloud.rain, ...Object.values(game.crew).map((c) => c.g), game.meadow.g, ...yard.jets].map((o) => [o, o.visible]);
+  const early = [game.cloud.g, game.shell, game.cloud.rain, ...Object.values(game.crew).map((c) => c.g), game.meadow.g, game.companion.g, ...yard.jets].map((o) => [o, o.visible]);
   for (const [o] of early) o.visible = true;
   if (!game.top.built) game.top.build(game.shift.world);
   game.top.g.visible = true;

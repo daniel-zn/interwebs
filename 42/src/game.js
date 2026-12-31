@@ -18,6 +18,7 @@ import { Birds } from './birds.js';
 import { Extras } from './extras.js';
 import { Outing } from './outing.js';
 import { Meadow } from './meadow.js';
+import { Companion } from './companion.js';
 import { CREW, Person } from './people.js';
 import { KEY, KEYRGB, LIGHT, Planet, SUN, makeMoon } from './planet.js';
 import { PX, motes } from './points.js';
@@ -126,12 +127,14 @@ export class Game {
     this.birds = new Birds(this.planet, tier);
     scene.add(this.herds.g, this.birds.g);
     this.extras = new Extras(this.hall, this.ground, tier.name ?? 'medium');
+    this.companion = new Companion(this);
     this.reset();
   }
 
   /** Back to the start of a shift, on a new world. */
   reset(world = null) {
     this.out.end();
+    this.companion.reset();
     const s = (this.shift = new Shift());
     if (world) s.world = world;
     else s.world.seed = findSeed(DOWN);
@@ -471,6 +474,10 @@ export class Game {
 
   use() {
     if (this.phase === 'title' || this.phase === 'end') return;
+    if (this.companion.up) {
+      this.companion.go();
+      return;
+    }
     if (this.grip) {
       this.grip.use?.();
       return;
@@ -506,6 +513,7 @@ export class Game {
     this.sound.stamp();
     this.wait(0.25, () => this.sound.tune('done'));
     this.ui.jobs(this.shift, job);
+    this.companion.stamped(job);
   }
 
   finish(job) {
@@ -542,7 +550,10 @@ export class Game {
     });
     this.wait(1.5, () => this.sound.tune('reveal'));
     this.wait(4.6, () => this.ui.title('Slip 42', 'Worlds made here. Mind your head.'));
-    this.wait(9.5, () => this.say('hello', () => this.stroll('dunnock', 'middles', 3.5, -11.7)));
+    this.wait(9.5, () => this.say('hello', () => {
+      this.stroll('dunnock', 'middles', 3.5, -11.7);
+      this.companion.nudge = 14;
+    }));
   }
 
   /** Walk somebody along the deck. */
@@ -1671,6 +1682,7 @@ export class Game {
     this.setMoon(dt);
     this.gallery.update(dt, this.time);
     this.see(dt);
+    this.companion.update(dt);
     if (this.out.on) this.out.update(dt, input.hurry && !this.handy);
     this.look();
     this.string(dt);
@@ -1735,7 +1747,7 @@ export class Game {
   /** What to draw, furthest first. */
   /** Whoever shouldn't be in the picture when the place is having its portrait taken: people move. */
   shy() {
-    return [...Object.values(this.crew).map((c) => c.g), this.shell, this.home ? null : this.car.g];
+    return [...Object.values(this.crew).map((c) => c.g), this.shell, this.companion.g, this.home ? null : this.car.g];
   }
 
   /** Whether what shines in things is a picture of the place, or just a sky. */
@@ -1824,8 +1836,11 @@ export class Game {
       }
     }
     let aim = false;
+    const book = this.companion;
+    document.body.classList.toggle('reading', book.up);
     this.ui.set('dial', this.phase === 'ride' && this.flying ? this.reading() : '');
-    if (this.phase === 'ride') {
+    if (book.up) this.ui.prompt('E', book.prompt());
+    else if (this.phase === 'ride') {
       this.ui.prompt('E', !this.flying ? '' : this.handy ? 'Hold on' : this.bellFor()[0]);
       aim = this.handy;
     } else if (g) {
@@ -1841,7 +1856,7 @@ export class Game {
       else if (this.told) this.untell();
     }
     document.body.classList.toggle('aim', aim);
-    this.ui.set('help', g ? (touch && !g.holds && g.kind !== 'gun' ? g.help.replace('A and D', 'drag on the left') : g.help) : this.phase === 'ride' && this.flying ? this.hint(touch) : this.out.on && !touch ? this.out.help : '');
+    this.ui.set('help', book.hint(touch) || (g ? (touch && !g.holds && g.kind !== 'gun' ? g.help.replace('A and D', 'drag on the left') : g.help) : this.phase === 'ride' && this.flying ? this.hint(touch) : this.out.on && !touch ? this.out.help : ''));
     // Which way to the next job.
     const j = this.shift.now;
     let text = '', way = '';
@@ -1865,7 +1880,7 @@ export class Game {
     }
     this.ui.next(this.launchT >= 0 ? '' : text, way);
     // The tannoy, when nobody else is talking.
-    if (this.phase === 'shift' && this.shift.job > 0 && !this.line && !this.lines.length && !g && this.launchT < 0 && (this.tannoyIn -= dt) < 0) {
+    if (this.phase === 'shift' && this.shift.job > 0 && !this.line && !this.lines.length && !g && !book.up && this.launchT < 0 && (this.tannoyIn -= dt) < 0) {
       this.tannoyIn = 55 + Math.random() * 40;
       this.say([['tannoy', TANNOY[this.tannoyN++ % TANNOY.length]]]);
     }

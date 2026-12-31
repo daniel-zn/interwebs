@@ -505,6 +505,90 @@ async function flight() {
   await done();
 }
 
+async function book() {
+  const { page, get, pass, done } = await open('book', { viewport: { width: 640, height: 400 } }), c = 'g.companion', key = async () => {
+    await page.keyboard.press('KeyG');
+    await pass(1);
+  };
+  await page.click('#begin');
+  await pass(2.5);
+  await key();
+  check(!(await get(`${c}.up`)), 'there’s no book until you’ve clocked on');
+  await get("g.skipTo('heights')");
+  await pass(0.5);
+  await key();
+  check((await get(`${c}.up`)) && (await get(`${c}.g.visible`)) && (await get(`${c}.id`)) === 'companion', 'G opens it, and it introduces itself');
+  const at = await get('[g.x, g.z]');
+  await page.keyboard.down('KeyS');
+  await pass(0.6);
+  await page.keyboard.up('KeyS');
+  check(Math.hypot(...(await get(`[g.x - ${at[0]}, g.z - ${at[1]}]`))) > 0.8, 'you can read and walk');
+  await get('L.draw()');
+  const lit = await get(`(() => { const d = ${c}.c.getContext('2d').getImageData(0, 0, 1024, 704).data; let n = 0; for (let i = 0; i < d.length; i += 4) n += d[i] > 120; return n; })()`);
+  check(lit > 4000, 'there’s something on the glass', lit);
+  await page.keyboard.press('KeyE');
+  await pass(0.2);
+  check((await get(`${c}.step`)) === 1 && (await page.textContent('#prompt-text')) === 'Go on', 'E goes on to the next bit');
+  await pass(40, '0');
+  check((await get(`${c}.over`)) && (await page.textContent('#said')) === '', 'left alone, it gets to the end by itself');
+  // It looks up whatever's in front of you.
+  const look = async (id, u, v, yaw, pitch) => {
+    await page.evaluate(async ([id, u, v, yaw, pitch]) => {
+      const { out, place } = await import('./src/layout.js'), g = window.slip42.game, { th } = place(id);
+      [g.x, g.z] = out(th, u, v);
+      Object.assign(g, { yaw: th + yaw, pitch });
+      g.companion.offer = null;
+    }, [id, u, v, yaw, pitch]);
+    await pass(0.2);
+    return get(`${c}.subject()`);
+  };
+  check((await look('seas', 0, -6, Math.PI, 0)) === 'seas', 'it knows a department when it sees one');
+  check((await look('gravity', 0, -5, 0, 0)) === 'world', 'and a world');
+  check(/^Look up: /.test(await page.textContent('#prompt-text')), 'and offers', await page.textContent('#prompt-text'));
+  await page.keyboard.press('KeyE');
+  await pass(0.2);
+  check((await get(`${c}.id`)) === 'world', 'and does');
+  // Somebody talking comes first.
+  await get("g.say([['dunnock', 'Put that down a minute.']])");
+  await pass(0.5);
+  const t = await get(`${c}.t`);
+  await pass(1);
+  check((await get(`${c}.t`)) === t && (await page.textContent('#who')) === 'Dunnock', 'it waits while somebody else is talking');
+  await pass(3);
+  check((await get(`${c}.t`)) > t && (await page.textContent('#who')) === 'The Companion', 'and picks up where it was');
+  await key();
+  check(!(await get(`${c}.up`)) && !(await get(`${c}.g.visible`)), 'G puts it away');
+  await get("g.companion.stamped('heights')");
+  await key();
+  check((await get(`${c}.id`)) === 'reviews', 'after a job it’s got something to say about it', await get(`${c}.id`));
+  // Every entry, right through, with its picture.
+  const bad = await page.evaluate(async () => {
+    const { ENTRIES } = await import('./src/entries.js'), b = window.slip42.game.companion, out = [];
+    for (const id of Object.keys(ENTRIES)) {
+      try {
+        b.turn(id);
+        b.warm = 1;
+        for (b.step = 0; b.step < b.text.lines.length; b.step++) {
+          b.began[b.step] = b.t;
+          for (const dt of [0.01, 0.5, 3]) {
+            b.t += dt;
+            b.draw();
+          }
+        }
+      } catch (e) {
+        out.push(`${id}: ${e.message}`);
+      }
+    }
+    b.turn('companion');
+    return out;
+  });
+  check(!bad.length, 'every entry has a picture that draws', bad.join('; ').slice(0, 300));
+  await get("g.hold('heights')");
+  await pass(0.5);
+  check(!(await get(`${c}.up`)), 'it goes away when your hands are full');
+  await done();
+}
+
 async function phone() {
   const { page, get, pass, done } = await open('phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await get('L.draw()');
@@ -537,6 +621,13 @@ async function phone() {
   await page.tap('#use');
   await pass(2);
   check(await get("g.shift.done('clock')"), 'phone: and does it');
+  await page.tap('#book');
+  await pass(1.5);
+  const covers = await get('g.companion.up');
+  check(covers && inside(await box('#book'), 390, 844) && (await box('#book')).height >= 44, 'phone: there’s a button for the book');
+  await page.tap('#book');
+  await pass(1);
+  check(!(await get('g.companion.up')), 'phone: which puts it away again');
   await page.tap('#next');
   // However long it takes to slide in, on however busy a machine.
   await page.waitForFunction(() => {
@@ -553,7 +644,7 @@ async function phone() {
 }
 
 try {
-  const all = { shift, reachable, restarts, flight, phone }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
+  const all = { shift, reachable, restarts, flight, book, phone }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
   await Promise.all(only.map((k) => all[k]().catch((e) => check(false, 'a test fell over', e.stack?.slice(0, 600)))));
 } finally {
   await browser.close();
