@@ -748,8 +748,10 @@ async function odds() {
       return o.doors ? (moved > 30 && g.top.free(g.x, g.z) ? '' : `through the door, and ${moved.toFixed(0)} m on`) : note ? '' : 'nothing to say';
     }, i);
     if (r) bad.push(`${i}: ${r}`);
-    // The boulders are fetched, so they turn up a moment after everything else.
+    // The boulders are fetched, so they turn up a moment after everything else. Drawing in software can hold the
+    // page up for longer than that, so let it finish before starting to count.
     if (i === 1) {
+      await get('L.renderer.getContext().finish()');
       const up = await page.waitForFunction(() => {
         let n = 0;
         window.slip42.game.top.odd.g.traverse((m) => (n += m.isInstancedMesh ? m.count : 0));
