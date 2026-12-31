@@ -109,6 +109,15 @@ const watch = (page) => {
 // An ordinary page, with the same thing drawn in relief behind it once WebGL is up.
 const drawn = (page) => page.waitForSelector('html.drawn', { state: 'attached', timeout: 10000 }).then(() => true, () => false);
 const pointed = (page, id) => page.waitForFunction((w) => document.documentElement.dataset.pointed === w, id, { timeout: 5000 }).then(() => true, () => false);
+/** Click on something, and say whether it opened with no animation first. (Not by the clock: a busy machine is slow without one, too.) */
+const opensStill = async (page, selector, url) => {
+  await page.evaluate(() => {
+    sessionStorage.removeItem('animated');
+    new MutationObserver(() => document.body.classList.contains('launching') && sessionStorage.setItem('animated', 'yes')).observe(document.body, { attributeFilter: ['class'] });
+  });
+  await Promise.all([page.waitForURL(url), page.click(selector)]);
+  return (await page.evaluate(() => sessionStorage.getItem('animated'))) === null;
+};
 /** The average colour of a small patch of the screen. */
 const colourAt = async (page, x, y, size = 1) => {
   const shot = (await page.screenshot({ clip: { x, y, width: Math.max(4, size), height: size } })).toString('base64');
@@ -391,9 +400,7 @@ const landingStill = async (browser) => {
   watch(page);
   await page.goto(base + '/');
   await drawn(page);
-  const t0 = Date.now();
-  await Promise.all([page.waitForURL('**/arcade/', { waitUntil: 'commit' }), page.click('.place[data-id="arcade"]')]);
-  check(Date.now() - t0 < 600, 'landing: reduced motion goes straight there', `${Date.now() - t0} ms`);
+  check(await opensStill(page, '.place[data-id="arcade"]', '**/arcade/'), 'landing: reduced motion goes straight there');
   await ctx.close();
 };
 const landingFlat = async (browser) => {
@@ -702,9 +709,7 @@ const arcadeStill = async (browser) => {
   watch(page);
   await page.goto(base + '/arcade/');
   const href = await page.getAttribute('.card', 'href');
-  const t0 = Date.now();
-  await Promise.all([page.waitForURL(`**${href}`, { waitUntil: 'commit' }), page.click('.card')]);
-  check(Date.now() - t0 < 450, 'arcade: reduced motion skips the launch animation', `${Date.now() - t0} ms`);
+  check(await opensStill(page, '.card', `**${href}`), 'arcade: reduced motion skips the launch animation');
   await ctx.close();
 };
 
