@@ -1,337 +1,321 @@
-// The landing page: a brass spider's web strung over a city of the future as 1939 saw it, with a lamp hanging from it
-// for every place on the site. The page is real HTML (links laid over the lamps, and an index below); this draws the
-// scene behind it, moves the links with it, bends the name of whatever you point at out of gold wire while the
-// searchlights swing round to it, and dives into a lamp when you choose it.
-import { traffic } from './city.js';
-import { weave } from './letters.js';
-import { NODE_COUNT, createPaint } from './paint.js';
-import { MAX_NODES, Riders, Rig } from './rig.js';
-import { Spider } from './spider.js';
-import { Strings } from './strings.js';
+// The landing page. It's an ordinary page that works without this file: the site's name, and a screenful for each place
+// on it. This finds where the page has put everything and builds it behind the words: a concrete face at night, the
+// name in neon, and each place's picture on a screen the size of a building, with people crossing the wet in front.
+// Click a letter and it cuts out and catches again; click the wall and there's lightning.
+import { CELL, FEET, FRAMES, REACH, STILL, WALKS, figures } from './figures.js';
+import { cast, field } from './letters.js';
+import { LETTERS, PEOPLE, PLACES, createNight } from './night.js';
+import { crackle, sound, thunder } from './sound.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const root = document.documentElement, canvas = $('#night');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const root = document.documentElement;
-const canvas = $('#web'), hero = $('.hero'), title = $('h1'), caption = $('#caption');
-const HOME = title.dataset.word, HOME_LINE = caption.textContent;
-const ROOM = Math.floor((NODE_COUNT - MAX_NODES) / 2), SLOT = [MAX_NODES, MAX_NODES + ROOM]; // where the two words' points go
+const mix = (a, b, t) => a + (b - a) * t;
+const smooth = (t) => t * t * (3 - 2 * t);
+const PLAIN = getComputedStyle(root).getPropertyValue('--night').trim().match(/\w\w/g).map((c) => parseInt(c, 16) / 255);
 
-// Every place: its row in the index, its lamp on the web (the index has them all; the web, the first few).
-const items = $$('.row').map((row, i) => ({
-  i, row, img: $('img', row), slot: $('.slot', row), href: row.href,
-  word: row.dataset.word, line: $('.line', row).textContent, lamp: null, lit: 0, ready: 0,
-}));
-for (const lamp of $$('.lamp')) {
-  const item = items.find((it) => it.row.dataset.id === lamp.dataset.id);
-  item.lamp = lamp;
-  item.own = lamp.classList.contains('place');
-}
+const places = $$('.place').map((el, i) => ({ i, el, screen: $('.screen', el), glow: 0, ready: false, box: [0, 0, 0, 0] }));
+const letters = [], lit = new Float32Array(LETTERS);
+let night = null, vw = 0, vh = 0, pageH = 0, over = 0, focal = 1000, scale = 1, signAt = null, tall = 40;
+let hot = null, launching = null, dirty = true, awake = false, time = 40;
+const deep = [40, 200, 34, 1]; // how far back the screens are, how far out the ledges come, how thick they are; rain
+const lens = [0, 0], aim = [0, 0], beam = [0, 0, 200, 0];
+let pointer = null;
 
-let paint = null, rig = null, ropes = [], vw = 0, vh = 0, heroH = 0, scale = 1, hubY = 0, cars = null;
-let time = 0, last = 0, scroll = scrollY, dirty = true;
-let hot = null, launching = null, intro = false;
-let sparks = [];
-const quiet = [0, 0, 0, 0];
-const words = [0, 1].map(() => ({ text: '', riders: null, from: 1, to: 1, box: [0, 0, 0, 0] }));
-let now = 0; // which of the two words is the current one
-const spider = new Spider(40);
-const strings = new Strings();
-// The sky's top edge, and the page's own colour with it (Safari shows that behind the clock): from the
-// stylesheet's night at the top of the page to its deep down in the streets.
-const [night, shade] = ['--night', '--deep'].map((v) => getComputedStyle(root).getPropertyValue(v).trim().match(/\w\w/g).map((c) => parseInt(c, 16)));
-let sky = night, painted = -1;
-function tint(deep) {
-  const step = Math.round(deep * 12) / 12;
-  sky = night.map((c, i) => (c + (shade[i] - c) * step) / 255);
-  if (step !== painted) document.body.style.backgroundColor = `rgb(${sky.map((c) => Math.round(c * 255)).join(' ')})`;
-  painted = step;
-}
+// ------------------------------------------------------------------ building it
+const place_ = (el) => { const b = el.getBoundingClientRect(); return [b.left, b.top + scrollY, b.width, b.height]; };
 
-// ------------------------------------------------------------------ layout
-const CAP = 1.52, FOOT = 1.37; // how far a lamp's fittings reach above and below its middle, in radii
-
-/** Where everything goes: the word, the web around it, and the lamps ({ x, y } is where the cable meets the cap). */
-function arrange() {
-  const wide = vw >= 760 && vw > heroH * 0.95;
-  // The arcade and the ideas that aren't games get big lamps with nameplates, as many as there's room for.
-  const own = items.filter((it) => it.lamp && it.own), places = own.slice(0, wide && heroH >= 780 ? 5 : 3);
-  const little = [...own.slice(places.length), ...items.filter((it) => it.lamp && !it.own)];
-  for (const it of own) {
-    it.lamp.classList.toggle('place', places.includes(it));
-    it.lamp.classList.toggle('small', !places.includes(it));
+/** The sign's light on the wall behind it, and in the air: what each bit of it adds, all round. */
+function throwLight(f, grid, wide) {
+  const from = [], bit = 7;
+  for (let j = 3; j < grid.h; j += bit) for (let i = 3; i < grid.w; i += bit) if (f[(j * grid.w + i) * 4] < 0) from.push(grid.x0 + i * grid.step, grid.y0 + j * grid.step);
+  const out = new Float32Array(wide.w * wide.h * 4), each = (bit * grid.step) ** 2;
+  for (let j = 0, k = 0; j < wide.h; j++) for (let i = 0; i < wide.w; i++, k += 4) {
+    const x = wide.x0 + (i + 0.5) * wide.step, y = wide.y0 + (j + 0.5) * wide.step;
+    let near = 0, air = 0;
+    for (let n = 0; n < from.length; n += 2) {
+      const r = (from[n] - x) ** 2 + (from[n + 1] - y) ** 2;
+      near += 1 / ((r + 0.10) * (r + 0.10));
+      air += 1 / ((r + 0.8) * (r + 0.8));
+    }
+    // Nothing by the edge of the grid.
+    const edge = Math.min(1, Math.min(i, j, wide.w - 1 - i, wide.h - 1 - j) / 9), fade = edge * edge * (3 - 2 * edge);
+    out[k] = near * each * 0.030 * fade;
+    out[k + 1] = air * each * 0.30 * fade;
   }
-  const put = (it, x, y, r) => Object.assign(it, { x, y: y - r * CAP, r });
-  if (wide) {
-    const orb = { hub: [vw / 2, heroH * 0.115], across: vw * 0.60, up: heroH * 0.5, down: heroH * 0.40 };
-    const word = [vw / 2, heroH * 0.285, Math.min(vw * 0.70, 1180) / 2, heroH * 0.115];
-    const rim = (x) => orb.hub[1] + orb.down * Math.sqrt(1 - ((x - vw / 2) / orb.across) ** 2);
-    const r = clamp(Math.min(vw * 0.075, heroH * 0.112), 54, 128), y = heroH * 0.715;
-    if (places[0]) put(places[0], vw / 2, y, r);
-    // Loose ideas hang out to the sides: one each, or two.
-    places.slice(1).forEach((it, k) => {
-      const side = k % 2 ? -1 : 1, pairs = places.length > 3;
-      const [x, y, size] = !pairs ? [0.365, 0.655, 0.74] : k < 2 ? [0.345, 0.70, 0.58] : [0.435, 0.53, 0.52];
-      put(it, vw / 2 + side * vw * x, Math.min(heroH * y, heroH - 182 - r * size * 1.42), r * size); // clear of the caption
-    });
-    // The games hang either side of the arcade, on long cables and short ones by turns.
-    const half = Math.ceil(little.length / 2), span = Math.min(vw * (places.length > 1 ? 0.275 : 0.36), 520);
-    const step = Math.min(84, (span - r - 26) / Math.max(1, half - 1)), size = clamp(Math.min(step * 0.40, heroH * 0.036), 16, 32);
-    little.forEach((it, k) => {
-      const side = k % 2 ? 1 : -1, n = k >> 1, x = vw / 2 + side * (r + 34 + n * step);
-      put(it, x, rim(x) + size * CAP + heroH * (n % 2 ? 0.028 : 0.105), size);
-    });
-    return { word, orb, wide };
+  // And which way it's coming from.
+  for (let j = 0, k = 0; j < wide.h; j++) for (let i = 0; i < wide.w; i++, k += 4) {
+    out[k + 2] = (out[k] - out[i + 1 < wide.w ? k + 4 : k]) * 6;
+    out[k + 3] = (out[k] - out[j + 1 < wide.h ? k + wide.w * 4 : k]) * 6;
   }
-  // A column, from the bottom up: caption, places, the games in rows, and the word in the web in what's left.
-  const top = $('.bar').offsetHeight + 4, bottom = heroH - ($('.foot')?.offsetHeight ?? 160), room = bottom - top;
-  const r = clamp(Math.min(vw * 0.15, room * 0.105), 38, 110), y = bottom - 60 - r * 1.42; // (a nameplate starts 1.42 radii down)
-  if (places[0]) put(places[0], vw / 2, y, r);
-  // The other two hang either side, their nameplates higher than the arcade's, so the three don't touch.
-  const less = r * 0.64, sideY = y + r * 1.42 - 54 - less * 1.42;
-  places.slice(1).forEach((it, k) => put(it, vw * (k ? 0.20 : 0.80), sideY, less));
-  const rows = Math.ceil(little.length / (vw < 600 ? 5 : 7)), perRow = Math.ceil(little.length / rows) || 1, step = Math.min(110, (vw - 28) / perRow);
-  const apart = clamp(room * 0.105, 48, 92), size = clamp(Math.min(step * 0.27, apart * 0.34), 15, 28);
-  // The last row can hang beside the arcade's cap, not over it.
-  const last = little.length - (rows - 1) * perRow;
-  let above = y - r * CAP - size * FOOT - 2 + (last % 2 ? 0 : Math.min(r * 0.5, 26));
-  if (places.length > 1) above = Math.min(above, sideY - less - size * 1.5);
-  little.forEach((it, k) => {
-    const row = Math.floor(k / perRow), n = row < rows - 1 ? perRow : little.length - row * perRow, t = (k % perRow) - (n - 1) / 2;
-    put(it, vw / 2 + t * step, above - (rows - 1 - row) * apart, size);
-  });
-  above -= rows ? (rows - 1) * apart + size * CAP + 16 : 0;
-  const down = Math.min((above - top) * 0.92, heroH * 0.46), hub = above - down;
-  const orb = { hub: [vw / 2, hub], across: vw * 0.86, up: heroH * 0.5, down };
-  return { word: [vw / 2, hub + down * 0.42, vw * 0.44, down * 0.36], orb, wide };
+  return out;
 }
-
-const pageY = (el) => el.getBoundingClientRect().top + scrollY;
+let made = null; // what the sign was last made as
 
 function layout() {
   vw = root.clientWidth;
-  vh = canvas.clientHeight;
-  heroH = hero.offsetHeight;
-  paint.resize(vw, vh, heroH, Math.min(2, devicePixelRatio || 1) * scale);
-  cars = traffic(vw, heroH);
-
-  const { word, orb, wide } = arrange();
-  hubY = orb.hub[1];
-  rig = new Rig();
-  rig.orb({ ...orb, spokes: 44 });
-  for (const it of items) {
-    if (!it.lamp) continue;
-    const { node, cable } = rig.hang(it.x, it.y, it.r);
-    Object.assign(it, { hang: node, cable });
-    Object.assign(it.lamp.style, { left: `${it.x}px`, top: `${it.y + it.r * CAP}px` });
-    it.lamp.style.setProperty('--r', `${it.r}px`);
-    it.lamp.style.setProperty('--room', `${2 * Math.min(it.x, vw - it.x) - 6}px`); // for its label
+  vh = innerHeight;
+  pageH = root.scrollHeight;
+  // The canvas scrolls with the page, so the concrete never slips against the words on it. It reaches past the
+  // window both ways, so there's always some to scroll to, and to show through Safari's bars.
+  over = Math.max(140, Math.round(vh * 0.16));
+  focal = clamp(vw * 0.95, 620, 1500);
+  night.resize(vw, vh + 2 * over, Math.min(2, devicePixelRatio || 1) * scale);
+  for (const it of places) {
+    const [x, y, w, h] = place_(it.screen);
+    [it.box, it.ratio] = [[x, y, x + w, y + h], w / h];
   }
-  // The index: one rope for each column of rows.
-  const columns = new Map();
-  for (const it of items) {
-    const b = it.slot.getBoundingClientRect();
-    Object.assign(it, { rowX: b.left + b.width / 2, rowY: b.top + scrollY + b.height / 2, rowR: b.width / 2 });
-    const key = Math.round(it.rowX);
-    if (!columns.has(key)) columns.set(key, []);
-    columns.get(key).push(it);
+  if (places.length) {
+    // The ledge comes out as far as reaches the bottom of the window, with a place scrolled into view.
+    const [, y, , h] = place_(places[0].el), under = y + h - places[0].box[3], half = vh / 2 - clamp(vh - y - h, 0, vh * 0.2);
+    const k = clamp((half - under * 0.24) / Math.max(40, half - under), 1.08, 1.5);
+    deep[0] = clamp(vw * 0.055, 26, 90);
+    deep[1] = focal * (1 - 1 / k);
+    deep[2] = clamp(under * 0.32, 18, 40);
+    tall = clamp(vh * 0.074, 38, 76);
   }
-  const loose = $('.loose');
-  ropes = [...columns].map(([x, list]) => {
-    const stops = list.map((it) => ({ y: it.rowY, r: it.rowR, it }));
-    const end = Math.max(...list.map((it) => it.rowY + it.rowR)) + 46;
-    const tail = loose && Math.abs(loose.getBoundingClientRect().left + parseFloat(getComputedStyle(loose).getPropertyValue('--rope')) - x) < 40;
-    const rope = rig.rope(x, tail ? pageY(loose) + loose.offsetHeight * 0.6 : end, stops);
-    for (const s of stops) Object.assign(s.it, { string: s.node, rope });
-    return rope;
-  });
-  paint.web(rig);
-
-  size = wide ? clamp(vw * 0.027, 28, 42) : clamp(vw * 0.062, 22, 36);
-  // Where she waits when there's nothing to do: up on the web, clear of the word.
-  const on = (turns, f) => [orb.hub[0] + Math.cos(turns) * orb.across * f, orb.hub[1] + Math.sin(turns) * orb.down * f];
-  spots = wide ? [on(2.30, 0.985), on(0.62, 0.80), on(2.62, 0.72)] : [on(2.0, 0.97), on(1.05, 0.97)];
-  box = word;
-  const { to, speed } = words[now];
-  for (const w of words) Object.assign(w, { text: '', from: 1, to: 1 });
-  write(hot ? hot.word : HOME, 0);
-  if (speed) Object.assign(words[now], { to, speed }); // carry on if she was half way through it
+  // The name stands off the wall, so it looks bigger than it is. It's made that much smaller, to end up (with the
+  // page at its top) where the page has it.
+  const sign = $('h1 svg');
+  signAt = null;
+  if (sign?.getBoundingClientRect().width) {
+    const [x, y, w] = place_(sign), set = cast(sign.dataset.word), full = set.letters[0].size * w;
+    const near = 1 - (full * 0.46) / focal, size = full * near, unit = set.letters[0].size;
+    signAt = { x: mix(vw / 2, x, near), y: mix(vh / 2, y, near), size, z: [size * 0.17, size * 0.46], centres: new Float32Array(set.letters.flatMap((l) => [(l.x + l.w / 2) / unit, (l.y + l.size / 2) / unit])) };
+    set.letters.forEach((l, i) => { letters[i] ??= { i, x: l.x / unit, y: l.y / unit, w: l.w / unit, out: 0, t: 0, on: 1 }; });
+    if (made !== sign.dataset.word) {
+      const step = 0.0125, grid = { x0: -0.3, y0: -0.3, step, w: Math.ceil((1 / unit + 0.6) / step), h: Math.ceil((set.height / unit + 0.6) / step) };
+      const wide = { x0: -2.6, y0: -2.2, step: 0.1, w: Math.ceil((1 / unit + 5.2) / 0.1), h: Math.ceil((set.height / unit + 4.4) / 0.1) };
+      const f = field(set.letters, unit, grid);
+      night.sign({ ...signAt, grid, wide, field: f, spill: throwLight(f, grid, wide) });
+      made = sign.dataset.word;
+    } else night.sign(signAt);
+  } else night.sign(null);
+  for (const it of places) if (it.ready) show(it);
+  gather();
   dirty = true;
 }
-let spots = [[0, 0]], box = [0, 0, 1, 1], size = 40;
-
-// ------------------------------------------------------------------ the word
-/** Bend `text` out of wire, unpicking what was there. `speed` is how many words a second; 0 is at once. */
-function write(text, speed = 1.9) {
-  if (words[now].text === text) return;
-  const old = words[now];
-  now = 1 - now;
-  const word = words[now];
-  const [cx, cy, w, h] = box;
-  const hand = { maxLines: vw < 760 ? 3 : 2, maxSize: heroH * 0.2 };
-  let wire = weave(text, cx, cy, w * 2, h * 2, hand);
-  // (There's room for so many points; a very long name is bent from longer pieces.)
-  for (let step = 20; wire.points.length / 3 > ROOM && step < 400; step *= 1.6) wire = weave(text, cx, cy, w * 2, h * 2, { ...hand, step });
-  const riders = new Riders(rig, new Float32Array(wire.points));
-  const base = SLOT[now], threads = [];
-  for (let i = 0; i < wire.links.length; i += 3) {
-    const [a, b, glows] = [wire.links[i], wire.links[i + 1], wire.links[i + 2]];
-    threads.push(base + a, base + b, 0, 0, 1, wire.wire, wire.points[b * 3 + 2], 1 + glows);
-  }
-  paint.word(now, threads);
-  Object.assign(word, { text, riders, wire: wire.wire, box: wire.box, from: 0, to: speed ? 0 : 1, speed });
-  Object.assign(old, { speed, to: Math.min(old.to, 1), from: speed ? old.from : 1 });
-  root.dataset.woven = text.replace('|', '');
-  if (!speed) quiet.splice(0, 4, ...wire.box);
-  dirty = true;
+/** Put a place's picture up, cropped to its screen. */
+function show(it) {
+  const on = it === reel.it && reel.shown;
+  night.cover(it === reel.it ? reel.now : it.i, on || it.img, it.ratio, on ? 0.28 : 1);
 }
 
-function weaveOn(dt) {
-  const word = words[now], old = words[1 - now];
-  if (word.speed) {
-    word.to = Math.min(1, word.to + dt * word.speed);
-    old.from = Math.max(old.from, Math.min(1, word.to * 1.25));
-    // Every letter tugs the web as it goes in.
-    if (word.to < 1) rig.pluck(word.box[0] + (word.to * 2 - 1) * word.box[2], word.box[1], 0, 14, 60 * dt * 60, 70);
-    else word.speed = 0;
+// ------------------------------------------------------------------ people
+const crowd = [], who = new Float32Array(PEOPLE * 8);
+const rnd = (a, b) => a + Math.random() * (b - a);
+/** As many as there's room for on each ledge: some going by, some stopped to look up. */
+function gather() {
+  if (crowd.across === vw) return;
+  crowd.length = 0;
+  crowd.across = vw;
+  for (const it of places) {
+    const walking = clamp(Math.round(vw / 230), 3, 8), still = clamp(Math.round(vw / 330), 1, 5), far = deep[1] - 6;
+    for (let k = 0; k < walking; k++) crowd.push({ it, x: ((k + Math.random() * 0.8) / walking) * vw, z: far * mix(0.03, 0.9, Math.random() ** 1.7), way: Math.random() < 0.5 ? -1 : 1, pace: rnd(0.85, 1.2), step: Math.random(), row: k % WALKS, h: rnd(0.93, 1.06) });
+    const first = Math.floor(Math.random() * FRAMES);
+    for (let k = 0; k < still; k++) crowd.push({ it, x: mix(it.box[0], it.box[2], (k + rnd(0.2, 0.8)) / still), z: far * rnd(0.05, 0.42), way: 1, row: STILL, frame: (first + k * 3) % FRAMES, h: rnd(0.95, 1.05) });
   }
-  const k = 1 - Math.exp(-dt * 7);
-  for (let c = 0; c < 4; c++) quiet[c] += (word.box[c] - quiet[c]) * k;
+}
+function walk(dt) {
+  const slack = tall * 2;
+  for (const p of crowd) {
+    if (p.row === STILL) continue;
+    p.x += p.way * p.pace * tall * 0.70 * dt;
+    p.step = (p.step + (p.pace * dt) / 1.12) % 1;
+    if (p.way > 0 ? p.x > vw + slack : p.x < -slack) p.x = p.way > 0 ? -slack : vw + slack;
+  }
+}
+/** Lay out who's in view, furthest first. */
+function line(shown) {
+  let n = 0;
+  for (const p of crowd.filter((q) => shown.includes(q.it)).sort((a, b) => a.z - b.z).slice(0, PEOPLE)) {
+    who.set([p.x, p.z, tall * p.h, p.way, p.row, p.frame ?? Math.floor(p.step * FRAMES), shown.indexOf(p.it), 0], n++ * 8);
+  }
+  return n;
 }
 
-// ------------------------------------------------------------------ pointing at things
-let wanted = null, wantTimer = 0;
-/** Point at a place (or, with null, at nothing). A pause first, so sweeping across lamps doesn't stutter. */
-function point(item, wait = 70) {
-  if (item === wanted) return;
-  wanted = item;
-  clearTimeout(wantTimer);
-  wantTimer = setTimeout(() => {
-    hot = item;
-    visit = null;
-    write(item ? item.word : HOME, reduced.matches ? 0 : 1.9);
-    caption.textContent = item ? item.line : HOME_LINE;
-    caption.classList.toggle('told', !!item);
-    for (const it of items) for (const el of [it.row, it.lamp]) el?.classList.toggle('hot', it === item);
-    if (item && !reduced.matches) {
-      const n = scroll < heroH * 0.7 && item.lamp ? item.hang : item.string;
-      rig.pluck(rig.rest[n * 2], rig.rest[n * 2 + 1], 0, 60, 160, 90);
-      strings.pluck(item.i * 2 + 1, 0.4);
-    }
+// ------------------------------------------------------------------ pointing at places
+let timer = 0;
+/** Point at a place, or (with null) at nothing: its screen comes up, and the others' go down. */
+function point(it) {
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    hot = it;
+    for (const t of places) t.el.classList.toggle('hot', t === it);
+    root.dataset.pointed = it?.el.dataset.id ?? '';
     dirty = true;
-  }, item ? wait : 700);
+  }, it ? 40 : 250);
 }
-
-for (const it of items) {
-  for (const el of [it.row, it.lamp]) {
-    if (!el) continue;
-    el.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && point(it));
-    el.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && document.activeElement !== el && point(null));
-    el.addEventListener('focus', () => point(it, 0));
-    el.addEventListener('blur', () => point(null));
-    el.addEventListener('click', (e) => {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      if (!paint || reduced.matches) return;
-      e.preventDefault();
-      launch(it, el === it.lamp);
-    });
-  }
-}
-// The arcade's link in the menu dives in too.
-for (const a of $$('.bar nav a')) {
-  const it = items.find((x) => x.href === a.href);
-  if (!it) continue;
-  a.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && point(it));
-  a.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && point(null));
-  a.addEventListener('focus', () => point(it, 0));
-  a.addEventListener('blur', () => point(null));
-}
-
-function launch(it, fromWeb) {
-  if (launching) return;
-  point(it, 0);
-  launching = { it, fromWeb, t: 0 };
-  document.body.classList.add('launching');
+for (const it of places) {
+  it.el.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && point(it));
+  it.el.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && document.activeElement !== it.el && point(null));
+  it.el.addEventListener('focus', () => point(it));
+  it.el.addEventListener('blur', () => point(null));
+  it.el.addEventListener('click', (e) => {
+    if (!night || reduced.matches || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (launching) return;
+    launching = { it, t: 0 };
+    document.body.classList.add('launching');
+    dirty = true;
+  });
 }
 addEventListener('pageshow', () => {
   launching = null;
   document.body.classList.remove('launching');
   dirty = true;
 });
-
-// ------------------------------------------------------------------ touching the web
-let finger = null, visit = null;
-const spokeAt = (x, y) => {
-  const a = Math.atan2(y - hubY, x - vw / 2);
-  const i = rig.radials.findIndex((r) => r > a);
-  return i < 0 ? 0 : i;
-};
-/** Sparks, from the bulbs nearest a knock. */
-function shed(x, y, n, force) {
-  for (let k = 0; k < n && sparks.length < 70; k++) {
-    const i = rig.nearest(x + (Math.random() - 0.5) * 130, y + (Math.random() - 0.5) * 130);
-    sparks.push({ x: rig.x(i), y: rig.y(i), vx: (Math.random() - 0.5) * 210 * force, vy: -120 * Math.random() * force, r: 1.6 + Math.random() * 2.2, life: 0.6 + Math.random() * 0.8 });
-  }
-}
 addEventListener('pointermove', (e) => {
-  if (!paint || reduced.matches || launching) return;
-  const at = { x: e.clientX, y: e.clientY + scrollY, t: e.timeStamp };
-  const from = finger;
-  finger = at;
-  if (!from || at.t - from.t > 120) return;
-  const dt = Math.max(4, at.t - from.t) / 1000, vx = (at.x - from.x) / dt, vy = (at.y - from.y) / dt;
-  const speed = Math.hypot(vx, vy);
-  if (speed < 40) return;
-  const push = Math.min(1, speed / 1600);
-  rig.pluck(at.x, at.y, clamp(vx * 0.10, -110, 110), clamp(vy * 0.10, -110, 110), 60 + push * 170, 46, push * 0.35);
-  if (at.y < heroH && spokeAt(at.x, at.y) !== spokeAt(from.x, from.y)) {
-    strings.pluck(spokeAt(at.x, at.y), push);
-    if (push > 0.55 && Math.random() < 0.5) shed(at.x, at.y, 1, 1);
-  }
+  if (e.pointerType !== 'mouse' || reduced.matches) return;
+  // We lean to look round things, a little, and there's a torch on the wall where you point.
+  aim[0] = (e.clientX / vw - 0.5) * vw * 0.10;
+  aim[1] = (e.clientY / vh - 0.5) * vh * 0.05;
+  if (!pointer) beam.splice(0, 2, e.clientX, e.clientY + scrollY);
+  pointer = [e.clientX, e.clientY];
+  dirty = true;
 }, { passive: true });
-addEventListener('pointerout', (e) => !e.relatedTarget && (finger = null));
-hero.addEventListener('click', (e) => {
-  if (!paint || reduced.matches || e.target.closest('a, button')) return;
-  const x = e.clientX, y = e.clientY + scrollY;
-  rig.pluck(x, y, 0, 150, 620, 150, 1.5);
-  shed(x, y, 16, 1.6);
-  strings.pluck(spokeAt(x, y), 1);
-  visit = { x, y, until: time + 5 }; // she comes to see what she's caught
+document.addEventListener('pointerleave', () => { pointer = null; dirty = true; });
+
+// ------------------------------------------------------------------ the sign, and the sky
+/** Which letter is at a point of the window? They stand off the wall, so not quite where they'd be on it. */
+function letterAt(x, y) {
+  if (!signAt) return null;
+  const t = (focal - signAt.z[1]) / focal, px = vw / 2 + lens[0] + (x - vw / 2 - lens[0]) * t, py = scrollY + vh / 2 + lens[1] + (y - vh / 2 - lens[1]) * t;
+  const u = (px - signAt.x) / signAt.size, v = (py - signAt.y) / signAt.size;
+  return letters.find((l) => u > l.x - 0.02 && u < l.x + l.w + 0.02 && v > l.y - 0.05 && v < l.y + 1.05) ?? null;
+}
+/** A letter cuts out, and catches again after this long. */
+function cut(l, seconds) {
+  l.out = l.t = seconds;
+  crackle(seconds);
+  awake = dirty = true;
+}
+/** How brightly each is burning. A tube that's catching stutters. */
+function burn(dt) {
+  let busy = false;
+  for (const l of letters) {
+    if (l.t > 0) {
+      busy = true;
+      l.t = Math.max(0, l.t - dt);
+      const go = 1 - l.t / l.out;
+      if (go < 0.12) l.on = l.on > 0.5 && Math.random() < 0.4 ? 0.12 : 0.85; // going
+      else if (go < 0.55) l.on = Math.max(0, l.on - dt * 14); // out
+      else if (Math.random() < dt * 22) l.on = l.on > 0.3 ? 0.04 : mix(0.35, 0.9, Math.random()); // catching
+      if (!l.t) l.on = 1;
+    }
+    lit[l.i] = l.on;
+  }
+  return busy;
+}
+const sky = { t: 9, power: 0, next: 24000, last: -9 };
+function lightning(power) {
+  if (time - sky.last < 4) return; // never strobing
+  [sky.t, sky.power, sky.last] = [0, power, time];
+  root.dataset.struck = 'sky';
+  thunder();
+  awake = dirty = true;
+}
+const flash = () => (sky.t > 1.4 ? 0 : sky.power * (Math.min(1, sky.t / 0.03) * Math.exp(-sky.t * 9) * 0.6 + (sky.t > 0.22 ? Math.min(1, (sky.t - 0.22) / 0.05) * Math.exp(-(sky.t - 0.22) * 5) : 0)));
+
+let touched = 0;
+/** With nobody about for a while, or on a machine that can't keep up, it all stops until something's touched. */
+const alone = (at) => calm || at - touched > 90000;
+function poke(e) {
+  touched = performance.now();
+  if (!night || launching || e.target.closest?.('a, button')) return;
+  const l = letterAt(e.clientX, e.clientY);
+  if (l) root.dataset.struck = l.i;
+  if (reduced.matches) return void (l && crackle(0.5));
+  if (l) cut(l, 1.3);
+  else if (!getSelection()?.toString()) lightning(0.30);
+}
+// A finger might be about to scroll, so wait for it to come up where it went down.
+let finger = null;
+addEventListener('pointerdown', (e) => {
+  finger = e.pointerType === 'mouse' ? null : [e.clientX, e.clientY];
+  if (!finger && e.button === 0) poke(e);
+});
+addEventListener('pointerup', (e) => {
+  if (finger && Math.hypot(e.clientX - finger[0], e.clientY - finger[1]) < 12) poke(e);
+  finger = null;
+});
+addEventListener('pointercancel', () => { finger = null; });
+for (const type of ['pointermove', 'scroll', 'keydown']) addEventListener(type, () => { touched = performance.now(); }, { passive: true });
+
+const speaker = $('#sound');
+speaker?.addEventListener('click', () => {
+  const on = speaker.getAttribute('aria-pressed') !== 'true';
+  speaker.setAttribute('aria-pressed', on);
+  sound(on);
 });
 
-// ------------------------------------------------------------------ keys and gamepads
-/** The nearest link in a direction, among the lamps while the web is in view and the rows once it isn't. */
-function toward(key) {
-  const onWeb = scrollY < heroH * 0.6;
-  const list = items.map((it) => (onWeb ? it.lamp : it.row)).filter(Boolean);
-  const here = list.includes(document.activeElement) ? document.activeElement : null;
-  if (!here) return list[0];
-  const mid = (el) => {
-    const b = (el.querySelector('.slot') || el).getBoundingClientRect();
-    return [b.left + b.width / 2, b.top + b.height / 2];
-  };
-  const [x, y] = mid(here), [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
-  let best = null, bestScore = Infinity;
-  for (const el of list) {
-    const [ex, ey] = mid(el), along = (ex - x) * dx + (ey - y) * dy, off = Math.abs((ex - x) * dy) + Math.abs((ey - y) * dx);
-    if (el === here || along < 4 || off > along * 3.5) continue;
-    if (along + off * 1.6 < bestScore) [best, bestScore] = [el, along + off * 1.6];
+// ------------------------------------------------------------------ something flying past
+const craft = { on: false, t: 0, next: 6000, way: 1, at: new Float32Array(4), z: 0 };
+function fly(at, dt, shown) {
+  if (!craft.on) {
+    if (at < craft.next || launching || alone(at) || !shown.length) return;
+    const { box } = shown.reduce((a, b) => (Math.abs(b.box[1] + b.box[3] - 2 * seen - vh) < Math.abs(a.box[1] + a.box[3] - 2 * seen - vh) ? b : a));
+    Object.assign(craft, { on: true, t: 0, way: -craft.way, z: deep[1] * rnd(0.7, 1.3), y: mix(box[1], box[3], rnd(0.10, 0.42)), long: clamp(vw * 0.085, 64, 128), takes: rnd(7.5, 10) });
+    root.dataset.passing = 'craft';
   }
-  return best;
+  craft.t += dt / craft.takes;
+  const reach = craft.long * 4.5, x = mix(-reach, vw + reach, craft.t);
+  craft.at.set([craft.way > 0 ? x : vw - x, craft.y + Math.sin(craft.t * 7) * 7 - craft.t * 26, craft.long / 2, craft.way]);
+  if (craft.t < 1) return;
+  craft.on = false;
+  craft.next = at + rnd(12000, 24000);
+  craft.at.fill(0);
+  delete root.dataset.passing;
 }
-function move(key) {
-  const el = toward(key);
-  if (!el) return false;
-  el.focus({ preventScroll: true });
-  el.scrollIntoView({ block: 'nearest', behavior: reduced.matches ? 'auto' : 'smooth' });
+
+// ------------------------------------------------------------------ the arcade's picture
+// Like a machine waiting for a coin, it shows its sign, then its games one after another, and picks each out in the
+// words as it does.
+const reel = { it: null, list: [], k: 0, next: 0, t: -1, now: 0, spare: 0 };
+function changeChannel(at, dt) {
+  const { it } = reel;
+  if (!it?.ready || (reel.t < 0 && at < reel.next)) return;
+  if (reel.t < 0) {
+    if (reel.loading || launching || alone(at)) return;
+    const k = (reel.k + 1) % reel.list.length, img = Object.assign(new Image(), { src: reel.list[k] });
+    reel.loading = true;
+    img.decode().then(() => {
+      if (!night) return;
+      night.cover(reel.spare, img, it.ratio, k ? 0.28 : 1);
+      [reel.k, reel.shown, reel.t, dirty] = [k, k ? img : null, 0, true];
+      reel.names.forEach((el, i) => el.classList.toggle('on', i === k - 1));
+    }, () => { reel.next = at + 9000; }).finally(() => { reel.loading = false; });
+    reel.next = Infinity;
+    return;
+  }
+  reel.t += dt / 0.5;
+  if (reel.t >= 1) {
+    [reel.now, reel.spare, reel.t] = [reel.spare, reel.now, -1];
+    reel.next = at + (reel.k ? 4200 : 7000);
+    it.el.dataset.showing = reel.k;
+  }
+  dirty = true;
+}
+
+// ------------------------------------------------------------------ keys and gamepads
+/** Pick the place after this one, or before it. */
+function move(step) {
+  if (!places.length) return false;
+  const here = places.findIndex((t) => t.el === document.activeElement), middle = (t) => { const b = t.el.getBoundingClientRect(); return Math.abs(b.top + b.height / 2 - vh / 2); };
+  const it = here < 0 ? places.reduce((a, b) => (middle(b) < middle(a) ? b : a)) : places[here + step];
+  if (!it) return false;
+  it.el.focus({ preventScroll: true });
+  it.el.scrollIntoView({ block: 'end', behavior: reduced.matches ? 'auto' : 'smooth' });
   return true;
 }
+const STEPS = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 addEventListener('keydown', (e) => {
-  if (!e.key.startsWith('Arrow') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !items.length) return;
+  if (!STEPS[e.key] || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   // Up and down scroll the page, unless a place is already picked.
-  const picked = items.some((it) => it.row === document.activeElement || it.lamp === document.activeElement);
-  if ((picked || /Left|Right/.test(e.key)) && move(e.key)) e.preventDefault();
+  const picked = places.some((t) => t.el === document.activeElement);
+  if ((picked || /Left|Right/.test(e.key)) && move(STEPS[e.key])) e.preventDefault();
 });
 let pad = {}, padAgain = 0;
 function gamepad(at) {
@@ -341,190 +325,102 @@ function gamepad(at) {
   const state = { ArrowLeft: on(14) || ax < -0.5, ArrowRight: on(15) || ax > 0.5, ArrowUp: on(12) || ay < -0.5, ArrowDown: on(13) || ay > 0.5, go: on(0) || on(9) };
   for (const key of Object.keys(state)) {
     if (!state[key]) continue;
+    touched = at;
     if (key === 'go') {
       if (!pad.go && document.activeElement?.matches('a, button')) document.activeElement.click();
     } else if (!pad[key] || at > padAgain) {
-      if (!move(key) && /Up|Down/.test(key)) scrollBy({ top: key === 'ArrowDown' ? 220 : -220, behavior: 'smooth' });
-      padAgain = at + (pad[key] ? 150 : 380);
+      if (!move(STEPS[key]) && /Up|Down/.test(key)) scrollBy({ top: STEPS[key] * 220, behavior: 'smooth' });
+      padAgain = at + (pad[key] ? 260 : 480);
     }
   }
   pad = state;
 }
 
-// ------------------------------------------------------------------ switches
-const soundSwitch = $('#sound'), spiderSwitch = $('#spider');
-soundSwitch?.addEventListener('click', async () => {
-  const on = await strings.toggle();
-  soundSwitch.textContent = on ? 'Sound on' : 'Sound off';
-  soundSwitch.setAttribute('aria-pressed', String(!!on));
-  if (on) [1, 3, 5, 7].forEach((n, k) => setTimeout(() => strings.pluck(n, 0.6), 60 + k * 110));
-});
-const remember = (k, v) => { try { v === undefined ? (v = localStorage.getItem(k)) : localStorage.setItem(k, v); } catch {} return v; };
-let hidden = remember('interwebs:spider') === 'off';
-function showSpider() {
-  if (spiderSwitch) spiderSwitch.textContent = hidden ? 'Call the spider back' : 'Hide the spider';
-  dirty = true;
-}
-spiderSwitch?.addEventListener('click', () => {
-  hidden = !hidden;
-  remember('interwebs:spider', hidden ? 'off' : 'on');
-  showSpider();
-});
-showSpider();
-
-// ------------------------------------------------------------------ where the spider goes
-let rope = null, crossing = null; // the rope (or lamp's cable) she's on; where she left the last one, if she's between two
-function perch() {
-  const down = Math.PI / 2, s = spider.size;
-  if (visit && time > visit.until) visit = null;
-  if (hot) {
-    // Down the cable to a lamp, or down the line to a row.
-    if (hot.lamp && scroll < heroH * 0.7) return { x: hot.x, y: hot.y - s * 0.62, face: down, rope: hot.cable };
-    return { x: hot.rope.x, y: hot.rowY - hot.rowR * CAP - s * 0.62, face: down, rope: hot.rope };
-  }
-  if (intro && words[now].speed) return { x: words[now].box[0] + (words[now].to * 2.1 - 1) * words[now].box[2], y: words[now].box[1], face: 0 };
-  if (scroll > heroH * 0.55 && items.length) {
-    // Keep the reader company: down the line to whichever row is mid-screen.
-    const mid = scroll + innerHeight * 0.45;
-    const it = items.reduce((a, b) => (Math.abs(b.rowY - mid) < Math.abs(a.rowY - mid) - (b.rope === rope ? 1 : 0) ? b : a));
-    return { x: it.rope.x, y: it.rowY - it.rowR * CAP - s * 0.62, face: down, rope: it.rope };
-  }
-  if (visit) return { ...visit, face: null };
-  const [x, y] = spots[Math.floor(time / 17) % spots.length];
-  return { x, y, face: x < vw / 2 ? 0.55 : Math.PI - 0.55 };
-}
-function route(goal) {
-  return (gx, gy) => {
-    if (rope && goal.rope !== rope) {
-      if (goal.rope) {
-        crossing = [spider.x, spider.y];
-        rope = null;
-      } else if (spider.y > rope.top + 6) return [rope.x, rope.top];
-      else rope = null;
-    }
-    if (!rope && goal.rope) {
-      if (!crossing && spider.y < goal.rope.top - 2) {
-        if (Math.hypot(spider.x - goal.rope.x, spider.y - goal.rope.top) < 14) rope = goal.rope;
-        return [goal.rope.x, goal.rope.top];
-      }
-      if (Math.abs(spider.x - goal.rope.x) < 6) {
-        rope = goal.rope;
-        crossing = null;
-      }
-    }
-    if (!goal.rope && !rope) crossing = null;
-    return [gx, gy];
-  };
-}
-const carried = (x, y) => {
-  const i = rig.nearest(x, y);
-  return [rig.off[i * 3], rig.off[i * 3 + 1]];
-};
-function moveSpider(dt) {
-  // She tucks herself in on a rope, where there's less room.
-  spider.size += (size * (rope ? 0.72 : 1) - spider.size) * (reduced.matches ? 1 : 1 - Math.exp(-dt * 6));
-  spider.away = clamp(spider.away + (hidden ? dt : -dt) * (reduced.matches ? 99 : 1.4), 0, 1);
-  const goal = perch();
-  if (reduced.matches) {
-    rope = goal.rope || null;
-    spider.put(goal.x, goal.y, goal.face ?? spider.face);
-    return;
-  }
-  spider.go(goal.x, goal.y, goal.face);
-  // Left far behind by a jump down the page, she catches up out of sight.
-  const seen = spider.y > scroll - 160 && spider.y < scroll + innerHeight + 160;
-  if (!seen && Math.abs(goal.y - spider.y) > innerHeight * 1.2) {
-    rope = goal.rope || null;
-    crossing = null;
-    spider.put(goal.x, goal.y < scroll + innerHeight / 2 ? Math.min(goal.y, scroll - 60) : scroll - 60, Math.PI / 2);
-  }
-  spider.step(dt, rope ? rope.x : null, route(goal), time);
-  if (spider.speed > 60 && Math.random() < dt * 14) rig.pluck(spider.x, spider.y, 0, 9, 46, 44);
-}
-
 // ------------------------------------------------------------------ frames
-const smooth = (t) => t * t * (3 - 2 * t);
+let pace = 16, lookAt = 2500, trial = null, capped = false, slow = 0, calm = false;
+let last = 0, seen = -1, drew = 0, fallen = 0;
+const box = new Float32Array(PLACES * 4), shows = new Float32Array(PLACES * 4);
 function frame(at) {
   requestAnimationFrame(frame);
-  if (!paint) return;
+  gamepad(at);
+  if (!night) return;
+  if (scrollY !== seen || awake || (!reduced.matches && !alone(at))) dirty = true;
   const dt = Math.min(0.05, (at - last) / 1000 || 0);
   last = at;
-  gamepad(at);
-  if (scroll !== scrollY) dirty = true;
-  scroll = scrollY;
-  if (reduced.matches && !dirty) return;
+  if (!dirty) return void (drew = 0); // nothing has moved: the picture can stay as it is
+  if (!reduced.matches) easeOff(at);
+  seen = scrollY;
   dirty = false;
-  time += reduced.matches ? 0 : dt;
-  if (!reduced.matches) easeOff(at, dt);
 
-  weaveOn(dt);
-  if (!reduced.matches) rig.step(dt, 0.55 + 0.45 * Math.sin(time * 0.21) + 0.25 * Math.sin(time * 0.57));
-  rig.write(paint.nodes, vw / 2, hubY);
-  words.forEach((w, i) => w.riders && w.to > w.from && w.riders.write(rig, paint.nodes, SLOT[i], vw / 2, hubY));
-  moveSpider(dt);
-
-  const near = scroll < heroH * 1.15;
-  const lamps = [], front = [];
-  const show = (it, n, r, hang, web) => {
-    const x = paint.nodes[n * 4], y = paint.nodes[n * 4 + 1] - scroll + r * hang;
-    if (web && near) it.lamp.style.translate = `calc(${(x - it.x).toFixed(1)}px - 50%) calc(${(y + scroll - it.y - r * hang).toFixed(1)}px - 50%)`;
-    const turn = clamp(web ? (it.x - x) / Math.max(90, it.y - it.cable.top) : -rig.vel[n * 3] * 0.0012, -0.3, 0.3);
-    if (launching && launching.it === it && launching.fromWeb === web) {
-      launching.t += dt / 0.72;
-      const t = Math.min(1, launching.t), k = t ** 3.2, m = smooth(Math.min(1, t * 1.15));
-      const size = r * (1 + 0.12 * Math.sin(Math.min(1, t * 2.2) * Math.PI)) + (Math.hypot(vw, innerHeight) * 0.95 - r) * k;
-      front.push(x + (vw / 2 - x) * m, y + (innerHeight / 2 - y) * m, size, it.i, 1, it.ready, turn * (1 - t), 0);
-      if (launching.t >= 1 && !launching.gone) {
-        launching.gone = true;
-        location.href = it.href;
-      }
-      return;
-    }
-    if (y < -r * 2.2 || y > vh + r * 2.2) return;
-    lamps.push(x, y, r * (1 + 0.07 * it.lit), it.i, it.lit, it.ready, turn, 0);
+  const quick = (a, b, speed, close = 0.006) => {
+    if (reduced.matches || Math.abs(a - b) < close) return b;
+    dirty = true;
+    return a + (b - a) * (1 - Math.exp(-dt * speed));
   };
-  for (const it of items) {
-    it.lit += ((it === hot ? 1 : 0) - it.lit) * (reduced.matches ? 1 : 1 - Math.exp(-dt * 10));
-    if (it.img.dataset.on) it.ready = Math.min(1, it.ready + (reduced.matches ? 1 : dt * 2.2));
-    if (it.lit > 0.01 || (it.ready > 0 && it.ready < 1)) dirty = true;
-    if (it.lamp && near) show(it, it.hang, it.r, CAP, true);
-    show(it, it.string, it.rowR, 0, false);
-  }
-  sparks = sparks.filter((f) => {
-    f.vy += 900 * dt;
-    f.x += f.vx * dt;
-    f.y += f.vy * dt;
-    f.life -= dt;
-    lamps.unshift(f.x, f.y - scroll, f.r, -1, 0, clamp(f.life * 2.5, 0, 1), 0, 0);
-    return f.life > 0 && f.y < scroll + vh + 20;
-  });
-  const limbs = spider.limbs(carried, scroll);
-  if (crossing && !rope && limbs.length) limbs.unshift(crossing[0], crossing[1] - scroll, spider.x, spider.y - scroll, 0.8, 0.8, 4, 0);
+  const tallest = vh + 2 * over, top = clamp(seen - over, 0, Math.max(0, pageH - tallest));
+  const shown = places.filter(({ box: b }) => b[3] + 260 > top && b[1] - 260 < top + tallest)
+    .sort((a, b) => Math.abs(a.box[1] + a.box[3] - 2 * seen - vh) - Math.abs(b.box[1] + b.box[3] - 2 * seen - vh)).slice(0, PLACES).sort((a, b) => a.i - b.i);
 
-  const reach = Math.max(1, root.scrollHeight - innerHeight), deep = clamp(scroll / Math.min(reach, heroH * 1.1), 0, 1);
-  tint(deep);
-  const lean = finger && !reduced.matches ? finger.x / vw - 0.5 : 0;
-  leaning += (lean - leaning) * Math.min(1, dt * 3);
-  const above = [], road = [];
-  searchlights(dt, above, road);
-  airship(above);
-  cars(time, scroll, 1 - 0.7 * deep, road);
-  paint.draw({
-    scroll, time, sky, deep, quiet, near, lean: leaning * 1.6, wire: words[now].wire,
-    sun: [vw / 2, heroH * 0.70 - scroll * 0.10, 1 - 0.55 * deep],
-    words: words.map((w) => [w.from, w.to]),
-    beams: new Float32Array(above), cars: new Float32Array(road), torch: new Float32Array(spider.torch()),
-    lamps: new Float32Array(lamps), limbs: new Float32Array(limbs), front: front.length ? new Float32Array(front) : null,
+  if (!reduced.matches) {
+    time += dt;
+    fallen += dt * 1900;
+    sky.t += dt;
+    walk(dt);
+    fly(at, dt, shown);
+    changeChannel(at, dt);
+    if (at > sky.next && !alone(at)) {
+      lightning(0.16);
+      sky.next = at + rnd(35000, 70000);
+    }
+    if (letters.length > 3 && !alone(at) && !letters.some((l) => l.t) && Math.random() < dt / 26) cut(letters[Math.floor(Math.random() * letters.length)], rnd(0.4, 1.0));
+  }
+  awake = (reduced.matches ? lit.fill(1) && false : burn(dt)) || sky.t < 1.4 || craft.on;
+  for (const k of [0, 1]) lens[k] = quick(lens[k], launching ? 0 : aim[k], 4, 0.1);
+  if (pointer) {
+    beam[0] = quick(beam[0], pointer[0], 9, 0.5);
+    beam[1] = quick(beam[1], pointer[1] + seen, 9, 0.5);
+    beam[2] = clamp(vw * 0.16, 130, 240);
+  }
+  beam[3] = quick(beam[3], pointer && !launching ? 0.115 : 0, 5);
+  for (const it of places) it.glow = quick(it.glow, it.ready ? (it === hot || launching?.it === it ? 1.22 : hot ? 0.62 : 1) : 0, it.glow < 0.9 ? 2.6 : 6);
+  shown.forEach((it, k) => {
+    box.set(it.box, k * 4);
+    const on = it === reel.it;
+    shows.set([on ? reel.now : it.i, on ? reel.spare : it.i, on && reel.t > 0 ? smooth(Math.min(1, reel.t)) : 0, it.glow], k * 4);
+  });
+
+  // The canvas can't hang off either end of the page, or the page would grow.
+  const mid = [vw / 2, seen + vh / 2], eye = [mid[0] + lens[0], mid[1] + lens[1], focal];
+  canvas.style.transform = `translateY(${top}px)`;
+  if (launching) {
+    // Into the screen, till its lamps are all there is.
+    const { it } = launching, [x0, y0, x1, y1] = it.box;
+    launching.t = Math.min(1, launching.t + dt / 0.8);
+    dirty = true;
+    const t = launching.t, across = smooth(Math.min(1, t * 1.25)), away = focal + deep[0], room = Math.min(x1 - x0, y1 - y0) * 0.34;
+    eye[0] = mix(eye[0], (x0 + x1) / 2, across);
+    eye[1] = mix(eye[1], mix(y0, y1, 0.5), across);
+    eye[2] = -deep[0] + away * (Math.max(0.02, room / Math.hypot(vw, vh)) ) ** (t * t * (2 - t));
+    if (t === 1 && !launching.gone) {
+      launching.gone = true;
+      location.href = it.el.href;
+    }
+  }
+  night.draw({
+    eye, mid, lens, focal, time, plain: PLAIN, places: shown.length, box, show: shows, deep, lit, flash: reduced.matches ? 0 : flash(), beam,
+    craft: craft.at, craftZ: craft.z, crowd: who, people: eye[2] > deep[1] + 60 ? line(shown) : 0,
+    wide: vw, top, tall: tallest, fallen, drops: Math.round(clamp((vw * tallest) / 1700, 260, 900)), rough: calm,
   });
   if (!root.classList.contains('drawn')) root.classList.add('drawn');
 }
 
 /**
  * Too much for this machine? Draw fewer pixels, and go back if that didn't help: an iPhone saving power caps the
- * frame rate however little there is to draw. Resizing clears the canvas, so this comes before a frame is drawn.
+ * frame rate however little there is to draw. Still too much? Then calm down.
  */
-function easeOff(at, dt) {
-  pace += (dt * 1000 - pace) * 0.05;
+function easeOff(at) {
+  if (drew && at - drew < 400) pace += (at - drew - pace) * 0.08; // (more than that, and the tab was away)
+  drew = at;
   if (at < lookAt) return;
   if (trial) {
     if (pace > trial.pace * 0.88) [scale, capped] = [trial.scale, true];
@@ -532,80 +428,67 @@ function easeOff(at, dt) {
   } else if (pace > 25 && scale > 0.5 && !capped) {
     trial = { pace, scale };
     scale = Math.max(0.5, scale * 0.7);
-  } else return;
-  lookAt = at + 2500;
-  paint.resize(vw, vh, heroH, Math.min(2, devicePixelRatio || 1) * scale);
-}
-let pace = 16, lookAt = 4000, trial = null, capped = false;
-let leaning = 0;
-
-// ------------------------------------------------------------------ in the sky
-const lights = [[0.17, 0.93, 0.0], [0.83, 0.93, 2.1], [0.33, 0.80, 4.0], [0.69, 0.80, 5.3]].map(([x, y, seed]) => ({ x, y, seed, turn: -Math.PI / 2 }));
-/** Four searchlights sweep the sky, two of them far off. Point at a lamp and the near two swing round to it. */
-function searchlights(dt, far, near) {
-  lights.forEach((l, i) => {
-    const x = l.x * vw, y = l.y * heroH - scroll * 0.2, big = i < 2;
-    let turn = -Math.PI / 2 + (l.x < 0.5 ? 0.30 : -0.30) + Math.sin(time * (big ? 0.13 : 0.19) + l.seed) * 0.42;
-    const found = big && hot?.lamp && scroll < heroH * 0.7;
-    if (found) turn = Math.atan2(hot.y + hot.r * CAP - scroll - y, hot.x - x);
-    l.turn += (turn - l.turn) * (reduced.matches ? 1 : 1 - Math.exp(-dt * (found ? 5 : 1.6)));
-    l.found = (l.found || 0) + ((found ? 1 : 0) - (l.found || 0)) * (reduced.matches ? 1 : 1 - Math.exp(-dt * 5));
-    (big ? near : far).push(x, y, heroH * 1.25, heroH * (big ? 0.115 : 0.075), 1, 0.93, 0.74, big ? 0.26 + 0.34 * l.found : 0.17, l.turn, 2, 0, 0);
-  });
-}
-function airship(out) {
-  const wide = vw > heroH, size = clamp(vw * 0.034, 24, 54), t = (0.86 - time * 0.0035 + 13) % 1.3 - 0.15;
-  out.push(t * vw, heroH * (wide ? 0.525 : 0.41) - scroll * 0.13 + Math.sin(time * 0.3) * 3, size, size * 0.42, 1, 1, 1, 1, 0, 3, 0, 0);
+  } else {
+    slow = pace > 45 ? slow + 1 : 0;
+    calm ||= slow > 20;
+    return;
+  }
+  lookAt = at + 1500;
+  night.resize(vw, vh + 2 * over, Math.min(2, devicePixelRatio || 1) * scale);
 }
 
 // ------------------------------------------------------------------ start
-function loadCover(it) {
-  const done = () => {
-    if (!paint || !it.img.naturalWidth) return;
-    paint.cover(it.i, it.img);
-    it.img.dataset.on = '1';
-    dirty = true;
-  };
-  if (it.img.complete) done();
-  else it.img.addEventListener('load', done, { once: true });
-}
-function start() {
+let starting = 0;
+async function start() {
+  const turn = ++starting;
+  let made_ = null;
   try {
-    paint = createPaint(canvas);
+    made_ = await createNight(canvas, figures(), { REACH, ASPECT: CELL[0] / CELL[1], UNDER: 1 - FEET });
   } catch (e) {
-    console.warn('The web could not be drawn:', e);
+    console.warn('The page could not be drawn:', e);
   }
-  // Without WebGL the page is a still picture and a list of links.
-  root.classList.toggle('gl', !!paint);
-  if (!paint) return;
-  paint.covers(items.length);
+  if (turn !== starting) return; // the graphics card went away, and came back, while this was being made
+  night = made_;
+  if (!night) return root.classList.remove('drawn');
+  made = null;
+  night.covers(places.length + 1); // one to spare, to change a picture
   layout();
-  items.forEach(loadCover);
+  // The sign catches a letter at a time.
+  if (!reduced.matches && scrollY < 200) for (const l of letters) [l.out, l.t, l.on] = [1.5, rnd(0.25, 0.80), 0];
+  for (const it of places) {
+    it.img = $('img', it.screen);
+    it.img.decode().then(() => {
+      if (!night) return;
+      show(it);
+      it.ready = dirty = true;
+      it.el.dataset.on = '1';
+    }, () => {});
+  }
+}
+reel.it = places.find((it) => it.el.dataset.more);
+if (reel.it) {
+  const games = JSON.parse(reel.it.el.dataset.more);
+  reel.names = $$('i', reel.it.el);
+  reel.list = [$('img', reel.it.screen).src, ...games];
+  [reel.now, reel.spare, reel.next] = [reel.it.i, places.length, 5000];
+  if (!games.length || navigator.connection?.saveData) reel.it = null;
 }
 start();
-if (paint) {
-  const [x, y] = [words[now].box[0] - words[now].box[2] * 1.05, words[now].box[1]];
-  spider.put(x, y, 0);
-  spider.away = hidden ? 1 : 0;
-  if (!reduced.matches && scrollY < heroH * 0.3) {
-    // The first word goes in letter by letter, and she's the one doing it.
-    intro = true;
-    Object.assign(words[now], { from: 0, to: 0, speed: 0.42 });
-  }
-}
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
-  paint = null;
-  root.classList.remove('gl');
+  night = null;
+  starting++;
+  root.classList.remove('drawn');
 });
 canvas.addEventListener('webglcontextrestored', start);
+// Whenever the page has moved anything, build it again.
 let settle = 0;
-new ResizeObserver(() => {
-  if (!paint || (root.clientWidth === vw && canvas.clientHeight === vh && hero.offsetHeight === heroH && root.scrollHeight === pageH)) return;
-  pageH = root.scrollHeight;
+const watch = new ResizeObserver(rebuild);
+for (const el of [document.body, $('main'), ...places.map((it) => it.el)]) watch.observe(el);
+addEventListener('resize', rebuild);
+function rebuild() {
   clearTimeout(settle);
-  settle = setTimeout(() => paint && layout(), 60);
-}).observe(document.body);
-let pageH = root.scrollHeight;
-document.fonts?.ready.then(() => paint && layout());
+  settle = setTimeout(() => night && !launching && layout(), 60);
+}
+document.fonts?.ready.then(() => night && layout());
 requestAnimationFrame(frame);

@@ -1,193 +1,100 @@
-// Lettering for words strung up in the web: 1930s letters, low in the waist, wide where they're round and narrow
-// where they're square, each stroke made of parallel wires. Pure functions: nothing here draws.
+// The letters the site's name is made of: Chakra Petch Bold, by Cadson Demak (fonts/LICENSE.txt has its licence), as
+// outlines. Only the ones it needs (and 404's). build.mjs draws the flat page's name with these too.
+//
+// A letter is a list of outlines, one unit from the baseline to the top, y down: "M x y", then "L x y" lines and "Q"
+// curves. An outline inside another is a hole.
 
-// [width, strokes] in a box one unit tall. "M x y" starts a stroke, "L x y" is a line, "C ax ay bx by x y" a curve.
-const LETTERS = {
-  A: [0.72, 'M0 1 L.36 0 L.72 1 M.11 .7 L.61 .7'],
-  B: [0.52, 'M0 .6 L.22 .6 C.42 .6 .5 .46 .5 .3 C.5 .14 .42 0 .22 0 L0 0 L0 1 L.22 1 C.42 1 .52 .93 .52 .8 C.52 .67 .42 .6 .22 .6'],
-  C: [0.84, 'M.84 .18 C.75 .07 .62 0 .47 0 C.21 0 0 .22 0 .5 C0 .78 .21 1 .47 1 C.62 1 .75 .93 .84 .82'],
-  D: [0.78, 'M0 0 L.3 0 C.6 0 .78 .2 .78 .5 C.78 .8 .6 1 .3 1 L0 1 L0 0'],
-  E: [0.46, 'M.46 0 L0 0 L0 1 L.46 1 M0 .6 L.38 .6'],
-  F: [0.46, 'M.46 0 L0 0 L0 1 M0 .6 L.38 .6'],
-  G: [0.84, 'M.82 .16 C.73 .06 .61 0 .47 0 C.21 0 0 .22 0 .5 C0 .78 .21 1 .47 1 C.7 1 .84 .84 .84 .6 L.5 .6'],
-  H: [0.66, 'M0 0 L0 1 M.66 0 L.66 1 M0 .6 L.66 .6'],
-  I: [0.02, 'M.01 0 L.01 1'],
-  J: [0.4, 'M.4 0 L.4 .74 C.4 .92 .31 1 .18 1 C.09 1 .03 .97 0 .92'],
-  K: [0.56, 'M0 0 L0 1 M.54 0 L0 .66 M.15 .48 L.56 1'],
-  L: [0.44, 'M0 0 L0 1 L.44 1'],
-  M: [0.94, 'M0 1 L.1 0 L.47 .8 L.84 0 L.94 1'],
-  N: [0.68, 'M0 1 L0 0 L.68 1 L.68 0'],
-  O: [0.94, 'M.47 0 C.73 0 .94 .22 .94 .5 C.94 .78 .73 1 .47 1 C.21 1 0 .78 0 .5 C0 .22 .21 0 .47 0'],
-  P: [0.52, 'M0 1 L0 0 L.22 0 C.42 0 .52 .14 .52 .3 C.52 .46 .42 .6 .22 .6 L0 .6'],
-  Q: [0.94, 'M.47 0 C.73 0 .94 .22 .94 .5 C.94 .78 .73 1 .47 1 C.21 1 0 .78 0 .5 C0 .22 .21 0 .47 0 M.54 .68 L.94 1.04'],
-  R: [0.54, 'M0 1 L0 0 L.22 0 C.42 0 .52 .14 .52 .3 C.52 .46 .42 .6 .22 .6 L0 .6 M.22 .6 L.54 1'],
-  S: [0.52, 'M.5 .13 C.45 .05 .37 0 .27 0 C.12 0 .02 .1 .02 .25 C.02 .62 .52 .44 .52 .75 C.52 .9 .41 1 .26 1 C.14 1 .05 .95 0 .86'],
-  T: [0.62, 'M0 0 L.62 0 M.31 0 L.31 1'],
-  U: [0.66, 'M0 0 L0 .66 C0 .88 .13 1 .33 1 C.53 1 .66 .88 .66 .66 L.66 0'],
-  V: [0.7, 'M0 0 L.35 1 L.7 0'],
-  W: [1.02, 'M0 0 L.25 1 L.51 .2 L.77 1 L1.02 0'],
-  X: [0.62, 'M0 0 L.62 1 M.6 0 L.02 1'],
-  Y: [0.64, 'M0 0 L.32 .6 L.64 0 M.32 .6 L.32 1'],
-  Z: [0.58, 'M.02 0 L.58 0 L0 1 L.58 1'],
-  0: [0.6, 'M.3 0 C.5 0 .6 .2 .6 .5 C.6 .8 .5 1 .3 1 C.1 1 0 .8 0 .5 C0 .2 .1 0 .3 0'],
-  1: [0.18, 'M0 .16 L.16 0 L.16 1'],
-  2: [0.54, 'M.02 .22 C.05 .08 .14 0 .27 0 C.42 0 .52 .1 .52 .25 C.52 .5 .2 .68 0 1 L.54 1'],
-  3: [0.53, 'M.02 .12 C.08 .04 .16 0 .25 0 C.4 0 .48 .08 .48 .2 C.48 .33 .38 .4 .2 .4 C.42 .4 .53 .52 .53 .69 C.53 .88 .41 1 .24 1 C.13 1 .05 .96 0 .88'],
-  4: [0.62, 'M.44 1 L.44 0 L0 .7 L.62 .7'],
-  5: [0.53, 'M.48 0 L.08 0 L.04 .42 C.1 .37 .17 .35 .25 .35 C.42 .35 .53 .48 .53 .66 C.53 .87 .41 1 .24 1 C.13 1 .05 .96 0 .88'],
-  6: [0.56, 'M.42 .02 C.16 .12 0 .38 0 .66 C0 .87 .11 1 .28 1 C.45 1 .56 .87 .56 .68 C.56 .5 .45 .38 .28 .38 C.14 .38 .04 .47 .01 .6'],
-  7: [0.54, 'M0 0 L.54 0 L.16 1'],
-  8: [0.56, 'M.28 .42 C.14 .42 .06 .33 .06 .21 C.06 .08 .15 0 .28 0 C.41 0 .5 .08 .5 .21 C.5 .33 .42 .42 .28 .42 C.1 .42 0 .54 0 .7 C0 .88 .11 1 .28 1 C.45 1 .56 .88 .56 .7 C.56 .54 .46 .42 .28 .42'],
-  9: [0.56, 'M.14 .98 C.4 .88 .56 .62 .56 .34 C.56 .13 .45 0 .28 0 C.11 0 0 .13 0 .32 C0 .5 .11 .62 .28 .62 C.42 .62 .52 .53 .55 .4'],
-  '-': [0.3, 'M0 .6 L.3 .6'],
-  '&': [0.7, 'M.7 1 L.14 .3 C.04 .16 .12 0 .28 0 C.44 0 .5 .16 .38 .28 L.1 .56 C-.08 .76 .04 1 .28 1 C.5 1 .62 .82 .66 .6'],
-  '!': [0.02, 'M.01 0 L.01 .7 M.01 .94 L.01 1'],
-  '?': [0.5, 'M0 .2 C.02 .07 .12 0 .25 0 C.4 0 .5 .1 .5 .25 C.5 .44 .26 .46 .26 .7 M.26 .94 L.26 1'],
-  '.': [0.02, 'M.01 .94 L.01 1'],
-  ':': [0.02, 'M.01 .5 L.01 .56 M.01 .94 L.01 1'],
-  "'": [0.02, 'M.01 0 L.01 .16'],
-};
-const GAP = 0.25, SPACE = 0.4, LEADING = 1.36;
-const BAND = 0.115; // how wide a stroke is, for letters one unit tall
-
-export function random(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** One letter's strokes as polylines. */
-function strokes(d) {
+/** An outline as points. Curves become short straight pieces. */
+function outline(d) {
   const out = [];
-  let line = null, x = 0, y = 0;
-  for (const [, op, args] of d.matchAll(/([MLC])([^MLC]*)/g)) {
+  for (const [, op, args] of d.matchAll(/([MLQ])([^MLQ]*)/g)) {
     const n = args.trim().split(/\s+/).map(Number);
-    if (op === 'M') out.push((line = [[n[0], n[1]]]));
-    else if (op === 'L') line.push([n[0], n[1]]);
+    if (op !== 'Q') out.push([n[0], n[1]]);
     else {
-      for (let i = 1; i <= 9; i++) {
-        const t = i / 9, u = 1 - t, [a, b, c, e] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
-        line.push([a * x + b * n[0] + c * n[2] + e * n[4], a * y + b * n[1] + c * n[3] + e * n[5]]);
+      const [x, y] = out[out.length - 1];
+      for (let i = 1; i <= 4; i++) {
+        const t = i / 4, u = 1 - t;
+        out.push([u * u * x + 2 * u * t * n[0] + t * t * n[2], u * u * y + 2 * u * t * n[1] + t * t * n[3]]);
       }
     }
-    [x, y] = line[line.length - 1];
   }
-  return out;
+  const same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 2e-3;
+  return out.filter((p, i) => !same(p, out[(i + 1) % out.length]));
+}
+/** Where its ink starts and ends, how far on the next letter goes, and its outlines (moved to start at 0). */
+const glyph = (from, to, step, ...paths) => ({ from, w: to - from, after: step - to, loops: paths.map((p) => outline(p).map(([x, y]) => [x - from, y])) });
+const LETTERS = {
+  I: glyph(0.1, 0.294, 0.394, 'M.1 0 L.294 0 L.294 1 L.1 1'),
+  N: glyph(0.093, 0.903, 0.996, 'M.093 0 L.267 0 L.713 .679 L.716 .679 L.716 0 L.903 0 L.903 1 L.729 1 L.283 .323 L.28 .323 L.28 1 L.093 1'),
+  T: glyph(0.021, 0.813, 0.834, 'M.32 .164 L.021 .164 L.021 0 L.813 0 L.813 .164 L.514 .164 L.514 1 L.32 1'),
+  E: glyph(0.093, 0.816, 0.866, 'M.093 0 L.816 0 L.816 .164 L.287 .164 L.287 .417 L.774 .417 L.774 .579 L.287 .579 L.287 .836 L.816 .836 L.816 1 L.093 1'),
+  R: glyph(0.093, 0.879, 0.964, 'M.879 .669 L.879 1 L.684 1 L.684 .713 L.599 .617 L.287 .617 L.287 1 L.093 1 L.093 0 L.72 0 L.873 .154 L.873 .457 L.776 .556', 'M.287 .457 L.631 .457 L.681 .407 L.681 .213 L.631 .163 L.287 .163'),
+  W: glyph(0.036, 1.22, 1.256, 'M.036 0 L.231 0 L.353 .706 L.359 .706 L.557 0 L.703 0 L.897 .706 L.903 .706 L1.024 0 L1.22 0 L1.013 1 L.831 1 L.633 .297 L.627 .297 L.424 1 L.243 1'),
+  B: glyph(0.093, 0.907, 0.957, 'M.093 0 L.72 0 L.863 .143 L.863 .423 L.806 .481 L.907 .584 L.907 .846 L.753 1 L.093 1', 'M.62 .419 L.671 .367 L.671 .213 L.621 .163 L.283 .163 L.283 .419', 'M.654 .837 L.716 .776 L.716 .636 L.654 .574 L.283 .574 L.283 .837'),
+  S: glyph(0.071, 0.846, 0.91, 'M.071 .846 L.071 .703 L.263 .703 L.263 .787 L.31 .834 L.606 .834 L.654 .786 L.654 .62 L.607 .573 L.229 .573 L.074 .419 L.074 .154 L.229 0 L.68 0 L.834 .154 L.834 .299 L.643 .299 L.643 .213 L.596 .166 L.313 .166 L.266 .213 L.266 .36 L.313 .407 L.691 .407 L.846 .561 L.846 .843 L.689 1 L.226 1'),
+  4: glyph(0.014, 0.813, 0.827, 'M.497 .814 L.014 .814 L.014 .619 L.459 0 L.691 0 L.691 .649 L.813 .649 L.813 .814 L.691 .814 L.691 1 L.497 1', 'M.506 .654 L.506 .217 L.5 .217 L.204 .634 L.204 .654'),
+  0: glyph(0.079, 0.853, 0.931, 'M.079 .834 L.079 .166 L.244 0 L.687 0 L.853 .166 L.853 .834 L.687 1 L.244 1', 'M.596 .834 L.659 .771 L.659 .229 L.596 .166 L.336 .166 L.273 .229 L.273 .771 L.336 .834'),
+};
+const APART = 0.045; // more room between letters: each is its own steel tray
+
+/**
+ * Set a word to fill a width of 1. Returns { height, letters: [{ size, x, y, w, loops }] }, in that unit but for the
+ * outlines: those are in the letter's own.
+ */
+export function cast(word) {
+  const set = [...word].map((c) => LETTERS[c]), letters = [];
+  const height = 1 / set.reduce((w, l, i) => w + l.w + (i ? l.from + set[i - 1].after + APART : 0), 0);
+  let x = 0;
+  for (const [i, { w, from, after, loops }] of set.entries()) {
+    if (i) x += (from + APART) * height;
+    letters.push({ size: height, x, y: 0, w: w * height, loops });
+    x += (w + after) * height;
+  }
+  return { height, letters };
 }
 
 /**
- * The line running beside a stroke at `off`, square where it turns, and cut level with the top and bottom of the
- * letter so sharp corners end flat instead of running to a needle.
+ * How far every point round a set word is from its outlines: less than 0 inside. A grid of w by h points that starts
+ * at x0, y0, in letter heights, as [distance, the same with its corners eased, which letter is nearest, 0] each.
  */
-function beside(p, off, top, bottom) {
-  const n = p.length, closed = Math.hypot(p[0][0] - p[n - 1][0], p[0][1] - p[n - 1][1]) < 1e-6;
-  const side = [];
-  for (let i = 0; i < n - 1; i++) {
-    const dx = p[i + 1][0] - p[i][0], dy = p[i + 1][1] - p[i][1], len = Math.hypot(dx, dy) || 1;
-    side.push([-dy / len, dx / len]);
-  }
-  const line = p.map(([x, y], i) => {
-    const a = side[i - 1] ?? (closed ? side[n - 2] : side[0]), b = side[i] ?? (closed ? side[0] : side[n - 2]);
-    const mx = a[0] + b[0], my = a[1] + b[1], m = Math.hypot(mx, my) || 1;
-    const k = off / Math.max(0.14, (mx * a[0] + my * a[1]) / m);
-    return [x + (mx / m) * k, y + (my / m) * k];
-  });
-  const out = [];
-  line.forEach((q, i) => {
-    const o = line[i - 1];
-    if (o) {
-      const cuts = [top, bottom].filter((c) => (o[1] - c) * (q[1] - c) < 0).map((c) => (c - o[1]) / (q[1] - o[1])).sort((a, b) => a - b);
-      for (const t of cuts) out.push([o[0] + (q[0] - o[0]) * t, o[1] + (q[1] - o[1]) * t]);
-    }
-    out.push([q[0], Math.max(top, Math.min(bottom, q[1]))]);
-  });
-  return out;
-}
-
-const known = (text) => [...text.toUpperCase().normalize('NFD')].filter((c) => c === ' ' || LETTERS[c]).join('').trim();
-const lineWidth = (text) => [...text].reduce((w, c) => w + (c === ' ' ? SPACE : LETTERS[c][0] + GAP), BAND - GAP);
-
-/** Every way to set the words on up to `max` lines. A "|" in the text is a break to use only when splitting. */
-function settings(text, max) {
-  const words = known(text.replace(/\|/g, ' ')).split(/\s+/).filter(Boolean);
-  const whole = [known(text.replace(/\|/g, ''))];
-  const out = text.includes('|') ? [whole] : [];
-  const cut = (from, lines) => {
-    if (from === words.length) out.push(lines);
-    else if (lines.length < max) for (let to = from + 1; to <= words.length; to++) cut(to, [...lines, words.slice(from, to).join(' ')]);
-  };
-  cut(0, []);
-  return text.includes('|') ? out.filter((l) => l === whole || l.length > 1) : out;
-}
-
-/** The setting that makes the letters biggest inside w x h: { size, lines }. */
-export function fit(text, w, h, maxLines = 3) {
-  let best = { size: 0, lines: [''] };
-  for (const lines of settings(text, maxLines)) {
-    const size = Math.min(w / Math.max(...lines.map(lineWidth), 0.5), h / (1 + BAND + (lines.length - 1) * LEADING));
-    if (size > best.size) best = { size, lines };
-  }
-  return best;
-}
-
-/**
- * A word in wire: { points: [x, y, birth, ...], links: [a, b, glows, ...], size, wire, box }. `birth` runs 0 to 1 from the
- * first letter to the last, so the word can be strung (and taken down) in order; one wire in each stroke `glows` for the rest; `wire` is how
- * thick to draw it.
- */
-export function weave(text, cx, cy, w, h, { maxLines = 3, maxSize = Infinity, step = 13 } = {}) {
-  const set = fit(text, w, h, maxLines);
-  const size = Math.min(set.size, maxSize);
-  const count = size > 62 ? 4 : 3, band = BAND * size, points = [], links = [];
-  const total = set.lines.join('').replace(/ /g, '').length;
-  let letter = 0, half = 0;
-  set.lines.forEach((line, row) => {
-    const width = lineWidth(line) * size;
-    half = Math.max(half, width / 2);
-    let x = cx - width / 2 + band / 2;
-    const top = cy + ((row - (set.lines.length - 1) / 2) * LEADING - 0.5) * size;
-    for (const c of line) {
-      if (c === ' ') {
-        x += SPACE * size;
-        continue;
-      }
-      const parts = strokes(LETTERS[c][1]).map((s) => s.map(([px, py]) => [x + px * size, top + py * size]));
-      const long = (p) => p.reduce((sum, q, i) => sum + (i ? Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), 0);
-      const all = parts.reduce((sum, p) => sum + long(p), 0);
-      let done = 0;
-      for (const p of parts) {
-        const mine = long(p);
-        for (let k = 0; k < count; k++) {
-          const wire = beside(p, (k / (count - 1) - 0.5) * band, top - band / 2, top + size + band / 2);
-          const length = long(wire) || 1;
-          let last = -1, at = 0;
-          const add = (px, py) => {
-            points.push(px, py, (letter + (done + (at / length) * mine) / all) / total);
-            const id = points.length / 3 - 1;
-            if (last >= 0) links.push(last, id, k === count >> 1 ? 1 : 0);
-            last = id;
-          };
-          add(...wire[0]);
-          for (let i = 1; i < wire.length; i++) {
-            const [ax, ay] = wire[i - 1], [bx, by] = wire[i], len = Math.hypot(bx - ax, by - ay);
-            if (len < 0.3) continue;
-            const n = Math.max(1, Math.round(len / step)), from = at;
-            for (let j = 1; j <= n; j++) {
-              at = from + (len * j) / n;
-              add(ax + ((bx - ax) * j) / n, ay + ((by - ay) * j) / n);
-            }
-          }
+export function field(letters, size, { x0, y0, w, h, step }) {
+  const sharp = new Float32Array(w * h).fill(9), which = new Float32Array(w * h);
+  letters.forEach((l, k) => {
+    const left = l.x / size - x0, top = l.y / size - y0, wide = l.w / size;
+    const edges = l.loops.flatMap((loop) => loop.map((p, i) => [...p, ...loop[(i + 1) % loop.length]]));
+    const from = Math.max(0, Math.floor((left - 0.5) / step)), to = Math.min(w, Math.ceil((left + wide + 0.5) / step));
+    const up = Math.max(0, Math.floor((top - 0.6) / step)), down = Math.min(h, Math.ceil((top + 1.6) / step));
+    for (let j = up; j < down; j++) {
+      for (let i = from; i < to; i++) {
+        const x = (i + 0.5) * step - left, y = (j + 0.5) * step - top;
+        let near = 81, inside = false;
+        for (const [ax, ay, bx, by] of edges) {
+          const ex = bx - ax, ey = by - ay, px = x - ax, py = y - ay;
+          const t = Math.max(0, Math.min(1, (px * ex + py * ey) / (ex * ex + ey * ey))), dx = px - ex * t, dy = py - ey * t;
+          near = Math.min(near, dx * dx + dy * dy);
+          if (ay > y !== by > y && x < (ex * (y - ay)) / ey + ax) inside = !inside;
         }
-        done += mine;
+        const d = inside ? -Math.sqrt(near) : Math.sqrt(near), at = j * w + i;
+        if (d < sharp[at]) [sharp[at], which[at]] = [d, k];
       }
-      letter++;
-      x += (LETTERS[c][0] + GAP) * size;
     }
   });
-  const tall = ((set.lines.length - 1) * LEADING + 1 + BAND) * size;
-  return { points, links, size, wire: (band / (count - 1)) * 0.52, box: [cx, cy, half, tall / 2] };
+  // Bent glass doesn't turn corners sharply.
+  const r = Math.max(1, Math.round(0.026 / step)), pass = (src, across, by) => {
+    const out = new Float32Array(w * h), run = 2 * r + 1;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      let sum = 0;
+      for (let k = -r; k <= r; k++) {
+        const n = Math.max(0, Math.min(across - 1, (by === 1 ? i : j) + k));
+        sum += src[by === 1 ? j * w + n : n * w + i];
+      }
+      out[j * w + i] = sum / run;
+    }
+    return out;
+  };
+  let eased = sharp;
+  for (let k = 0; k < 2; k++) eased = pass(pass(eased, w, 1), h, w);
+  const out = new Float32Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) out.set([sharp[i], eased[i], which[i], 0], i * 4);
+  return out;
 }

@@ -1,9 +1,10 @@
-Copyright (c) 2011, Cyreal (www.cyreal.org),
-with Reserved Font Name "Federo".
+The type in this folder, and the outlines in ../letters.js:
+
+Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
-http://scripts.sil.org/OFL
+https://scripts.sil.org/OFL
 
 
 -----------------------------------------------------------

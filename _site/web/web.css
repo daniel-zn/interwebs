@@ -1,204 +1,95 @@
-/* The landing page: a brass web over a 1939 city of the future. web.js draws the scene on #web; everything here sits
-   on top of it. */
-@font-face { font-family: Federo; src: url(fonts/federo.woff2) format('woff2'); font-display: swap; }
+/* The landing page: the site's name, and a screenful for each place on it. This is the whole page, flat; web.js builds
+   the same thing in relief behind it (.drawn), and the words stay as they are here. */
+@font-face { font-family: 'Chakra Petch'; src: url(fonts/chakra-petch-500.woff2) format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'Chakra Petch'; src: url(fonts/chakra-petch-700.woff2) format('woff2'); font-weight: 700; font-display: swap; }
 
 :root {
-  --night: #08212a; /* the top of the sky; web.js fades from it to --deep on the way down the page */
-  --deep: #05151b;
-  --ivory: #fff1cf;
-  --soft: #d3cfae;
-  --gold: #f4b651;
-  --side: max(20px, 4vw, env(safe-area-inset-left), env(safe-area-inset-right));
-  --line: 104px;    /* the column the lines run down */
-  --wide: 1240px;
+  --night: #0c1012; /* what's behind the clock on a phone, and where web.js fades to */
+  --ink: #eef1f1;
+  --dim: #a3aeb2;
+  --neon: #ff6a3d;
+  --side: max(18px, 3.6vw, env(safe-area-inset-left), env(safe-area-inset-right));
+  /* The name's width, and all the room it takes up: the first place gets the rest of the first screen. */
+  --sign: min(58vw, 98svh, 1240px);
+  --head: max(26px, 3.4svh, env(safe-area-inset-top));
+  --under: clamp(26px, 4.2svh, 48px);
+  --above: calc(var(--head) + var(--sign) * 0.1214 + var(--under));
+  --ledge: clamp(62px, 12.5svh, 132px); /* the ground in front of a screen */
   color-scheme: dark;
 }
 *, *::before, *::after { box-sizing: border-box; touch-action: manipulation; }
-html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
-
-/* No background on html and no theme-color: Safari fills the strip behind the clock with the body's colour,
-   and the painted sky fades to exactly that at its top edge. */
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+/* Come to rest with a place filling the window, if one can. */
+@media (min-height: 600px) { html { scroll-snap-type: y proximity; } }
+/* No background on html and no theme-color: Safari fills the strip behind the clock with the body's colour. */
 body {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100lvh;
   margin: 0;
   background: var(--night);
-  color: var(--ivory);
-  font: 19px/1.42 Federo, 'Gill Sans', 'Gill Sans Nova', Optima, Candara, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  text-shadow: 0 1px 1px rgb(3 16 21 / 0.8), 0 0 12px rgb(3 16 21 / 0.7);
+  color: var(--ink);
+  font: 500 18px/1.38 'Chakra Petch', 'Eurostile', 'Bahnschrift', 'DIN Alternate', sans-serif;
   overflow-x: clip;
 }
-a { color: inherit; }
-/* Taller than the view, to reach behind Safari's toolbar. */
-#web { position: fixed; top: 0; left: 0; width: 100%; height: calc(100lvh + 120px); pointer-events: none; opacity: 0; transition: opacity 0.7s; }
-.drawn #web { opacity: 1; }
-.bar, main, footer { position: relative; transition: opacity 0.25s; }
-.launching :is(.bar, main, footer) { opacity: 0; pointer-events: none; }
+a { color: inherit; text-decoration-thickness: 0.07em; text-underline-offset: 0.2em; }
+p, h1, h2 { margin: 0; }
+#night { position: absolute; top: 0; left: 0; opacity: 0; transition: opacity 0.6s; pointer-events: none; }
+.drawn #night { opacity: 1; }
+.stage { position: absolute; inset: 0; overflow: clip; }
+.top, main { position: relative; padding-inline: var(--side); transition: opacity 0.25s; }
+.launching :is(.top, main) { opacity: 0; pointer-events: none; }
 
-/* ------------------------------------------------------------------ menu */
-.bar {
-  position: absolute;
-  z-index: 2;
-  inset: 0 0 auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0 24px;
-  max-width: calc(var(--wide) + 2 * var(--side));
-  margin: 0 auto;
-  padding: max(10px, env(safe-area-inset-top)) var(--side) 0;
-}
-.bar a, .switches button, footer a {
-  display: inline-block;
-  padding: 10px 0;
-  font-size: 21px;
-  text-decoration: none;
-  background: linear-gradient(currentcolor, currentcolor) 0 calc(100% - 9px) / 0 1px no-repeat;
-  transition: background-size 0.25s;
-}
-.bar a:hover, .switches button:hover, footer a { background-size: 100% 1px; }
-.bar .mark { font-size: 25px; }
-.bar nav { display: flex; gap: clamp(18px, 2.6vw, 38px); }
+.top { display: grid; grid-template-columns: var(--sign) minmax(0, 1fr) auto; column-gap: clamp(28px, 4vw, 72px); min-height: var(--above); padding-block: var(--head) 14px; }
+h1 { align-self: start; line-height: 0; }
+h1 svg { display: block; width: 100%; height: auto; fill: none; stroke: var(--neon); stroke-width: 0.0026; overflow: visible; transition: opacity 0.6s; }
+.drawn h1 svg { opacity: 0; }
+.about { align-self: start; margin-top: -0.35em; line-height: 1.32; }
+.about p { max-width: 30ch; color: var(--dim); text-wrap: balance; }
+.place-list { display: flex; flex-wrap: wrap; gap: 2px 1.4em; margin-top: 0.45em; }
+/* For the sound of the rain, so only when there's rain. */
+#sound { visibility: hidden; width: 44px; height: 44px; margin: -12px -10px 0 0; padding: 10px; border: 0; background: none; color: inherit; cursor: pointer; }
+.drawn #sound { visibility: visible; }
+#sound svg { display: block; fill: currentColor; }
+#sound :is(.on, .off) { fill: none; stroke: currentColor; stroke-width: 2; }
+#sound[aria-pressed='true'] .off, #sound[aria-pressed='false'] .on { display: none; }
 
-/* ------------------------------------------------------------------ the web */
-.hero { position: relative; height: 100vh; height: 100svh; min-height: 620px; overflow: clip; }
-h1 { position: absolute; inset: 24% 0 auto; margin: 0; text-align: center; font-size: clamp(56px, 13vw, 190px); font-weight: 400; line-height: 1; }
-.gl h1 { opacity: 0; }
-.lamps { list-style: none; margin: 0; padding: 0; }
-html:not(.gl) .lamps { display: none; }
-.lamp {
-  position: absolute;
-  width: calc(var(--r) * 2);
-  height: calc(var(--r) * 2);
-  translate: -50% -50%;
-  border-radius: 50%;
-  text-decoration: none;
-}
-/* Small lamps get a fingertip's worth of room. */
-.lamp.small::before { content: ''; position: absolute; inset: min(0px, calc(var(--r) - 24px)); border-radius: 50%; }
-.lamp.small .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.lamp.place .name {
-  position: absolute;
-  top: calc(var(--r) * 2.42 + 2px);
-  left: 50%;
-  translate: -50%;
-  width: max-content;
-  max-width: var(--room, 46vw);
-  text-align: center;
-  padding: 3px 14px 4px;
-  border: 3px double var(--gold);
-  background: var(--night);
-  text-shadow: none;
-  font-size: clamp(18px, 1.6vw, 23px);
-  line-height: 1.12;
-}
-.lamp small { display: block; font-size: max(15px, 0.74em); color: var(--gold); }
-.lamp:focus-visible, .row:focus-visible .slot { outline: 2px solid var(--gold); outline-offset: 5px; border-radius: 50%; }
-.row:focus-visible { outline: none; }
-:is(.bar a, button, footer a, .lost a):focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+/* ------------------------------------------------------------------ places */
+.place { display: flex; flex-direction: column; height: 100svh; min-height: 470px; padding: clamp(34px, 6svh, 66px) 0 var(--ledge); text-decoration: none; scroll-snap-align: end; }
+.place:first-child { height: calc(100svh - var(--above)); min-height: 400px; padding-top: 0; }
+.words { display: flex; align-items: end; justify-content: space-between; gap: 6px clamp(28px, 5vw, 96px); margin-bottom: clamp(12px, 2svh, 20px); }
+h2 { flex: none; font-size: clamp(40px, min(5.4vw, 9.4svh), 92px); font-weight: 700; line-height: 0.92; letter-spacing: -0.022em; }
+.words p { max-width: 62ch; color: var(--dim); text-wrap: pretty; }
+.words i { font-style: normal; transition: color 0.3s; }
+.words i.on { color: var(--ink); }
+.screen { display: block; flex: 1; min-height: 0; overflow: hidden; }
+.screen img { display: block; width: 100%; height: 100%; object-fit: cover; transition: opacity 0.6s; }
+.drawn .screen img { opacity: 0; }
+.place:is(:hover, .hot) h2 { text-decoration: underline; text-decoration-thickness: 0.06em; text-underline-offset: 0.12em; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-offset: 6px; }
+.place:focus-visible { outline: 0; }
+.place:focus-visible .screen { outline: 3px solid var(--ink); outline-offset: 4px; }
 
-.foot {
-  position: absolute;
-  inset: auto 0 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  max-width: calc(var(--wide) + 2 * var(--side));
-  margin: 0 auto;
-  padding: 0 var(--side) max(16px, env(safe-area-inset-bottom));
-  pointer-events: none;
+@media (max-width: 1179px) {
+  :root { --sign: min(52vw, 98svh); }
+  body { font-size: 16px; }
 }
-.foot > * { pointer-events: auto; }
-.foot p { margin: 0; padding-left: var(--line); max-width: calc(30ch + var(--line)); min-height: 4.35em; display: flex; align-items: flex-end; line-height: 1.35; }
-.switches { display: flex; flex-direction: column; align-items: flex-end; }
-.switches button { padding: 8px 0; border: 0; color: inherit; font: inherit; font-size: 18px; text-shadow: inherit; background-color: transparent; cursor: pointer; }
-html:not(.gl) .switches { display: none; }
-
-/* ------------------------------------------------------------------ the index */
-.index { max-width: calc(var(--wide) + 2 * var(--side)); margin: 0 auto; padding: clamp(56px, 9vh, 110px) var(--side) 40px; }
-h2 { margin: 0 0 0.5em; padding-left: var(--line); max-width: calc(5.2em + var(--line)); font-size: clamp(42px, 4.5vw, 62px); font-weight: 400; line-height: 1.02; letter-spacing: -0.015em; }
-/* Three columns, so up to three lines: the arcade has two, and everything else shares the third. */
-.threads { --gap: clamp(24px, 3vw, 44px); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--gap); align-items: start; }
-#games { grid-column: span 2; }
-#games ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--gap); }
-/* Speed lines. */
-h2::after {
-  content: '';
-  display: block;
-  height: 13px;
-  margin-top: 0.32em;
-  background: linear-gradient(var(--gold), var(--gold)) 0 0 / 100% 3px, linear-gradient(var(--gold), var(--gold)) 0 6px / 72% 2px, linear-gradient(var(--gold), var(--gold)) 0 11px / 46% 1px;
-  background-repeat: no-repeat;
+@media (max-width: 899px) {
+  .words { display: block; }
+  .words p { margin-top: 8px; }
 }
-.thread { scroll-margin-top: 20px; }
-h3 { margin: 0; padding: 14px 0 6px var(--line); font-size: clamp(27px, 2.7vw, 36px); font-weight: 400; line-height: 1.1; color: var(--gold); }
-h3 + p { margin: 0 0 10px; padding-left: var(--line); color: var(--soft); }
-.thread ul { list-style: none; margin: 0; padding: 0; }
-.row { display: grid; grid-template-columns: var(--line) minmax(0, 1fr); align-items: center; padding: 15px 0; text-decoration: none; }
-.slot { display: block; width: 72px; height: 72px; border-radius: 50%; overflow: hidden; }
-.slot img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.gl .slot img { opacity: 0; }
-.row b { display: block; font-size: clamp(25px, 2.2vw, 31px); font-weight: 400; line-height: 1.15; }
-.row b span { background: linear-gradient(currentcolor, currentcolor) 0 97% / 0 1px no-repeat; transition: background-size 0.3s; }
-.row:hover b span, .row:focus-visible b span { background-size: 100% 1px; }
-.row .line { display: block; margin-top: 3px; max-width: 46ch; font-size: 18px; line-height: 1.38; color: var(--soft); }
-/* Places of their own have bigger lamps. */
-.row.big { padding: 18px 0 22px; }
-.row.big .slot { width: 96px; height: 96px; margin-left: -12px; }
-.row.big b { font-size: clamp(30px, 2.6vw, 38px); }
-.loose { --rope: 36px; margin: 34px 0 0; padding: 8px 0 8px var(--line); max-width: calc(30ch + var(--line)); color: var(--soft); }
-
-footer { max-width: calc(var(--wide) + 2 * var(--side)); margin: 0 auto; padding: 30px var(--side) max(34px, env(safe-area-inset-bottom)); }
-footer p { margin: 0; padding-left: var(--line); }
-footer a { padding: 8px 0; font-size: inherit; }
-
-@media (max-width: 1099px) {
-  .threads { grid-template-columns: minmax(0, 1fr); gap: 34px; }
-  #games { grid-column: auto; }
-}
-@media (max-width: 759px), (max-aspect-ratio: 95/100) {
-  :root { --line: 84px; }
-  body { font-size: 18px; }
-  .bar { column-gap: 12px; }
-  .bar a { font-size: clamp(17px, 4.8vw, 19px); }
-  .bar .mark { font-size: 23px; }
-  .bar nav { gap: clamp(13px, 4vw, 30px); }
-  h2 { max-width: none; }
-  .slot { width: 60px; height: 60px; }
-  .row.big .slot { width: 72px; height: 72px; margin-left: -6px; }
-  .loose { --rope: 30px; }
-  .row .line { font-size: 17px; }
-  #games ul { grid-template-columns: minmax(0, 1fr); }
-  .foot { flex-direction: column; align-items: stretch; gap: 0; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
-  .foot p { padding: 0; margin: 0 auto; max-width: 36ch; min-height: 4.05em; align-items: center; justify-content: center; text-align: center; font-size: 17px; }
-  .lamp.place .name { padding: 2px 7px 3px; font-size: clamp(16.5px, 4.6vw, 20px); }
-  .switches { flex-direction: row; justify-content: center; gap: 28px; }
-  .switches button { font-size: 17px; padding: 10px 0; }
+@media (max-width: 699px) {
+  :root { --sign: calc(100vw - 2 * var(--side)); --head: max(20px, env(safe-area-inset-top)); --under: 74px; --ledge: clamp(56px, 10svh, 84px); }
+  body { font-size: 16px; line-height: 1.34; }
+  .top { grid-template-columns: minmax(0, 1fr) auto; }
+  h1 { grid-column: 1 / -1; }
+  .about { margin-top: 15px; font-size: 14px; }
+  .about p { max-width: none; }
+  #sound { margin-top: 2px; }
+  /* The next place's name shows under the first one's ledge, so there's no need to list them. */
+  .place-list { display: none; }
+  .place:first-child { height: calc(100svh - var(--above) - 76px); min-height: 440px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  #web, .bar, main, footer, .bar a, .row b span { transition: none; }
+  #night, .top, main, h1 svg, .screen img { transition: none; }
 }
-
-/* ------------------------------------------------------------------ nothing at this address */
-.lost {
-  position: absolute;
-  bottom: 17%;
-  left: 50%;
-  translate: -50%;
-  width: max-content;
-  max-width: calc(100% - 2 * var(--side));
-  padding: 18px clamp(20px, 3vw, 44px) 12px;
-  border: 3px double var(--gold);
-  background: var(--night);
-  text-align: center;
-  text-shadow: none;
-}
-.lost p { margin: 0; font-size: clamp(22px, 2.4vw, 31px); line-height: 1.2; }
-.lost a { display: inline-block; padding: 10px 0; font-size: 21px; color: var(--gold); }
-
-/* Without WebGL: a still of the same scene. */
-html:not(.gl) body { background: var(--deep) url(still.jpg) center top / cover fixed no-repeat; }
-html:not(.gl) #web { display: none; }
-html:not(.gl) .index { background: linear-gradient(transparent, rgb(5 21 27 / 0.8) 120px); max-width: none; padding-inline: max(var(--side), (100vw - var(--wide)) / 2); }

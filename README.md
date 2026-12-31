@@ -4,17 +4,16 @@ Small web projects, served at **https://interwebs.danielzn.com**.
 
 | Address | What's there |
 | --- | --- |
-| [`/`](https://interwebs.danielzn.com/) | The landing page: an art deco city of the future with a brass spider's web strung over it, a lamp hanging from the web for every place on the site, and an index of everything below |
+| [`/`](https://interwebs.danielzn.com/) | The landing page: a concrete city face at night in the rain, the site's name in neon, and a building-sized screen for the arcade and for each thing that isn't a game |
 | [`/arcade/`](https://interwebs.danielzn.com/arcade/) | The pixel-art "select an experience" screen: a title card per game |
 | `/<folder>/` | Each project: `reentry-surf/` is served at [/reentry-surf](https://interwebs.danielzn.com/reentry-surf) |
 
 Both pages are generated at build time from the top-level folders that have an
 `index.html`. What a project says it is decides where it goes:
 
-- `interwebs:kind` is `Game`: a card in the arcade, and a small lamp on the web.
-- Any other kind (`Walk`, or whatever is next): a big lamp of its own on the web, and
-  a place in the index under its kind. `KINDS`
-  in `build.mjs` has each kind's heading; a new kind works without an entry.
+- `interwebs:kind` is `Game`: a card in the arcade, and its name beside the arcade's
+  on the landing page, whose screen shows its cover in turn.
+- Any other kind (`Walk`, or whatever is next): a screenful of its own on the landing page.
 
 Both work with the mouse, touch, arrow keys and Enter, or a gamepad (d-pad and A; B
 leaves the arcade).
@@ -30,12 +29,12 @@ leaves the arcade).
 
    | In the project's `index.html` | Used for |
    | --- | --- |
-   | `<title>` | its name (also what the web spells out in wire) |
-   | `<meta name="description" content="…">` | blurb (the landing page's index uses a game's first sentence) |
+   | `<title>` | its name |
+   | `<meta name="description" content="…">` | blurb (its first sentence is what the landing page says about it) |
    | `<meta name="interwebs:kind" content="Game">` | where it's listed, and a small label (default "Experience") |
    | `<meta name="interwebs:accent" content="#f3c252">` | card highlight colour (falls back to `theme-color`, then a palette colour) |
    | `<meta name="interwebs:order" content="1">` | sort order (lower first; otherwise alphabetical by title) |
-   | `cover.png` (or `.webp`, `.jpg`, `.svg`) next to `index.html` | its picture, 16:9: card art, and the view inside its lamp |
+   | `cover.png` (or `.webp`, `.jpg`, `.svg`) next to `index.html` | its picture, 16:9: card art, and what's on its screen on the landing page |
 
    Without a cover, it gets a generated pixel-art cover with the project's name.
    `npm run covers` captures `cover.png` for any project that lacks one. It grabs
@@ -71,8 +70,8 @@ background to match. No page sets `theme-color`, so Safari's
 bars stay see-through instead of solid. In the arcade the fixed layers
 (the starfield) reach down behind the toolbar and none has a solid
 background, so its own background runs behind the bars as you scroll. The landing
-page's canvas also reaches down behind the toolbar, and its top edge fades to
-exactly the page's colour, which darkens with it as you scroll. `npm run check`
+page's canvas scrolls with the page and reaches past both ends of the window, and at
+the top of the page it fades to exactly the page's colour. `npm run check`
 makes sure both pages and every game with a canvas do this.
 
 Dev-only files and folders at the top of a project are not published:
@@ -122,13 +121,18 @@ would otherwise watch as site files).
 - `build.mjs` copies each project into `dist/` and generates the landing page, the
   arcade, a 404 page, and placeholder covers.
 - `_site/arcade/` is the arcade's style, script and picture.
-- `_site/web/` is the landing page's, published at `/_web/`. No libraries:
-  `city.js` builds the skyline and its air traffic, `rig.js` the web and its physics
-  (waves on a network of threads), `letters.js` bends any title out of parallel wires,
-  `paint.js` draws it all with WebGL2, `spider.js` walks, `strings.js` makes the sound,
-  and `web.js` lays it out, moves the page's real links with the lamps, and handles
-  input. Without WebGL2 the page is a still picture and a list; with reduced motion
-  nothing moves by itself. The type is Federo (`fonts/LICENSE.txt`).
+- `_site/web/` is the landing page's, published at `/_web/`. It's an ordinary page that
+  works without its script (or WebGL2), flat. `web.js` measures where the page has put
+  everything, builds the same thing behind it, and runs what goes on there: the people,
+  what flies past, the lightning, the arcade's screen taking turns between its sign and
+  its games' covers. `night.js` draws it with WebGL2. The walls, screens and ledges are
+  flat, so one shader works out what each pixel sees and what that reflects; the sign is
+  felt out from its letters' distance field, which `letters.js` makes from their outlines.
+  Most of that is kept between frames: with the page still, only the wet ground, the rain
+  and the people are drawn again. `figures.js` draws the people's silhouettes, and
+  `sound.js` is the rain and thunder, off until asked for. No libraries; reduced motion
+  gets one still picture, and with nobody about for 90 seconds (or on a machine that can't
+  keep up) it all stops. The type is Chakra Petch (`fonts/LICENSE.txt`).
 - `wrangler.jsonc` configures a Cloudflare Worker with static assets from `dist/`,
   bound to `interwebs.danielzn.com`. Its `worker.js` only runs for mounted
   projects (see "Mounting another repo").
@@ -143,7 +147,7 @@ npx playwright-core install --only-shell chromium   # once, for check and covers
 npm run build                  # build dist/
 npm run check                  # build, then test the site in headless Chromium
 npm run covers                 # capture missing cover.png files
-npm run pictures               # recapture the landing page's and arcade's own pictures
+npm run pictures               # recapture the landing page's and arcade's own pictures (or some: -- sign card)
 npm run preview                # serve with wrangler at http://localhost:8787 (builds first)
 npx wrangler deploy --dry-run  # verify Worker packaging without deploying
 ```

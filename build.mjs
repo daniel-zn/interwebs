@@ -4,10 +4,10 @@
 // dist/<folder>/, so it is served at /<folder>/, without dev-only files (tests,
 // tooling, package manifests). Two pages lead to them:
 //
-//   /          the landing page, a spider's web (_site/web/): everything on the site
+//   /          the landing page, a street of screens at night (_site/web/): everything on the site
 //   /arcade/   the "select an experience" screen (_site/arcade/): a title card per game
 //
-// Games go in the arcade; anything else hangs on the web as a place of its own. Both
+// Games go in the arcade; anything else gets a screen of its own after it. Both
 // are generated from each project's index.html:
 //
 //   <title>                          card title
@@ -25,18 +25,12 @@ import { basename, join, relative, sep } from 'node:path';
 import { findMounts, findProjects, ROOT, sortProjects } from './scripts/lib.mjs';
 import { iconIco, iconPng, iconSvgDataUri } from './scripts/icons.mjs';
 import { pixelText } from './scripts/pixelfont.mjs';
+import { cast } from './_site/web/letters.js';
 
 const OUT = join(ROOT, 'dist');
 const SITE = 'interwebs.danielzn.com';
 const ARCADE = 'arcade', ARCADE_KIND = 'Game';
-const WEB_MODULES = ['city.js', 'letters.js', 'rig.js', 'paint.js', 'spider.js', 'strings.js'];
-
-// What each kind of loose idea is called on the landing page, and a line about it.
-// A kind that isn't here still works: it gets its own thread, named with an "s".
-const KINDS = {
-  Walk: ['Walks', 'Places to wander through in the first person.'],
-  Experience: ['Odds and ends', 'Ideas that aren’t anything else yet.'],
-};
+const WEB_MODULES = ['figures.js', 'letters.js', 'night.js', 'sound.js'];
 
 // Dev-only files and folders at the top of a project, skipped when copying it
 // (a project's own src/scripts/ or img/tools/ are published as normal).
@@ -99,7 +93,7 @@ function placeholderCover(project, accent) {
     const y = 50 + i * 14;
     return `<path d="${t.path}" transform="translate(${x + 1} ${y + 1}) scale(2)" fill="#07081a"/><path d="${t.path}" transform="translate(${x} ${y}) scale(2)" fill="#fff6d6"/>`;
   }).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W * 6}" height="${H * 6}" viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges">
 <rect width="${W}" height="${H}" fill="#0d1030"/>
 <path d="${stars}" fill="#8e97cf"/>
 <circle cx="${px}" cy="${py}" r="${r}" fill="${accent}" opacity=".85"/>
@@ -111,9 +105,9 @@ ${text}
 }
 
 /** The head both pages share. */
-const HEAD = ({ title, description, image }) => `  <meta charset="utf-8">
+const HEAD = ({ title, description, image, scheme }) => `  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="${scheme}">
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}">
   <meta property="og:title" content="${escapeHtml(title)}">
@@ -127,7 +121,7 @@ function arcadePage({ title, description, image, body }) {
   return `<!doctype html>
 <html lang="en">
 <head>
-${HEAD({ title, description, image })}
+${HEAD({ title, description, image, scheme: 'dark' })}
   <link rel="stylesheet" href="arcade.css">
 </head>
 <body>
@@ -141,28 +135,40 @@ ${body}
 `;
 }
 
-// Root paths, because the 404 page is served at any depth. The inline script keeps
-// the no-WebGL look from flashing up before web.js has run.
-function webPage({ title, description, menu, body, after = '' }) {
+const path = (loops) => loops.map((l) => `M${l.map(([x, y]) => `${+x.toFixed(4)} ${+y.toFixed(4)}`).join('L')}Z`).join('');
+
+/** A word in the site's own letters: the outline that web.js bends neon round. */
+const sign = (word) => {
+  const { height, letters } = cast(word);
+  return `<svg data-word="${word}" viewBox="0 0 1 ${+height.toFixed(4)}" aria-hidden="true"><path d="${letters.map((l) => path(l.loops.map((loop) => loop.map(([x, y]) => [l.x + x * l.size, l.y + y * l.size])))).join('')}"/></svg>`;
+};
+
+const SOUND = `
+    <button id="sound" type="button" aria-pressed="false" aria-label="Sound" title="Sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9z"/><path class="on" d="M16.500 8.500a5 5 0 0 1 0 7M19 5.500a9 9 0 0 1 0 13"/><path class="off" d="M16.500 9.500l5 5m0-5l-5 5"/></svg></button>`;
+
+// Root paths, because the 404 page is served at any depth.
+function webPage({ title, description, word, about, body }) {
   return `<!doctype html>
 <html lang="en">
 <head>
-${HEAD({ title, description, image: '/_web/card.jpg' })}
-  <link rel="preload" href="/_web/fonts/federo.woff2" as="font" type="font/woff2" crossorigin>
+${HEAD({ title, description, image: '/_web/card.jpg', scheme: 'dark' })}
+  <link rel="preload" href="/_web/fonts/chakra-petch-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/_web/fonts/chakra-petch-500.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/_web/web.css">
 ${WEB_MODULES.map((f) => `  <link rel="modulepreload" href="/_web/${f}">`).join('\n')}
-  <script>if (window.WebGL2RenderingContext) document.documentElement.classList.add('gl')</script>
 </head>
 <body>
-  <canvas id="web" aria-hidden="true"></canvas>
-  <header class="bar">
-    <a class="mark" href="/">interwebs</a>
-    <nav aria-label="Main">${menu.map(([href, text]) => `<a href="${href}">${escapeHtml(text)}</a>`).join(' ')}</nav>
+  <div class="stage" aria-hidden="true"><canvas id="night"></canvas></div>
+  <header class="top">
+    <h1 aria-label="${word.toLowerCase()}">${sign(word)}</h1>
+    <div class="about">
+${about}
+    </div>${SOUND}
   </header>
   <main>
 ${body}
   </main>
-${after}  <script type="module" src="/_web/web.js"></script>
+  <script type="module" src="/_web/web.js"></script>
 </body>
 </html>
 `;
@@ -246,81 +252,46 @@ ${cards.join('\n')}
   </footer>`,
 }));
 
-// ------------------------------------------------------------------ the web
-// The arcade and the loose ideas are places; the games also get small lamps of their own.
+// ------------------------------------------------------------------ the landing page
 const number = (n) => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'][n] ?? String(n);
-const arcade = {
-  slug: ARCADE, title: 'The arcade', word: 'Arcade', kind: `${number(games.length)} ${games.length === 1 ? 'game' : 'games'}`,
-  description: `${number(games.length)} small ${games.length === 1 ? 'game' : 'games'} behind one pixel menu.`, image: `/${ARCADE}/cover.png`,
-};
-const lamp = (p, type) => `        <li><a class="lamp ${type}" href="/${p.slug}/" data-id="${p.slug}"><span class="name">${escapeHtml(p.title)}${type === 'place' ? `<small>${escapeHtml(p.kind)}</small>` : ''}</span></a></li>`;
-// Games say only their first sentence here: the arcade has the rest.
-const brief = (text) => text.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? text;
-const row = (p, big) => `          <li><a class="row${big ? ' big' : ''}" href="/${p.slug}/" data-id="${p.slug}" data-word="${escapeHtml(p.word || p.title)}">
-            <span class="slot"><img src="${p.image}" alt="" width="96" height="96" decoding="async"></span>
-            <span><b><span>${escapeHtml(p.title)}</span></b><span class="line">${escapeHtml(big ? p.description : brief(p.description))}</span></span>
-          </a></li>`;
-// Loose ideas are grouped by kind, each kind on its own thread.
-const kinds = [...new Set(loose.map((p) => p.kind))].map((kind) => {
-  const [title, line] = KINDS[kind] ?? [`${kind}s`, ''];
-  return { id: title.toLowerCase().replace(/[^a-z0-9]+/g, '-'), title, line, list: loose.filter((p) => p.kind === kind) };
-});
-const thread = ({ id, title, line, list }) => `      <section class="thread" id="${id}">
-        <h3>${escapeHtml(title)}</h3>
-${line ? `        <p>${escapeHtml(line)}</p>\n` : ''}        <ul>
-${list.map((p) => row(p, true)).join('\n')}
-        </ul>
-      </section>`;
+const listOf = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/** What something is, in a line: the first sentence it says about itself, after its kind if it doesn't mention that. */
+function whatItIs({ kind, description }) {
+  const line = description.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? description;
+  if (line.toLowerCase().includes(kind.toLowerCase())) return line;
+  return `${/^[aeiou]/i.test(kind) ? 'An' : 'A'} ${kind.toLowerCase()}. ${line}`.trim();
+}
+const some = games.length > 12 ? [...games.slice(0, 11).map((p) => p.title), `${games.length - 11} more`] : games.map((p) => p.title);
+const places = [
+  {
+    slug: ARCADE, title: 'The arcade', image: `/${ARCADE}/sign.jpg`, more: games.map((p) => p.image),
+    line: `${number(games.length)} small ${games.length === 1 ? 'game' : 'games'}: ${listOf(some.map((name) => `<i>${escapeHtml(name)}</i>`))}.`,
+  },
+  ...loose.map((p) => ({ ...p, line: escapeHtml(whatItIs(p)) })),
+];
+const place = (p) => `    <a class="place" href="/${p.slug}/" data-id="${p.slug}"${p.more ? ` data-more="${escapeHtml(JSON.stringify(p.more))}"` : ''}>
+      <div class="words">
+        <h2>${escapeHtml(p.title)}</h2>
+        <p>${p.line}</p>
+      </div>
+      <span class="screen"><img src="${p.image}" alt="" decoding="async"></span>
+    </a>`;
+
 await writeFile(join(OUT, 'index.html'), webPage({
   title: 'interwebs',
-  description: 'Small games, walks and other ideas by Daniel, all caught in one web.',
-  menu: [[`/${ARCADE}/`, 'Arcade'], ...kinds.map((k) => [`#${k.id}`, k.title]), ['#everything', 'Everything']],
-  body: `    <section class="hero" aria-label="The web">
-      <h1 data-word="INTER|WEBS">interwebs</h1>
-      <ul class="lamps">
-${[arcade, ...loose.slice(0, 6)].map((p) => lamp(p, 'place')).join('\n')}
-${games.slice(0, 15 - Math.max(0, Math.min(6, loose.length) - 2)).map((p) => lamp(p, 'small')).join('\n')}
-      </ul>
-      <div class="foot">
-        <p id="caption">Small games, walks and other ideas by Daniel, all caught in one web. Brush the wires, or pick a lamp.</p>
-        <div class="switches">
-          <button id="sound" type="button" aria-pressed="false">Sound off</button>
-          <button id="spider" type="button">Hide the spider</button>
-        </div>
-      </div>
-    </section>
-    <section class="index" id="everything">
-      <h2>Everything it’s caught</h2>
-      <div class="threads">
-      <section class="thread" id="games" aria-label="The arcade">
-        <ul>
-${row(arcade, true)}
-${games.map((p) => row(p, false)).join('\n')}
-        </ul>
-      </section>
-      <div class="rest">
-${kinds.map(thread).join('\n')}
-        <p class="loose">This end is still loose. The next idea goes here.</p>
-      </div>
-      </div>
-    </section>`,
-  after: `  <footer>
-    <p>Made by Daniel, who is also at <a href="https://danielzn.com/">danielzn.com</a>. The spider is the webmaster.</p>
-  </footer>
-`,
+  description: 'Small games, walks and other ideas by Daniel.',
+  word: 'INTERWEBS',
+  about: `      <p>Small games, walks and other ideas by <a href="https://danielzn.com/">Daniel</a>.</p>
+      <nav class="place-list" aria-label="Places">${places.map((p) => `<a href="/${p.slug}/">${escapeHtml(p.title)}</a>`).join(' ')}</nav>`,
+  body: places.map(place).join('\n'),
 }));
-
 await writeFile(join(OUT, '404.html'), webPage({
-  title: 'Nothing caught here · interwebs',
+  title: 'Nothing here · interwebs',
   description: 'Nothing lives at this address.',
-  menu: [[`/${ARCADE}/`, 'Arcade'], ['/#everything', 'Everything']],
-  body: `    <section class="hero" aria-label="Not found">
-      <h1 data-word="404">404</h1>
-      <div class="lost">
-        <p id="caption">Nothing’s been caught at this address.</p>
-        <a href="/">Back to the web</a>
-      </div>
-    </section>`,
+  word: '404',
+  about: '      <p>There’s nothing at this address.</p>\n      <p><a href="/">Back to the front page</a></p>',
+  body: '',
 }));
 
 // Guard against publishing an HTML file from a project that links outside its folder.
