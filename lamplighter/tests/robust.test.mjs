@@ -7,6 +7,7 @@ import { gunzipSlowly } from '../src/inflate.js';
 import { stubborn } from '../src/models.js';
 import { SOURCES } from '../src/shaders.js';
 
+// Guards the models loading in browsers that have no DecompressionStream.
 test('gzip is unpacked right without the browser’s help', () => {
   const dir = new URL('../models/', import.meta.url);
   for (const f of readdirSync(dir).filter((f) => /\.bin$/.test(f) && !/-fine/.test(f))) {
@@ -20,6 +21,7 @@ test('gzip is unpacked right without the browser’s help', () => {
   }
 });
 
+// Guards against a cut-off or corrupt model hanging the loading screen.
 test('a damaged file is noticed instead of going on for ever', () => {
   const good = new Uint8Array(gzipSync(Buffer.from('a bridge, and another bridge, and another'.repeat(50))));
   assert.throws(() => gunzipSlowly(good.subarray(0, 40)));
@@ -29,6 +31,7 @@ test('a damaged file is noticed instead of going on for ever', () => {
   assert.throws(() => gunzipSlowly(bad));
 });
 
+// Guards a brief network failure being retried, and a lasting one being reported.
 test('what goes wrong is tried again, but not for ever', async () => {
   let n = 0;
   assert.equal(await stubborn(async (i) => { if (n++ < 2) throw new Error('no'); return i; }, [1, 1, 1]), 2);
@@ -37,6 +40,7 @@ test('what goes wrong is tried again, but not for ever', async () => {
   assert.equal(n, 3);
 });
 
+// Guards against shader maths that is undefined, and so black or NaN on some graphics cards.
 test('no shader leaves it to the graphics card what a number is', () => {
   for (const [name, [vs, fs]] of Object.entries(SOURCES)) {
     const code = `${vs}\n${fs}`.replace(/\/\/.*$/gm, '');
