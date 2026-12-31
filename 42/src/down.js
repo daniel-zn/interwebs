@@ -992,7 +992,7 @@ function station(k, S) {
   k.box(L, 1.45, 0.2, 0, 0.95, zb, 0x24463c, { mat: 'glaze' }).box(L, 0.10, 0.23, 0, 2.40, zb, 0x8a5a2c, { mat: 'glaze' }).box(L, 1.7, 0.2, 0, 2.50, zb, 0xb9ae92, { mat: 'glaze' });
   k.add(new T.CylinderGeometry(3.95, 3.95, L, 40, 1, true, 0.9, Math.PI - 0.9), 0, 3.4, -5.7, 0xa89f88, { mat: 'glaze', rz: Math.PI / 2, s: [0.46, 1, 1], uv: 1 }).box(L, 0.1, 1.7, 0, 4.82, -2.45, 0xa89f88, { skin: 3, rough: 0.8 });
   k.at(0, 0.98, 0, 0, () => {
-    k.panel(4.6, 0.695, 0, 1.95, zb + 0.125, 0xffffff, { mat: 'sign', uvs: S.station, rough: 0.2 }).box(4.75, 0.83, 0.04, 0, 1.535, zb + 0.10, C.dkwood, o);
+    k.panel(4.6, 0.695, 0, 1.95, zb + 0.125, 0xffffff, { mat: 'sign', uvs: S.station, rough: 0.85 }).box(4.75, 0.83, 0.04, 0, 1.535, zb + 0.10, C.dkwood, o);
     for (const x of [-9.4, 9.4]) k.panel(3.4, 0.514, x, 1.95, zb + 0.125, 0xffffff, { mat: 'sign', uvs: S.station, rough: 0.2 }).box(3.52, 0.62, 0.04, x, 1.64, zb + 0.10, C.dkwood, o);
     k.panel(1.0, 0.364, 3.7, 1.35, zb + 0.125, 0xffffff, { mat: 'sign', uvs: S.gap, rough: 0.2 });
     // Benches, worn by waiting.
@@ -1039,8 +1039,8 @@ function ammonite(R, turns = 5, ribs = 36, W = 1.66) {
 }
 
 /** A spare continent, lying flat: `R` across the middle and `D` thick. */
-function slab(seed, R, D) {
-  const n = 132, m = 20, P = [], K = [], I = [], reach = Array.from({ length: n }, (_, i) => {
+function slab(seed, R, D, rough) {
+  const n = rough ? 80 : 132, m = rough ? 11 : 20, P = [], K = [], I = [], reach = Array.from({ length: n }, (_, i) => {
     const a = i / n * TAU, c = Math.cos(a), s = Math.sin(a);
     return R * (0.50 + 0.75 * noise(c * 1.25 + seed * 7.1, s * 1.25 + 9) + 0.30 * (noise(c * 4.1 + seed, s * 4.1 + 3) - 0.5) + 0.12 * (noise(c * 13 + seed, s * 13) - 0.5));
   });
@@ -1225,7 +1225,7 @@ function undersides(W, mats, rock) {
 }
 
 function merchant(W, mats, rock, S) {
-  const s = new Sight(W, { from: 78, to: -48, air: 0.0030, low: [0.030, 0.026, 0.022], high: [0.016, 0.018, 0.022] }), stone = rock(9), land = rock(9, LANDY), k = new Kit(), r = rng(4), kinds = Array.from({ length: { low: 4, medium: 6, high: 7 }[W.tier.name] ?? 6 }, (_, i) => slab(i * 1.7 + 2, 34, 3.4)), lists = kinds.map(() => []), iron = { rough: 0.55, metal: 0.45 }, lamps = [];
+  const s = new Sight(W, { from: 78, to: -48, air: 0.0030, low: [0.030, 0.026, 0.022], high: [0.016, 0.018, 0.022] }), stone = rock(9), land = rock(9, LANDY), k = new Kit(), r = rng(4), kinds = Array.from({ length: { low: 4, medium: 6, high: 7 }[W.tier.name] ?? 6 }, (_, i) => slab(i * 1.7 + 2, 34, 3.4, W.tier.name === 'low')), lists = kinds.map(() => []), iron = { rough: 0.55, metal: 0.45 }, lamps = [];
   const E = new T.Euler(), put = (x, y, z, rx, ry, rz, size) => lists[Math.floor(r() * kinds.length)].push(new T.Matrix4().compose(V(x, y, z), new T.Quaternion().setFromEuler(E.set(rx, ry, rz, 'YXZ')), V(size, 1, size)));
   // In the flat, with sticks between, like planks...
   for (const [x, z, n, R] of [[-46, -74, 8, 1.0], [40, -86, 12, 1.12], [118, -66, 6, 1.0], [-128, -96, 13, 1.1], [-8, -168, 15, 1.2], [96, -178, 11, 1.25]]) {
@@ -1835,6 +1835,12 @@ export class Down {
     this.sun.intensity = 0.75 * (1 - smooth(0.3, 2.2, roll));
     this.lights(roll);
     this.pose(dt);
+    // You were looking at the button. There's more to see out of the front.
+    if (t > 2 && g.idle > 1.5 && !g.calm) {
+      const q = 1 - Math.exp(-dt * 1.1);
+      g.yaw -= Math.atan2(Math.sin(g.yaw), Math.cos(g.yaw)) * q;
+      g.pitch -= g.pitch * q;
+    }
     this.see();
     // Have the yard ready on the other side of the ceiling.
     if (t > RIDE.dark + 0.2) {
@@ -1915,7 +1921,7 @@ export class Down {
     this.v = 0;
     // It comes round to face the clock room as it gets there, and you get the whole gallery on the way.
     const l = Math.log(1 + h);
-    this.turn = place('clock').th * smooth(9.5, 6.2, l) - (g.calm ? 0 : 0.5 * smooth(8, 6.6, l) * smooth(2.5, 4.6, l));
+    this.turn = place('clock').th * smooth(9.5, 6.2, l) - (g.calm ? 0 : 0.75 * smooth(8, 6.6, l) * smooth(2.5, 4.6, l));
     this.see();
     this.hang(Math.max(0, h - v * dt));
     const d = this.high, dark = smooth(10.5, 7, d), lit = (1 - dark) * smooth(0, 2, t);

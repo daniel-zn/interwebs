@@ -213,7 +213,7 @@ async function shift() {
     await pass(0.1);
   };
 
-  await toWork(page, pass, get, (id) => page.click(id));
+  await toWork(page, pass, get, (id) => (id === '#stairs' ? page.keyboard.press('KeyX') : page.click(id))); // (the mouse is busy looking round)
   await pass(0.5);
   check((await get('g.phase')) === 'shift', 'the button starts the shift');
   await use('sp.clock', 'Clock on');
@@ -390,6 +390,8 @@ async function shift() {
   await get('L.draw()');
   await pass(30);
   await stamped('launch', 'the last job is stamped');
+  await get('G.hush()'); // they've a good deal to say about it
+  await pass(2);
   check(await page.isVisible('#ending'), 'there’s a certificate');
   check((await page.textContent('#cert-name')) === 'Mum’s World 2', 'with its name on');
   const cert = await page.textContent('#cert');
@@ -418,7 +420,7 @@ async function shift() {
   await page.click('#restart');
   await pass(1.5);
   check((await get('g.phase')) === 'title' && (await page.isVisible('#worlds button')) && !page.url().includes('#'), 'and back to the yard, where it’s on the front page');
-  await toWork(page, pass, get, (id) => page.click(id));
+  await toWork(page, pass, get, (id) => (id === '#stairs' ? page.keyboard.press('KeyX') : page.click(id))); // (the mouse is busy looking round)
   await pass(1);
   check((await get('g.shift.job')) === 0 && (await get('g.phase')) === 'shift', 'another shift starts from the beginning');
   check((await get('g.away_[2]')) === 0 && (await get('g.yard.open')) === 0 && (await get('g.planet.u.uWet.value')) === 0, 'on a bare world, with the doors shut');
@@ -615,7 +617,7 @@ async function book() {
     await page.keyboard.press('KeyG');
     await pass(1);
   };
-  await toWork(page, pass, get, (id) => page.click(id));
+  await toWork(page, pass, get, (id) => (id === '#stairs' ? page.keyboard.press('KeyX') : page.click(id))); // (the mouse is busy looking round)
   await pass(0.5);
   await key();
   check(!(await get(`${c}.up`)), 'there’s no book until you’ve clocked on');

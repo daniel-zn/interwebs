@@ -561,7 +561,11 @@ export class Game {
       this.sound.level(this.sound.motor, 0.10, 0.5);
       this.wait(5.3, () => this.sound.level(this.sound.motor, 0, 0.3));
     });
-    this.wait(1.5, () => (this.way.sung ? this.sound.horn(38) : this.sound.tune('reveal'))); // you've just had that one, in the lift
+    this.wait(1.5, () => {
+      if (this.way.sung) this.sound.horn(38); // you've just had the tune, in the lift
+      else this.sound.tune('reveal');
+      this.way.sung = false;
+    });
     this.wait(4.6, () => this.ui.title('Slip 42', 'Worlds made here. Mind your head.'));
     this.wait(9.5, () => this.say('hello', () => {
       this.stroll('dunnock', 'middles', 3.5, -11.7);
