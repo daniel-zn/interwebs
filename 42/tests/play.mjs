@@ -5,10 +5,13 @@ import { pack } from '../src/code.js';
 import { serve } from '../tools/serve.mjs';
 
 const { server, url } = await serve();
-const browser = await chromium.launch({
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
-  args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
-});
+// Each page gets a browser of its own: pages in one browser share its graphics process, and drawn in software they'd queue behind each other.
+const browsers = new Set(), launch = async (args) => {
+  const b = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: ['--ignore-gpu-blocklist', ...args] });
+  browsers.add(b);
+  return b;
+};
+const software = ['--enable-unsafe-swiftshader'], chip = ['--enable-gpu', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])];
 let failed = 0;
 const check = (ok, label, extra = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${extra !== '' ? `  (${extra})` : ''}`);
@@ -69,8 +72,8 @@ function guide() {
   };
 }
 
-async function open(name, options, query = '&manual', quality = 'low', on = browser) {
-  const context = await on.newContext(options), page = await context.newPage(), errors = [];
+async function open(name, options, query = '&manual', quality = 'low', args = software) {
+  const browser = await launch(args), page = await (await browser.newContext(options)).newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/GPU stall|swiftshader/i.test(m.text()) && errors.push(m.text().slice(0, 300)));
   await page.goto(`${url}?quality=${quality}${query}`);
@@ -82,7 +85,7 @@ async function open(name, options, query = '&manual', quality = 'low', on = brow
     await get('L.draw()');
     check((await get('L.renderer.getContext().getError()')) === 0, `${name}: no WebGL errors`);
     check(!errors.length, `${name}: nothing on the console`, errors.join(' | '));
-    await context.close();
+    await browser.close();
   };
   return { page, get, pass, done };
 }
@@ -1102,33 +1105,25 @@ async function edges() {
 /** One dot that isn't a number, and the bloom spreads it about. It takes smoothed edges on a real
  *  graphics chip to find some of them: drawn in software they never turn up, so without a chip this says so and stops. */
 async function numbers() {
-  const chip = await chromium.launch({
-    ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
-    args: ['--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])],
-  });
-  try {
-    const { get, done } = await open('numbers', { viewport: { width: 390, height: 844 } }, '&manual', 'medium', chip);
-    const by = await get("(() => { const gl = L.renderer.getContext(); return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER); })()");
-    if (/swiftshader|llvmpipe|software/i.test(by)) return console.log(`SKIP  numbers: there’s no graphics chip here  (${by})`);
-    const bad = await get(`(() => { L.draw(); const r = L.renderer, P = L.picture, gl = r.getContext(), W = P.W, H = P.H, t = r.properties.get(P.hdr).__webglFramebuffer, a = new Float32Array(W * H * 4);
-      r.setRenderTarget(P.hdr); gl.bindFramebuffer(gl.FRAMEBUFFER, t); gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, a); r.setRenderTarget(null);
-      return gl.getError() ? 'could not read it' : a.reduce((n, v) => n + !Number.isFinite(v), 0); })()`);
-    check(bad === 0, 'numbers: every dot of the picture is one', bad);
-    await done();
-  } finally {
-    await chip.close();
-  }
+  const { get, done } = await open('numbers', { viewport: { width: 390, height: 844 } }, '&manual', 'medium', chip);
+  const by = await get("(() => { const gl = L.renderer.getContext(); return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER); })()");
+  if (/swiftshader|llvmpipe|software/i.test(by)) return console.log(`SKIP  numbers: there’s no graphics chip here  (${by})`);
+  const bad = await get(`(() => { L.draw(); const r = L.renderer, P = L.picture, gl = r.getContext(), W = P.W, H = P.H, t = r.properties.get(P.hdr).__webglFramebuffer, a = new Float32Array(W * H * 4);
+    r.setRenderTarget(P.hdr); gl.bindFramebuffer(gl.FRAMEBUFFER, t); gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, a); r.setRenderTarget(null);
+    return gl.getError() ? 'could not read it' : a.reduce((n, v) => n + !Number.isFinite(v), 0); })()`);
+  check(bad === 0, 'numbers: every dot of the picture is one', bad);
+  await done();
 }
 
 try {
   const all = { down, shift, reachable, restarts, odds, later, flight, book, phone, edges, numbers }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
-  // Drawing without a graphics chip takes about 40 seconds of processor time a page just to load, so only a few are open at once.
+  // Drawn in software, a page takes about 40 seconds of processor time just to load, so only a few parts run at once.
   const left = [...only], next = async () => {
     for (let k; (k = left.shift()); ) await all[k]().catch((e) => check(false, `${k}: a test fell over`, e.stack?.slice(0, 600)));
   };
   await Promise.all([next(), next(), next(), next()]);
 } finally {
-  await browser.close();
+  await Promise.all([...browsers].map((b) => b.close()));
   server.close();
 }
 console.log(failed ? `\n${failed} failed` : '\nAll passed');
