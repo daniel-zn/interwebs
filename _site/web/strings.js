@@ -1,5 +1,5 @@
-// The sound of the web: every spoke is a string, tuned to one scale, and rings when something crosses it.
-const SCALE = [0, 2, 4, 7, 9]; // major pentatonic: nothing plucked together clashes
+// The sound of the web: every spoke is a bar of a vibraphone in some late club, and rings when something crosses it.
+const SCALE = [0, 3, 7, 9, 14]; // a minor chord with a sixth and ninth: all of it can ring at once
 
 export class Strings {
   constructor() {
@@ -38,11 +38,10 @@ export class Strings {
     const now = this.ctx.currentTime;
     if (now - this.last < 0.045) return;
     this.last = now;
-    const note = 55 + SCALE[i % 5] + 12 * (Math.floor(i / 5) % 3);
+    const note = 53 + SCALE[i % 5] + 12 * (Math.floor(i / 5) % 2);
     const hz = 440 * 2 ** ((note - 69) / 12);
-    for (const [times, level, ring] of [[1, 0.20, 1.9], [2.003, 0.07, 0.9], [3.01, 0.03, 0.4]]) {
+    for (const [times, level, ring] of [[1, 0.24, 2.6], [4, 0.05, 1.1], [9.9, 0.012, 0.25]]) {
       const o = this.ctx.createOscillator(), g = this.ctx.createGain();
-      o.type = times === 1 ? 'triangle' : 'sine';
       o.frequency.value = hz * times;
       g.gain.setValueAtTime(0, now);
       g.gain.linearRampToValueAtTime(level * (0.3 + 0.7 * force), now + 0.006);

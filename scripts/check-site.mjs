@@ -106,9 +106,9 @@ const drawn = (page) => page.waitForSelector('html.gl.drawn', { state: 'attached
   const rows = await page.$$eval('.row', (els) => els.map((a) => ({ slug: a.dataset.id, href: a.getAttribute('href'), name: a.querySelector('b').textContent })));
   check(rows.filter((r) => r.slug !== 'arcade').map((r) => r.slug).sort().join() === onWeb.join(), 'web: the index lists the arcade and everything else on the site', rows.map((r) => r.slug).join(' '));
   check(rows.every((r) => r.href === `/${r.slug}/`) && rows.some((r) => r.name === 'Check & Loose'), 'web: rows link to /<folder>/');
-  const drops = await page.$$eval('.drop', (els) => els.map((a) => [a.dataset.id, a.classList.contains('place')]));
-  check(drops.filter(([, place]) => place).map(([id]) => id).sort().join() === ['arcade', ...onWeb.filter((s) => !inArcade.includes(s))].slice(0, 6).sort().join(), 'web: the arcade and everything outside it hang as big drops', drops.map((d) => d[0]).join(' '));
-  check(await page.waitForFunction(() => [...document.querySelectorAll('.row img')].every((i) => i.complete && i.naturalWidth && i.dataset.on), null, { timeout: 8000 }).then(() => true, () => false), 'web: every picture loads into its drop');
+  const lamps = await page.$$eval('.lamp', (els) => els.map((a) => [a.dataset.id, a.classList.contains('place')]));
+  check(lamps.filter(([, place]) => place).map(([id]) => id).sort().join() === ['arcade', ...onWeb.filter((s) => !inArcade.includes(s))].slice(0, 5).sort().join(), 'web: the arcade and everything outside it hang as big lamps', lamps.map((d) => d[0]).join(' '));
+  check(await page.waitForFunction(() => [...document.querySelectorAll('.row img')].every((i) => i.complete && i.naturalWidth && i.dataset.on), null, { timeout: 8000 }).then(() => true, () => false), 'web: every picture loads into its lamp');
   const lost = await page.$$eval('.bar nav a', (els) => els.map((a) => a.getAttribute('href')).filter((h) => h[0] === '#' && !document.querySelector(h)));
   check(!lost.length, 'web: the menu only points at places that exist', lost.join(' '));
   check(await woven(page, 'INTERWEBS'), 'web: the name of the site is woven in');
@@ -116,8 +116,8 @@ const drawn = (page) => page.waitForSelector('html.gl.drawn', { state: 'attached
     await page.waitForTimeout(5000);
     await page.screenshot({ path: `${SHOTS}/web-desktop.png` });
   }
-  await page.hover('.drop[data-id="pac-man"]');
-  check(await woven(page, 'Pac-Man') && (await page.textContent('#caption')).startsWith('The arcade classic'), 'web: pointing at a drop weaves its name and says what it is');
+  await page.hover('.lamp[data-id="pac-man"]');
+  check(await woven(page, 'Pac-Man') && (await page.textContent('#caption')).startsWith('The arcade classic'), 'web: pointing at a lamp weaves its name and says what it is');
   await page.mouse.move(640, 420);
   check(await woven(page, 'INTERWEBS'), 'web: looking away weaves the site back');
 
@@ -127,19 +127,19 @@ const drawn = (page) => page.waitForSelector('html.gl.drawn', { state: 'attached
   check((await page.textContent('#spider')) === 'Call the spider back', 'web: hiding the spider is remembered');
   await page.click('#spider');
 
-  // Keyboard: left and right pick drops, Enter dives in.
+  // Keyboard: left and right pick lamps, Enter dives in.
   await page.evaluate(() => document.activeElement.blur());
   await page.keyboard.press('ArrowRight');
   const first = await page.evaluate(() => document.activeElement.dataset.id);
   await page.keyboard.press('ArrowRight');
   const second = await page.evaluate(() => document.activeElement.dataset.id);
-  check(first === 'arcade' && second && second !== first, 'web: arrow keys pick drops', `${first} -> ${second}`);
+  check(first === 'arcade' && second && second !== first, 'web: arrow keys pick lamps', `${first} -> ${second}`);
   await Promise.all([page.waitForURL(`**/${second}/`), page.keyboard.press('Enter')]);
-  check(true, 'web: Enter dives into the picked drop', new URL(page.url()).pathname);
+  check(true, 'web: Enter dives into the picked lamp', new URL(page.url()).pathname);
 
   await page.goto(base + '/');
   await drawn(page);
-  await Promise.all([page.waitForURL('**/arcade/'), page.click('.drop[data-id="arcade"]')]);
+  await Promise.all([page.waitForURL('**/arcade/'), page.click('.lamp[data-id="arcade"]')]);
   check(await page.locator('.card').count() > 0, 'web: the arcade is one click away');
 
   // Coming back from the browser's cache mid-dive.
@@ -152,7 +152,7 @@ const drawn = (page) => page.waitForSelector('html.gl.drawn', { state: 'attached
   check(!(await page.evaluate(() => document.body.classList.contains('launching'))), 'web: back button returns to a usable page');
   await page.close();
 }
-for (const [w, h] of [[390, 664], [375, 553], [820, 1180], [1280, 640]]) {
+await Promise.all([[390, 664], [375, 553], [820, 1180], [1280, 640]].map(async ([w, h]) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: w < 1000, hasTouch: w < 1000 });
   const page = await ctx.newPage();
   watch(page);
@@ -160,32 +160,35 @@ for (const [w, h] of [[390, 664], [375, 553], [820, 1180], [1280, 640]]) {
   await drawn(page);
   const at = `web at ${w}x${h}`;
   const r = await page.evaluate(() => {
-    const boxes = [...document.querySelectorAll('.drop, .drop.place .name, .foot p, .switches, .bar')].map((el) => {
+    const boxes = [...document.querySelectorAll('.lamp, .lamp.place .name, .foot p, .switches, .bar')].map((el) => {
       const b = el.getBoundingClientRect();
-      return { el: el.className || el.id || el.tagName, id: el.closest('[data-id]')?.dataset.id ?? '', x0: b.left, x1: b.right, y0: b.top, y1: b.bottom, round: el.matches('.drop') };
+      return { el: el.className || el.id || el.tagName, id: el.closest('[data-id]')?.dataset.id ?? '', x0: b.left, x1: b.right, y0: b.top, y1: b.bottom, round: el.matches('.lamp') };
     });
     const hits = [];
     boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
       if (a.id && a.id === b.id) return;
-      const over = a.round && b.round
-        ? Math.hypot((a.x0 + a.x1 - b.x0 - b.x1) / 2, (a.y0 + a.y1 - b.y0 - b.y1) / 2) < (a.x1 - a.x0 + b.x1 - b.x0) / 2 - 2
-        : Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 3 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 3;
+      // Lamps are round, everything else is a box.
+      const mid = (c) => [(c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2], near = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      const [ball, box] = a.round ? [a, b] : [b, a], [x, y] = mid(ball), r = (ball.x1 - ball.x0) / 2;
+      const over = a.round && b.round ? Math.hypot(x - mid(b)[0], y - mid(b)[1]) < r + (b.x1 - b.x0) / 2 - 2
+        : ball.round ? Math.hypot(x - near(x, box.x0, box.x1), y - near(y, box.y0, box.y1)) < r - 2
+          : Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 3 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 3;
       if (over) hits.push(`${a.id || a.el}/${b.id || b.el}`);
     }));
     return { hits, wide: document.documentElement.scrollWidth > document.documentElement.clientWidth, off: boxes.filter((b) => b.x0 < -1 || b.x1 > innerWidth + 1).map((b) => b.id || b.el) };
   });
   check(!r.wide && !r.off.length, `${at}: everything fits across`, r.off.join(' '));
-  check(!r.hits.length, `${at}: no drop, label or caption covers another`, r.hits.join(' '));
+  check(!r.hits.length, `${at}: no lamp, label or caption covers another`, r.hits.join(' '));
   if (SHOTS) {
     await page.waitForTimeout(3500);
     await page.screenshot({ path: `${SHOTS}/web-${w}x${h}.png` });
   }
   if (w === 390) {
-    await Promise.all([page.waitForURL('**/arcade/'), page.tap('.drop[data-id="arcade"]')]);
-    check(true, `${at}: tapping a drop opens it`);
+    await Promise.all([page.waitForURL('**/arcade/'), page.tap('.lamp[data-id="arcade"]')]);
+    check(true, `${at}: tapping a lamp opens it`);
   }
   await ctx.close();
-}
+}));
 {
   const ctx = await browser.newContext({ viewport: { width: 1024, height: 700 }, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
@@ -193,7 +196,7 @@ for (const [w, h] of [[390, 664], [375, 553], [820, 1180], [1280, 640]]) {
   await page.goto(base + '/');
   await drawn(page);
   const t0 = Date.now();
-  await Promise.all([page.waitForURL('**/arcade/', { waitUntil: 'commit' }), page.click('.drop[data-id="arcade"]')]);
+  await Promise.all([page.waitForURL('**/arcade/', { waitUntil: 'commit' }), page.click('.lamp[data-id="arcade"]')]);
   check(Date.now() - t0 < 600, 'web: reduced motion goes straight there', `${Date.now() - t0} ms`);
   await ctx.close();
 }
@@ -605,7 +608,7 @@ const edgeToEdge = async () => {
     await page.close();
   }
   {
-    // The landing page: the drawn meadow's top edge is exactly the page's colour, here and further down,
+    // The landing page: the drawn sky's top edge is exactly the page's colour, here and further down,
     // and its canvas reaches on behind Safari's toolbar.
     const page = await ctx.newPage();
     await page.goto(`${base}/`);
@@ -627,7 +630,7 @@ const edgeToEdge = async () => {
       check(edge.every((v, i) => Math.abs(v - body[i]) < 8), `web: the strip behind the clock matches the top of the page, ${y} px down`, `${edge} / ${body}`);
     }
     const r = await page.evaluate(() => ({ theme: !!document.querySelector('meta[name="theme-color"]'), html: getComputedStyle(document.documentElement).backgroundColor, below: document.querySelector('#web').getBoundingClientRect().bottom - innerHeight }));
-    check(!r.theme && r.html === 'rgba(0, 0, 0, 0)' && r.below >= 100, 'web: the meadow carries on behind the bars', JSON.stringify(r));
+    check(!r.theme && r.html === 'rgba(0, 0, 0, 0)' && r.below >= 100, 'web: the sky carries on behind the bars', JSON.stringify(r));
     await page.close();
   }
   for (const p of await findProjects()) {

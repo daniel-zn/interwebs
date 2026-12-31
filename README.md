@@ -4,15 +4,15 @@ Small web projects, served at **https://interwebs.danielzn.com**.
 
 | Address | What's there |
 | --- | --- |
-| [`/`](https://interwebs.danielzn.com/) | The landing page: a spider's web with a drop of dew for every place on the site, and an index of everything below it |
+| [`/`](https://interwebs.danielzn.com/) | The landing page: an art deco city of the future with a brass spider's web strung over it, a lamp hanging from the web for every place on the site, and an index of everything below |
 | [`/arcade/`](https://interwebs.danielzn.com/arcade/) | The pixel-art "select an experience" screen: a title card per game |
 | `/<folder>/` | Each project: `reentry-surf/` is served at [/reentry-surf](https://interwebs.danielzn.com/reentry-surf) |
 
 Both pages are generated at build time from the top-level folders that have an
 `index.html`. What a project says it is decides where it goes:
 
-- `interwebs:kind` is `Game`: a card in the arcade, and a small drop on the web.
-- Any other kind (`Walk`, or whatever is next): a big drop of its own on the web, and
+- `interwebs:kind` is `Game`: a card in the arcade, and a small lamp on the web.
+- Any other kind (`Walk`, or whatever is next): a big lamp of its own on the web, and
   a place in the index under its kind. `KINDS`
   in `build.mjs` has each kind's heading; a new kind works without an entry.
 
@@ -30,12 +30,12 @@ leaves the arcade).
 
    | In the project's `index.html` | Used for |
    | --- | --- |
-   | `<title>` | its name (also what the spider weaves) |
+   | `<title>` | its name (also what the web spells out in wire) |
    | `<meta name="description" content="…">` | blurb (the landing page's index uses a game's first sentence) |
    | `<meta name="interwebs:kind" content="Game">` | where it's listed, and a small label (default "Experience") |
    | `<meta name="interwebs:accent" content="#f3c252">` | card highlight colour (falls back to `theme-color`, then a palette colour) |
    | `<meta name="interwebs:order" content="1">` | sort order (lower first; otherwise alphabetical by title) |
-   | `cover.png` (or `.webp`, `.jpg`, `.svg`) next to `index.html` | its picture, 16:9: card art, and the view inside its drop |
+   | `cover.png` (or `.webp`, `.jpg`, `.svg`) next to `index.html` | its picture, 16:9: card art, and the view inside its lamp |
 
    Without a cover, it gets a generated pixel-art cover with the project's name.
    `npm run covers` captures `cover.png` for any project that lacks one. It grabs
@@ -122,12 +122,12 @@ would otherwise watch as site files).
   arcade, a 404 page, and placeholder covers.
 - `_site/arcade/` is the arcade's style, script and picture.
 - `_site/web/` is the landing page's, published at `/_web/`. No libraries:
-  `rig.js` spins the web and simulates it (waves on a network of threads), `silk.js`
-  turns any title into zigzag silk, `paint.js` draws it all with WebGL2, `spider.js`
-  walks, `strings.js` makes the sound, and `web.js` lays it out, moves the page's real
-  links with the drops, and handles input. Without WebGL2 the page is a still picture
-  and a list; with reduced motion nothing moves by itself. The type is Sorts Mill
-  Goudy (`fonts/LICENSE.txt`).
+  `city.js` builds the skyline and its air traffic, `rig.js` the web and its physics
+  (waves on a network of threads), `letters.js` bends any title out of parallel wires,
+  `paint.js` draws it all with WebGL2, `spider.js` walks, `strings.js` makes the sound,
+  and `web.js` lays it out, moves the page's real links with the lamps, and handles
+  input. Without WebGL2 the page is a still picture and a list; with reduced motion
+  nothing moves by itself. The type is Federo (`fonts/LICENSE.txt`).
 - `wrangler.jsonc` configures a Cloudflare Worker with static assets from `dist/`,
   bound to `interwebs.danielzn.com`. Its `worker.js` only runs for mounted
   projects (see "Mounting another repo").

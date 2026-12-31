@@ -1,8 +1,8 @@
 // Takes the pictures the site's own two pages need, from the pages themselves:
 //
-//   _site/arcade/cover.png   the arcade, as seen inside its drop on the web
+//   _site/arcade/cover.png   the arcade, as seen inside its lamp on the web
 //   _site/web/card.jpg       the landing page, for link previews
-//   _site/web/still.jpg      the empty web, behind the landing page where there's no WebGL
+//   _site/web/still.jpg      the city and the empty web, behind the landing page where there's no WebGL
 //
 //   npm run pictures         # after changing how either page looks
 import { execFileSync } from 'node:child_process';

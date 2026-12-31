@@ -29,7 +29,7 @@ import { pixelText } from './scripts/pixelfont.mjs';
 const OUT = join(ROOT, 'dist');
 const SITE = 'interwebs.danielzn.com';
 const ARCADE = 'arcade', ARCADE_KIND = 'Game';
-const WEB_MODULES = ['silk.js', 'rig.js', 'paint.js', 'spider.js', 'strings.js'];
+const WEB_MODULES = ['city.js', 'letters.js', 'rig.js', 'paint.js', 'spider.js', 'strings.js'];
 
 // What each kind of loose idea is called on the landing page, and a line about it.
 // A kind that isn't here still works: it gets its own thread, named with an "s".
@@ -148,7 +148,7 @@ function webPage({ title, description, menu, body, after = '' }) {
 <html lang="en">
 <head>
 ${HEAD({ title, description, image: '/_web/card.jpg' })}
-  <link rel="preload" href="/_web/fonts/goudy-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/_web/fonts/federo.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/_web/web.css">
 ${WEB_MODULES.map((f) => `  <link rel="modulepreload" href="/_web/${f}">`).join('\n')}
   <script>if (window.WebGL2RenderingContext) document.documentElement.classList.add('gl')</script>
@@ -247,13 +247,13 @@ ${cards.join('\n')}
 }));
 
 // ------------------------------------------------------------------ the web
-// The arcade and the loose ideas are places; the games also get small drops of their own.
+// The arcade and the loose ideas are places; the games also get small lamps of their own.
 const number = (n) => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'][n] ?? String(n);
 const arcade = {
   slug: ARCADE, title: 'The arcade', word: 'Arcade', kind: `${number(games.length)} ${games.length === 1 ? 'game' : 'games'}`,
   description: `${number(games.length)} small ${games.length === 1 ? 'game' : 'games'} behind one pixel menu.`, image: `/${ARCADE}/cover.png`,
 };
-const drop = (p, type) => `        <li><a class="drop ${type}" href="/${p.slug}/" data-id="${p.slug}"><span class="name">${escapeHtml(p.title)}${type === 'place' ? `<small>${escapeHtml(p.kind)}</small>` : ''}</span></a></li>`;
+const lamp = (p, type) => `        <li><a class="lamp ${type}" href="/${p.slug}/" data-id="${p.slug}"><span class="name">${escapeHtml(p.title)}${type === 'place' ? `<small>${escapeHtml(p.kind)}</small>` : ''}</span></a></li>`;
 // Games say only their first sentence here: the arcade has the rest.
 const brief = (text) => text.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? text;
 const row = (p, big) => `          <li><a class="row${big ? ' big' : ''}" href="/${p.slug}/" data-id="${p.slug}" data-word="${escapeHtml(p.word || p.title)}">
@@ -277,12 +277,12 @@ await writeFile(join(OUT, 'index.html'), webPage({
   menu: [[`/${ARCADE}/`, 'Arcade'], ...kinds.map((k) => [`#${k.id}`, k.title]), ['#everything', 'Everything']],
   body: `    <section class="hero" aria-label="The web">
       <h1 data-word="INTER|WEBS">interwebs</h1>
-      <ul class="drops">
-${[arcade, ...loose.slice(0, 5)].map((p) => drop(p, 'place')).join('\n')}
-${games.slice(0, 15).map((p) => drop(p, 'bead')).join('\n')}
+      <ul class="lamps">
+${[arcade, ...loose.slice(0, 6)].map((p) => lamp(p, 'place')).join('\n')}
+${games.slice(0, 15 - Math.max(0, Math.min(6, loose.length) - 2)).map((p) => lamp(p, 'small')).join('\n')}
       </ul>
       <div class="foot">
-        <p id="caption">Small games, walks and other ideas by Daniel, all caught in one web. Brush the threads, or pick a drop.</p>
+        <p id="caption">Small games, walks and other ideas by Daniel, all caught in one web. Brush the wires, or pick a lamp.</p>
         <div class="switches">
           <button id="sound" type="button" aria-pressed="false">Sound off</button>
           <button id="spider" type="button">Hide the spider</button>

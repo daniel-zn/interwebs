@@ -1,5 +1,5 @@
-// The webmaster: a yellow garden spider (Argiope aurantia, the writing spider). She walks the silk with eight
-// legs that each hold on to the web, step in turn and bend at the knee, and lets herself down the page on a line.
+// The webmaster: a private eye in red lacquer and brass, with a hat and a torch. She walks the wires on eight legs
+// that each hold on to the web, step in turn and bend at the knee, and lets herself down the page on a line.
 
 // Where each foot likes to be, in body lengths: ahead and to the side. Pairs run front to back.
 const STANCE = [[1.30, 0.50], [0.74, 1.02], [-0.18, 0.98], [-1.10, 0.66]];
@@ -113,8 +113,19 @@ export class Spider {
       limb(knee, [fx, fy], 0.042, 0.017, 1);
     }
     for (const side of [-1, 1]) limb(at(0.50, 0.07 * side), at(0.68, 0.10 * side), 0.036, 0.024, 0);
-    limb(at(0.10, 0), at(0.58, 0), 0.185, 0, 3);
-    limb(at(-0.86, 0), at(0.16, 0), 0.325, 0, 2);
+    limb(at(0.10, 0), at(0.62, 0), 0.185, 0, 3);
+    limb(at(-0.92, 0), at(0.16, 0), 0.300, 0, 2);
+    // The hat, from above: brim, then crown.
+    limb(at(-0.02, 0), at(0.70, 0), 0.325, 0, 5);
+    limb(at(0.08, 0), at(0.58, 0), 0.195, 0, 6);
+    this.eye = [...at(0.62, 0), Math.atan2(n, c), s];
     return out;
+  }
+
+  /** The beam of her torch, as glows for the painter. */
+  torch() {
+    if (this.away >= 0.5 || !this.eye) return [];
+    const [x, y, turn, s] = this.eye;
+    return [x, y, s * 3.6, s * 1.05, 1, 0.88, 0.58, 0.62, turn, 2, 0, 0, x, y, s * 0.42, s * 0.42, 1, 0.9, 0.66, 0.9, 0, 0, 0, 0];
   }
 }
