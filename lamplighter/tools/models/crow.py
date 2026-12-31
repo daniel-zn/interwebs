@@ -232,7 +232,7 @@ def crow(flying, fine=True, seed=8):
         root = np.stack([t * 9, 127 - order * 3, np.full(11, -84.)], 1)
         tip = np.stack([t * 27, 76 - order * 6, -266 + 16 * order ** 2], 1)
         up = np.stack([t * .5, np.ones(11), np.full(11, -.3)], 1)
-    parts.append(quills(root, tip, up, np.full(11, 15.5), k, across, t * .3, bow=.012, twist=t * .10))
+    parts.append(quills(root, tip, up, np.full(11, 15.5), k, across, -t * .3, bow=.012, twist=t * .10))
     for s in (1, -1):
         S = np.array([s, 1, 1])
         if flying:
@@ -242,11 +242,11 @@ def crow(flying, fine=True, seed=8):
             a = np.radians(76 - 62 * u ** .92)
             L = 150 + 66 * np.sin(np.pi * np.clip(u * .80 + .06, 0, 1)) ** .8
             tip = root + np.stack([np.cos(a), .10 + .05 * u, -np.sin(a)], 1) * L[:, None]
-            parts.append(quills(root * S, tip * S, np.tile([0, 1., 0], (10, 1)), 14.5 - 3.4 * u, k, across, s * (.35 + .3 * u), bow=-.02, twist=-s * .11, bare=.03))
+            parts.append(quills(root * S, tip * S, np.tile([0, 1., 0], (10, 1)), 14.5 - 3.4 * u, k, across, -s * (.35 + .3 * u), bow=-.02, twist=-s * .11, bare=.03))
             u = q(11)
             root = np.stack([40 + 190 * u, 20 + 4 * u, 20 + 38 * u ** 1.5], 1)
             tip = root + np.stack([-6 + 34 * u, np.full(11, -6.), -(122 + 14 * np.sin(np.pi * u))], 1)
-            parts.append(quills(root * S, tip * S, np.tile([0, 1., 0], (11, 1)), np.full(11, 16.0), k, across, np.full(11, s * .2), bow=.030, twist=-s * .11))
+            parts.append(quills(root * S, tip * S, np.tile([0, 1., 0], (11, 1)), np.full(11, 16.0), k, across, np.full(11, -s * .2), bow=.030, twist=-s * .11))
             for face in (1, -1):
                 for row, (n, L0, y, z0, w) in enumerate(((22, 62, 3.2, 8, 10.), (26, 40, 5.2, 15, 8.), (30, 24, 6.4, 24, 6.), (30, 16, 5.6, 32, 5.)) if fine else ((9, 66, 3.2, 8, 20.), (9, 36, 5.6, 20, 18.))):
                     u = q(n)

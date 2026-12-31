@@ -4,6 +4,7 @@ import test from 'node:test';
 import { CURIOS } from '../src/curios.js';
 import { angleDiff, clamp } from '../src/math.js';
 import { Game } from '../src/game.js';
+import { GRIP, cast } from '../src/people.js';
 import { LAMPS, PATH_END, PIER, PLACES, SPOTS, buildWorld, onPath, pathAt, tideAt } from '../src/world.js';
 
 const world = buildWorld();
@@ -189,4 +190,18 @@ test('falling off where the tide is in ends in the water', () => {
 test('the tide only ever rises on the way in', () => {
   for (let s = 300; s < 560; s++) assert.ok(tideAt(s + 1) >= tideAt(s));
   assert.ok(tideAt(LAMPS[2].s) < -60 && tideAt(LAMPS[3].s) > 10);
+});
+
+/** Somebody walking sinks a little with each step. The lantern has to go down with the hand, or it floats out of it. */
+test('a lantern stays in the hand of whoever is walking with it', () => {
+  const { game } = setup(), draw = game.curios.draw.bind(game.curios), models = { carry0: { head: [0, 0, 0] } };
+  let carry;
+  game.curios.draw = (...args) => { carry = args.at(-1); return draw(...args); };
+  game.frame(1.6);
+  for (let phase = 0; phase < 6.3; phase += 0.3) {
+    const into = { walker: [], lantern: [] };
+    carry([0, 5, 0], 0, phase, 1, 0, false, into, []);
+    const [[, feet]] = cast(into, models).carry0;
+    assert.ok(Math.abs(into.lantern[0][1] - feet - GRIP[1]) < 1e-9, `${(into.lantern[0][1] - feet - GRIP[1]).toFixed(3)} m out at ${phase.toFixed(1)}`);
+  }
 });

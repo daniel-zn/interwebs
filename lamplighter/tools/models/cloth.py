@@ -13,6 +13,8 @@ KEPT = os.path.join(tempfile.gettempdir(), 'lamplighter-cloth')  # simulations a
 
 def drape(v, f, pin=None, v1=None, walls=None, wf=None, stiff=None, **settings):
     key = hashlib.sha1(json.dumps(settings, sort_keys=True).encode())
+    with open(HERE + '/drape.py', 'rb') as f_:  # its defaults and its setup count too
+        key.update(f_.read())
     for a in (v, f, pin, v1, walls, wf, stiff):
         key.update(b'-' if a is None else np.round(np.asarray(a, float), 7).tobytes())
     kept = os.path.join(KEPT, key.hexdigest()[:20] + '.npy')

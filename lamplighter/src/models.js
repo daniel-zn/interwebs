@@ -54,16 +54,18 @@ function level(bytes, l) {
 function strands(bytes, h, half) {
   const { strands: n, points: k } = h, per = k * 2 - 1, out = [];
   const place = new Int16Array(n * k * 3), look = new Uint8Array(n * 5), weight = new Uint8Array(n * 4);
+  // (The roughest step can come out one past the end.)
+  const spot = (at) => Math.max(-32767, Math.min(32767, at * HAIR_GRID));
   columns(bytes, h.place, n, k * 3, 3, (r, c, v) => { place[r * k * 3 + c] = v; });
   for (let s = 0; s < n; s++) for (let c = 0; c < 3; c++) {
     // Each is stored as where it starts, which way it sets off, and how that bends; a good deal more roughly than corners.
     const o = s * k * 3 + c;
     let at = place[o], step = 0;
-    place[o] = at * HAIR_GRID;
+    place[o] = spot(at);
     for (let j = 1; j < k; j++) {
       step += place[o + j * 3];
       at += step;
-      place[o + j * 3] = at * HAIR_GRID;
+      place[o + j * 3] = spot(at);
     }
   }
   columns(bytes, h.look, n, 5, 1, (r, c, v) => { look[r * 5 + c] = v; });

@@ -118,3 +118,34 @@ test('the first download stays small enough for a phone', () => {
   const first = readdirSync(dir).filter((f) => !f.includes('-fine')).reduce((n, f) => n + size(f), 0);
   assert.ok(first < 4.6e6, `${(first / 1e6).toFixed(1)} MB`);
 });
+
+/** A place just past the end of its 16 bits goes round to the other side, and draws a hair right across the animal. */
+test('no hair runs from one end of its model to the other', () => {
+  for (const [pack, models] of Object.entries({ ...packs, ...Object.fromEntries(Object.entries(fine).map(([n, m]) => [`${n}-fine`, m])) })) {
+    for (const [name, m] of Object.entries(models)) {
+      for (const h of m.hairs) {
+        const at = new Int16Array(h.data.buffer ?? h.data);
+        for (let i = 0; i < h.index.length; i += 3) {
+          for (let c = 0; c < 3; c++) {
+            const [a, b, d] = [0, 1, 2].map((k) => at[h.index[i + k] * (CORNER / 2) + c]);
+            assert.ok(Math.max(a, b, d) - Math.min(a, b, d) < 32767, `${pack} ${name}: a hair jumps across it`);
+          }
+        }
+      }
+    }
+  }
+});
+
+/** The weave and the grain are drawn from these, and only reach so far: past the end they'd smear, and going round they'd bunch up. */
+test('cloth and wood lie flat on what they cover', () => {
+  for (const name of ['chair', 'table']) {
+    for (const l of [...fine.things[name].levels, packs.things[name].levels[0]]) {
+      const s = new Int16Array(l.data.buffer ?? l.data), v = (i) => (s[i * (CORNER / 2) + 11] / 32767) * 4;
+      for (let i = 0; i < l.corners; i++) assert.ok(Math.abs(v(i)) < 3.99, `${name}: past the end`);
+      if (name === 'table') for (let i = 0; i < l.index.length; i += 3) {
+        const [a, b, c] = [0, 1, 2].map((k) => v(l.index[i + k]));
+        assert.ok(Math.max(a, b, c) - Math.min(a, b, c) < 1.2, `${name}: a whole width of cloth in one triangle`);
+      }
+    }
+  }
+});
