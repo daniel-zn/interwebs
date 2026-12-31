@@ -260,6 +260,28 @@ export class Sound {
     this.tone({ f: 90, to: 40, d: 0.25, g: 0.4, at: 0.18 });
   }
 
+  /** Nine thousand years, going by: everything the place has ever said, all at once and a long way off. */
+  later(seconds) {
+    const c = this.ctx;
+    if (!c) return;
+    this.puff({ f: 180, to: 1500, q: 0.7, a: seconds * 0.45, d: seconds * 0.6, g: 0.20, wet: 0.6, at: 0.3 });
+    this.puff({ f: 2600, to: 900, q: 0.5, a: seconds * 0.5, d: seconds * 0.45, g: 0.05, wet: 0.7, at: 0.5 });
+    // One long chord, that can't quite settle on which.
+    for (const [f, to, at] of [[73.4, 98, 0.2], [110, 146.8, 0.6], [164.8, 220, 1.2], [246.9, 293.7, 2.0], [329.6, 440, 3.0]]) for (const d of [0.997, 1.003]) this.tone({ f: f * d, to: to * d, type: 'triangle', cut: 900, a: seconds * 0.3, d: seconds * 0.62, g: 0.035, wet: 0.8, at });
+  }
+
+  /** Something going up, somewhere over there. */
+  knock(k = 0.5, pan = 0) {
+    this.tone({ f: 210 - k * 120, to: 70 - k * 25, d: 0.10 + k * 0.10, g: 0.10 + 0.12 * k, wet: 0.35, pan });
+    this.puff({ f: 1500 - k * 700, to: 420, q: 1.4, d: 0.05, g: 0.07 + 0.04 * k, wet: 0.3, pan });
+  }
+
+  /** And here it is. The first lot have got a horn, the second lot have got a bell. */
+  arrive(era) {
+    if (era === 1) for (const [f, at] of [[98, 0], [98, 0.9], [130.8, 1.5]]) this.tone({ f, to: f * 1.02, type: 'sawtooth', cut: 520, a: 0.12, d: 1.1, g: 0.09, at, wet: 0.7 });
+    else for (let i = 0; i < (era === 3 ? 2 : 4); i++) this.clang([0, 0, 392, 262, 523][era] * [1, 0.84, 0.94, 0.63][i], 0.05, i * 0.62, 0.9, 0.3);
+  }
+
   tick(k = 1) {
     this.puff({ f: 2600, to: 1500, q: 4, d: 0.018, g: 0.10 * k, wet: 0.12 });
     this.tone({ f: 320, to: 200, d: 0.03, g: 0.05 * k, wet: 0.1 });

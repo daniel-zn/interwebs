@@ -23,7 +23,8 @@
       Walk with W A S D and look with the mouse or the left and right arrow keys. The same keys fly the car, the way
       you're looking: slowly near the ground, and faster the higher you go. E or a click does whatever the words at
       the bottom of the screen say. Shift hurries, Tab shows your job card, G opens the
-      Companion, a book that talks about whatever you're looking at, M turns the sound off and on, and Escape pauses.
+      Companion, a book that talks about whatever you're looking at, L goes to a later age once you're out on a
+      finished world, M turns the sound off and on, and Escape pauses.
       On a touch screen, drag on the left to walk or fly, on the right to look, and use the button at the bottom right.
     </p>
 
@@ -75,6 +76,7 @@
     <button id="use" type="button">Use</button>
     <button id="book" type="button" aria-label="The Companion"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5h16v15H4zM7 7.5h10v7H7zM8 17h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
     <button id="sun" type="button">Hurry the sun</button>
+    <button id="later" type="button">Later</button>
     <i id="dot" aria-hidden="true"></i>
 
     <aside id="card" aria-label="Job card">
@@ -107,6 +109,7 @@
         <div class="fine"><dt>G</dt><dd>look it up in the Companion</dd></div>
         <div class="fine in"><dt>Tab</dt><dd>job card</dd></div>
         <div class="fine out"><dt>Hold T</dt><dd>hurry the sun along</dd></div>
+        <div class="fine out"><dt>L</dt><dd>go away, and come back a good deal later</dd></div>
         <div class="fine out"><dt>F, in the car</dt><dd>the little arm, for moving mountains</dd></div>
         <div class="coarse"><dt>Drag on the left</dt><dd>walk, or fly the car; pull further to hurry</dd></div>
         <div class="coarse"><dt>Drag on the right</dt><dd>look</dd></div>
@@ -126,7 +129,7 @@
     <section id="ending" class="sheet certificate" hidden aria-labelledby="cert-name">
       <canvas id="portrait" width="720" height="720" aria-label="The world you built"></canvas>
       <div>
-        <p class="firm">Oke &amp; Niece, Worldwrights</p>
+        <p class="firm" id="cert-kind">Oke &amp; Niece, Worldwrights</p>
         <h2 id="cert-name"></h2>
         <dl id="cert"></dl>
         <p id="cert-seen" class="seen"></p>

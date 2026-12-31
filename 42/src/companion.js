@@ -2,7 +2,7 @@
 // it goes on a bit. What it says is in entries.js and what it draws is in drawings.js; this is the thing itself.
 import * as T from '../vendor/three.js';
 import { DRAW } from './drawings.js';
-import { AFTER, ASIDES, ENTRIES, VOICE, words } from './entries.js';
+import { AFTER, ASIDES, ENTRIES, VOICE, words, LATER } from './entries.js';
 import { PLACES, PY, R, SLIP, U, into, toPolar } from './layout.js';
 import { INK, Pen, clamp, ease } from './pen.js';
 import { scan, shapes } from './scans.js';
@@ -449,7 +449,7 @@ export class Companion {
   }
 
   allowed(k) {
-    return k !== 'crown' && (k !== 'beast' || !!this.game.herds.recipe);
+    return k !== 'crown' && (k !== 'beast' || !!this.game.herds.recipe) && (LATER[k] ?? 0) <= (this.game.out.on ? this.game.out.later.era : 0);
   }
 
   aside() {
@@ -553,6 +553,8 @@ export class Companion {
       const d = p.clone().sub(eye), l = d.length();
       return d.dot(f) / l > Math.cos(Math.min(1.2, Math.atan2(wide, l) + 0.03)) ? l : 0;
     };
+    const late = g.out.on && g.out.later.about(eye, f);
+    if (late) return late;
     if (g.herds.recipe) for (let s = 1.5; s < 160; s *= 1.14) if (g.herds.near(eye.clone().addScaledVector(f, s), 1.2 + s * 0.045)) return 'beast';
     if (g.cloud.g.visible && along(g.cloud.g.position, 0.5)) return 'cloud';
     if (g.atSite && !g.out.on && g.shift.is('snags')) for (const [k, q] of Object.entries(g.top.snags ?? {})) if (!g.shift.snags.has(k) && q?.p && along(q.p, 0.8)) return 'snag';

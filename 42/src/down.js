@@ -1291,7 +1291,9 @@ export class Down {
 
   /** Put it all up, a bit at a time, while somebody's reading the title. */
   make() {
-    return (this.ready ??= this.build((this.job = {})).catch((e) => console.warn(e)));
+    const job = (this.job = this.ready ? this.job : {});
+    // (If somebody's changed their mind halfway, that's not worth mentioning.)
+    return (this.ready ??= this.build(job).catch((e) => this.job === job && console.warn(e)));
   }
 
   async build(job) {

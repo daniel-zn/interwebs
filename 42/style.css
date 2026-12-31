@@ -183,6 +183,7 @@ input { width: 100%; font: 400 1.7rem/1.2 var(--sign); color: var(--type); backg
 .sorry { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(86vw, 26rem); background: var(--paper); color: var(--type); padding: 1.2rem 1.4rem; font-family: var(--typed); }
 
 #sun { display: none; position: absolute; right: calc(env(safe-area-inset-right) + 4.3rem); top: calc(env(safe-area-inset-top) + 0.8rem); min-height: 2.9rem; background: #143b34d9; touch-action: none; }
+#later { display: none; position: absolute; right: calc(env(safe-area-inset-right) + .8rem); top: calc(env(safe-area-inset-top) + 4.3rem); min-height: 2.9rem; background: #143b34d9; }
 #sun.on { background: var(--lamp); color: #22180c; }
 body:not(.abroad) .out, .abroad .in { display: none !important; }
 .coarse { display: none !important; }
@@ -191,9 +192,10 @@ body:not(.abroad) .out, .abroad .in { display: none !important; }
   .coarse { display: grid !important; }
   #use { display: block; }
   .playing #book { display: block; }
-  .abroad.playing #sun { display: block; }
+  .abroad.playing #sun, .abroad.playing #later { display: block; }
+  .abroad.lapsing #sun, .abroad.lapsing #later { visibility: hidden; }
   #prompt { display: none; }
-  #caption { bottom: calc(env(safe-area-inset-bottom) + 7.2rem); }
+  #caption { bottom: calc(env(safe-area-inset-bottom) + 7.2rem); width: min(100vw - 12rem, 46rem); }
   #dial { top: calc(env(safe-area-inset-top) + 4rem); font-size: 1.25rem; }
   #tools { left: calc(env(safe-area-inset-left) + 0.7rem); right: calc(env(safe-area-inset-right) + 8.6rem); transform: none; justify-items: start; bottom: calc(env(safe-area-inset-bottom) + 1rem); }
   #tools .row { flex-wrap: wrap; justify-content: flex-start; }
@@ -234,3 +236,10 @@ body:not(.abroad) .out, .abroad .in { display: none !important; }
 #stairs { position: absolute; right: calc(env(safe-area-inset-right) + 0.9rem); top: calc(env(safe-area-inset-top) + 0.8rem); display: flex; align-items: center; gap: 0.6em; min-height: 2.9rem; padding: 0.35em 0.85em; background: #143b34d9; font-size: 0.98rem; opacity: 0; visibility: hidden; transition: opacity 0.6s, visibility 0s 0.6s; }
 #stairs.on { opacity: 1; visibility: visible; transition: opacity 0.6s; }
 @media (pointer: coarse) { #stairs { right: calc(env(safe-area-inset-right) + 4.3rem); } #stairs kbd { display: none; } }
+/* Held upright there isn't room for it all in one row, and the book's in the way of the words. */
+@media (pointer: coarse) and (orientation: portrait) {
+  #caption { bottom: calc(env(safe-area-inset-bottom) + 10.4rem); width: 92vw; }
+  #sun { right: calc(env(safe-area-inset-right) + .8rem); top: calc(env(safe-area-inset-top) + 4.3rem); }
+  #later { top: calc(env(safe-area-inset-top) + 7.8rem); }
+  .abroad:not(.lapsing) #dial { left: calc(env(safe-area-inset-left) + .95rem); transform: none; }
+}

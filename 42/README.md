@@ -26,9 +26,16 @@ making, and it's still there when you go down, and in the link. The last six
 worlds you sent off hang on the wall by Growing Things (kept in this browser
 only).
 
+Once it's finished you can go out and stand on it, by its code or from the front
+page, and there's a lever on the hill for Aftercare. It only does later. Pull it and
+the sun draws out into a streak while the place builds itself round you: nine
+thousand years, then twelve hundred, then four hundred, then a hundred and six. The
+locals are whichever animal you made, the houses are built to fit it, and everybody
+you meet has something to say about how you did. At the end there's a form.
+
 Dunnock lends you the Inspector's Companion: a book, in your left hand, that looks
 up whatever you're looking at, draws you a diagram and wanders off the subject.
-There are about ninety entries, and there's usually one more it would like to
+There are about a hundred entries, and there's usually one more it would like to
 mention. It stops talking when somebody else starts.
 
 This is an original place with its own people and jokes. It's fond of comic
@@ -50,6 +57,9 @@ G (X on a gamepad, the round button on a phone) gets the Companion out and puts 
 away. While it's out, E goes on to the next bit, or looks up what's in front of
 you, and the mouse wheel (or the cross) goes on and back. It mumbles; to have the
 browser read it aloud, there's a switch on the pause sheet.
+
+Out on a finished world, T hurries the sun and L goes to the next age (there are
+buttons for both on a phone, and Y does the second on a gamepad).
 
 M mutes. Machines are turned with A and D (or the left stick, or a drag on the left).
 
@@ -86,6 +96,9 @@ standing, one side at a time, and used for the reflections.
 | `src/frame.js` | Keeping track of where you are to the millimetre, on something that size |
 | `src/car.js` | The car, its gearing, and how it drives itself |
 | `src/down.js` | The way in: the moor, the hut, the lift, what the lift goes past, and the drop from the roof to the clock room. Built while the title's up, thrown away after. |
+| `src/outing.js`, `src/heavens.js` | Going out to a finished one: its sun, its moon, and its nights |
+| `src/later.js`, `src/aftercare.js` | Aftercare: where everything gets built, the years going by, and what's said when you get there |
+| `src/homes.js`, `src/folk.js`, `src/glows.js` | What they build, who lives in it (and their hats), and the fire, smoke, skyline and sunstreak |
 | `src/yard.js`, `src/points.js` | The hall, the doors, the cradle, the cranes, and the worlds next door |
 | `src/gallery.js` | The deck, the shops, their machines, and the curiosities |
 | `src/top.js` | The landing place, and what the fitters left there |

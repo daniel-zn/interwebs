@@ -467,7 +467,46 @@ export const ENTRIES = {
     'The first thing people make, on every world, is a spoon.',
     'The second thing’s a smaller spoon. After that it’s only a matter of time before there’s a drawer that won’t shut.',
   ] },
+
+  // ---------------------------------------------------------------- later on
+  aftercare: { name: 'Aftercare', art: 'lever', more: 1, see: ['purpose', 'forms', 'returns'], say: [
+    'Nobody used to go back. A world was sent off with a wave and a receipt, and that was the last anybody thought about it.',
+    'Then somebody went back for an umbrella. It’d been nine thousand years. There were candles round it.',
+    'So now there’s a lever, and it’s in the price. It’s stiff, because it’s got a lot to do.',
+  ] },
+  folk: { name: 'The locals', art: 'locals', see: ['aftercare', 'people', 'stones'], say: [
+    'These are the animals you put down here, give or take a few hundred generations and a hat.',
+    'They’ve wondered how they got here. They’ve narrowed it down to you, or an extremely large bean.',
+    'They’re always pleased to be asked. It hardly matters what.',
+  ] },
+  stones: { name: 'Standing stones', art: 'stones', see: ['folk', 'morning', 'roofs'], say: [
+    'Every world gets a ring of stones in the end. It’s what there is to do in the evenings, before there are lamps.',
+    'The sun comes up through the gap. You could also tell it was morning by its being light.',
+    'One of them’s always out of line. Whole careers have gone into finding out why. It was late, and they were tired.',
+  ] },
+  roofs: { name: 'Roofs', art: 'roofs', see: ['folk', 'soup', 'museum'], say: [
+    'The roof’s the second thing anybody invents. The first is saying that it looks like rain.',
+    'Two roofs is a village. Three, and somebody’s moving away because it isn’t what it was.',
+    'The doors fit whoever lives there. If you’ve hit your head on one, it wasn’t meant for you.',
+  ] },
+  museum: { name: 'The Museum of You', art: 'museum', see: ['folk', 'inspectors', 'town'], say: [
+    'It’s open every day but this one.',
+    'There are eleven rooms. Ten of them are about your hat, and there’s some doubt about the hat.',
+    'The last room’s got nothing in it but a chair. It’s in case you come back. Somebody dusts it.',
+  ] },
+  town: { name: 'The rest of town', art: 'town', see: ['folk', 'queues', 'museum'], say: [
+    'A building gets taller whenever one person’s got a view and somebody else would like it.',
+    'Every lit window’s somebody who said that they’d have an early night.',
+  ] },
+  slipone: { name: 'Slip One', art: 'slipone', see: ['folk', 'yard', 'purpose'], say: [
+    'This one’s theirs. It’s five hundred kilometres long, and it was put up by people whose grandparents thought the moon was a plate.',
+    'That’s a world in the middle of it. It isn’t finished. Nobody’s told them that it never is.',
+    'They’ll want somebody to come and look it over before it goes. Try to say something nice about the hills.',
+  ] },
 };
+
+/** The ones that don't mean anything until it's late enough: the age each belongs to. */
+export const LATER = { folk: 1, stones: 1, roofs: 2, museum: 3, town: 3, slipone: 4 };
 
 /** The ones that aren't about anything you can point at. */
 export const ASIDES = Object.keys(ENTRIES).filter((k) => ENTRIES[k].more);

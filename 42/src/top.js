@@ -26,6 +26,7 @@ export class Top {
     // The words have to be on the sheet before it's sent to the card.
     this.uvTicket = sheet.paper(['# DISPLAY MODEL', 'Tree not included', 'with hill.'], 220, 110, { px: 18, bg: '#f0e2a8' });
     this.uvChalk = sheet.enamel('WORLD Nº 42\nKEEP OFF THE GRASS\nUNTIL IT KNOWS YOU', 300, 150, { bg: '#24502c', scale: 0.7 });
+    this.uvLater = sheet.enamel('AFTERCARE\nPULL FOR LATER', 300, 150, { bg: '#1f4a43', scale: 0.62 });
     this.oddWords = oddWords(sheet);
     this.odd = null;
     this.level();

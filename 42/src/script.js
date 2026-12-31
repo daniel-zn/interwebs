@@ -16,6 +16,8 @@ export const STAFF = {
   tannoy: { name: 'Tannoy', job: '', pitch: 200, tannoy: true },
   lift: { name: 'Lift', job: '', pitch: 215, tannoy: true, ding: true },
   odds: { name: 'Odds', job: 'Machine', pitch: 0, bell: true },
+  companion: { name: 'The Companion', job: 'Book', pitch: 132 },
+  folk: { name: 'Somebody', job: '', pitch: 0, cry: true },
 };
 
 // [speaker, line]
@@ -206,6 +208,10 @@ export const TALK = {
   out_morning: [
     ['dunnock', 'Hello? Is this tube working? Hello. That’s the car’s speaking tube. Don’t shout, it’s only light years.'],
     ['dunnock', 'That’s a morning, that is. First one it’s ever had. They come free with the sun.'],
+  ],
+  out_later: [
+    ['dunnock', 'There’s a lever by you, on the hill. That’s Aftercare. You’re meant to go back, later on, and see how they’re managing.'],
+    ['dunnock', 'It only does later. We did fit one that did earlier. We’d never have fitted it, if we’d known.'],
   ],
   out_car: [
     ['dunnock', 'The car’s yours. Its little arm still works, if there’s anything you want to move. Nobody’ll notice. There’s nobody.'],

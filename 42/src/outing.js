@@ -3,6 +3,7 @@ import * as T from '../vendor/three.js';
 import { FLOOR } from './car.js';
 import { AIR } from './glsl.js';
 import { Heavens } from './heavens.js';
+import { Later } from './later.js';
 import { LANDING } from './layout.js';
 import { JOBS, SHOTS, SNAGS, settle } from './state.js';
 import { RAD, len, seaMetres } from './sphere.js';
@@ -20,6 +21,7 @@ export class Outing {
     this.sky = new Heavens();
     this.on = false;
     this.eyes = 1;
+    this.later = new Later(this);
   }
 
   /** Stand on a finished world, just before the sun comes up. */
@@ -61,6 +63,7 @@ export class Outing {
     g.frame.hold(g.top.g, g.site);
     g.cloud.comeOut(new T.Vector3(g.x + 3, g.y + 2.4, g.z - 1.4));
     this.sky.begin(world.moon, 0.1815);
+    this.later.begin(world);
     this.eyes = 2.8;
     this.said = new Set();
     this.age = 0;
@@ -75,6 +78,7 @@ export class Outing {
     if (!this.on) return;
     this.on = false;
     this.eyes = 1;
+    this.later.end();
     this.sky.end();
     this.game.cloud.all.set(1, 1, 1);
   }
@@ -89,10 +93,13 @@ export class Outing {
     const g = this.game, { d, alt } = this.at, S = g.sound;
     this.age += dt;
     this.hurry = (this.hurry ?? 0) + ((hurry ? 1 : 0) - (this.hurry ?? 0)) * Math.min(1, dt * 4);
-    this.sky.update(dt * (1 + 90 * this.hurry), d, alt, g.camera);
+    this.later.update(dt);
+    const L = this.later, day = L.busy ? 0 : dt * (1 + 90 * this.hurry);
+    this.sky.update(day, d, alt, g.camera);
+    this.sky.soften(L.dim ?? 0);
     // Eyes get used to the dark, and take a moment about it.
     const mu = this.sky.u.uUpAt.value.dot(this.sky.u.uSunAt.value), want = 1 - 0.22 * smooth(40e3, 300e3, alt) + (0.75 + 1.15 * (1 - smooth(-0.16, 0.06, mu))) * smooth(300e3, 30e3, alt);
-    this.eyes += (want - this.eyes) * (1 - Math.exp(-dt * (0.8 + this.hurry * 4)));
+    this.eyes += (want - this.eyes) * (1 - Math.exp(-dt * (0.8 + (L.busy ? 1.2 : this.hurry * 4))));
     this.mu = mu;
     const once = (k, on, fn) => {
       if (!on || this.said.has(k)) return;
@@ -102,11 +109,13 @@ export class Outing {
     once('name', this.age > 3, () => g.ui.title(g.shift.world.name, 'Day one'));
     // Say how to hurry it, until it's been hurried.
     if (this.hurry > 0.5) this.said.add('t');
-    this.help = this.age > 14 && this.age < 60 && !this.said.has('t') ? 'Hold T to hurry the sun' : '';
-    once('dawn', mu > -0.075 && this.age > 6, () => S.tune('dawn'));
-    once('tube', this.age > 34 && mu > 0.02, () => g.say('out_morning'));
-    once('car', this.age > 75 && g.phase === 'top', () => g.say('out_car'));
-    once('night', mu < -0.2 && this.age > 60 && alt < 20e3, () => g.say('out_night'));
+    this.help = L.busy || L.era ? '' : this.age > 14 && this.age < 44 && !this.said.has('t') ? (g.touch ? '' : 'Hold T to hurry the sun') : this.age > 52 && this.age < 100 ? (g.touch ? 'The Later button goes on to the next age' : 'Press L to come back later') : '';
+    once('dawn', mu > -0.075 && this.age > 6 && !L.busy && !L.era, () => S.tune('dawn'));
+    once('tube', this.age > 34 && mu > 0.02 && !L.busy && !L.era, () => g.say('out_morning'));
+    once('later', this.age > 50 && !L.era && !L.busy, () => g.say('out_later'));
+    const first = !L.era && !L.busy;
+    once('car', this.age > 95 && g.phase === 'top' && first, () => g.say('out_car'));
+    once('night', mu < -0.2 && this.age > 60 && alt < 20e3 && first, () => g.say('out_night'));
     once('space', alt > 400e3, () => g.say('out_space'));
     once('cold', Math.abs(d[1]) > 0.86 && mu < -0.15 && alt < 60e3, () => g.say('out_lights'));
   }

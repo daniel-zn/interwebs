@@ -109,7 +109,7 @@ export class Meadow {
           float mu = dot(flat_, uKeyDir), toward = max(dot(-v, uKeyDir), 0.), thru = max(mu * dot(flat_, v) < 0. ? abs(mu) : 0., pow(toward, 5.) * .8);
           vec3 hv = normalize(v + uKeyDir); float th = dot(run, hv), shine = pow(max(1. - th * th, 0.), 48.) * smoothstep(.1, .6, k);
           vec3 light = uSunHere * sun * (mix(abs(mu), max(dot(up, uKeyDir), 0.), .55) * (thru > 0. ? .8 : 1.) + thru * vec3(.75, .72, .30));
-          vC = deep * (tint * (light + uSkyHere * (.50 + .60 * k) + uSunHere * vec3(.026, .026, .014)) + uSunHere * sun * shine * .035 + uSkyHere * .012 * k); vB = vec2(position.x, k);
+          vC = deep * (tint * (light + uSkyHere * (.50 + .60 * k) + uSunHere * vec3(.026, .026, .014)) + uSunHere * sun * shine * .035 + uSkyHere * .012 * k + tint * glowAt(st) * (.35 + .75 * k)); vB = vec2(position.x, k);
           gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * V, 1.);
         }`,
       fragmentShader: `precision highp float; out vec4 col; centroid varying vec3 vC; centroid varying float vDist; centroid varying vec2 vB; uniform float uAirAmt; ${MIST} void main() { col = vec4(misty(vC * (.84 + .22 * abs(vB.x)), vDist), 1.); }`,
@@ -176,7 +176,7 @@ export class Meadow {
           vec3 up = normalize(uUp - uChartE * sl.x - uChartN * sl.y); float sun = (1. - .8 * cloudy(D)) * shaded(V + uUp * .15), toward = pow(max(dot(v, uKeyDir), 0.), 4.);
           V += side * (position.x * w + wind * .10 * position.y * h) + uUp * (position.y * h - .025);
           V += uUp * dot(vec2(dot(side, uChartE), dot(side, uChartN)), sl) * position.x * w;
-          vC = S.rgb * mix(vec3(.70, .76, .66), vec3(1.22, 1.14, 1.10), shape.z); vS = uSunHere * sun * (.36 + .42 * max(dot(up, uKeyDir), 0.) + toward * vec3(.6, .58, .25)); vDist = length(V);
+          vC = S.rgb * mix(vec3(.70, .76, .66), vec3(1.22, 1.14, 1.10), shape.z); vS = uSunHere * sun * (.36 + .42 * max(dot(up, uKeyDir), 0.) + toward * vec3(.6, .58, .25)) + glowAt(st) * .8; vDist = length(V);
           vUv = vec2((floor(shape.z * 3.999) + (shape.w * 37. - floor(shape.w * 37.) > .5 ? .5 + position.x : .5 - position.x)) / 4., position.y);
           gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * V, 1.);
         }`,

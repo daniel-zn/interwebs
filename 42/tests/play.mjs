@@ -858,6 +858,139 @@ async function book() {
   await done();
 }
 
+/** Going back later on: four goes of the lever, and what's there each time. */
+async function later() {
+  const w = { seed: 480052, heights: 1, dye: 0, moon: 1, lift: 0.75, sea: 0.5, cloud: 0.42, name: 'Tamby', hand: [], odd: 4, beast: { size: 1, legs: 1, neck: 1, head: 1, coat: 0, mark: 3, hue: 0 }, sown: [] };
+  const { page, get, pass, done } = await open('later', { viewport: { width: 480, height: 270 } }, `&manual#w=${pack(w)}`);
+  await page.click('#go');
+  await pass(1.3);
+  await get('L.step(20, 0.5)');
+  check((await get("g.phase + g.out.on + g.out.later.era")) === 'toptrue0', 'it starts on day one');
+  await get('G.hush()');
+  const T = 'g.out.later';
+  await get('L.draw()');
+  const wild = await get('g.top.things.length');
+  check((await get(`(g.x = ${T}.handAt.x - 1.4, g.z = ${T}.handAt.z + 0.9, L.step(0.3), G.face(${T}.handAt))`)) === 'Pull for LATER', 'there’s a lever on the hill', await page.textContent('#prompt-text'));
+  await page.keyboard.press('KeyE');
+  await pass(0.1);
+  check(await get(`${T}.busy`), 'which can be pulled');
+  await page.keyboard.down('KeyW');
+  const from = await get('[g.x, g.z]');
+  let most = 0, years = [];
+  for (let i = 0; i < 12; i++) {
+    const was = await get('g.out.sky.t');
+    await get('L.step(0.5, 0.1)');
+    most = Math.max(most, Math.abs((((await get('g.out.sky.t')) - was + 1.5) % 1) - 0.5));
+    years.push(Number((await page.textContent('#dial')).replace(/\D/g, '')));
+    if (i === 5) check(Math.hypot(...(await get(`[g.x - ${from[0]}, g.z - ${from[1]}]`))) < 0.05, 'you stay put while it goes by');
+  }
+  await page.keyboard.up('KeyW');
+  check(years.every((y, i) => !i || y >= years[i - 1]) && years.at(-1) > 5000, 'and the years go up', `${years[0]} … ${years.at(-1)}`);
+  check(most < 0.25, 'without the days flashing past', most.toFixed(3));
+  const met = new Set(), names = [];
+  for (let n = 1; n <= 4; n++) {
+    if (n > 1) {
+      await page.keyboard.press('KeyL');
+      await pass(0.1);
+    }
+    await get('L.step(11, 0.1)');
+    const it = await get(`({ era: ${T}.era, busy: ${T}.busy, up: ${T}.now.filter((p) => p.g?.visible).length, all: ${T}.now.length, left: ${T}.pieces.filter((p) => p.g && !${T}.now.includes(p)).length, folk: ${T}.folk.list.length, stand: g.top.free(g.x, g.z) })`);
+    await get('L.step(3, 0.1)');
+    check(it.era === n && !it.busy && it.up === it.all && it.all > 8 && it.folk >= 5 && it.stand, `age ${n}: it’s all there, and there’s room to stand`, JSON.stringify(it));
+    // Nothing in the water, on top of the car, or inside anything else.
+    const bad = await get(`(() => { const l = ${T}, P = l.now.filter((p) => p.solid.length && (p.x || p.z) && p.r > 0.5), out = []; for (const p of P) { if (l.y(p.x, p.z) < -0.75 && Math.hypot(p.x - 21, p.z + 13) < 16) out.push(p.id + ' in the water'); if (!p.id.startsWith('stone') && Math.hypot(p.x - 7, p.z - 33) < p.r + 2) out.push(p.id + ' on the car'); for (const q of P) if (p !== q && p.id < q.id && Math.hypot(p.x - q.x, p.z - q.z) < (p.r + q.r) * 0.75) out.push(p.id + ' in ' + q.id); } return out; })()`);
+    check(!bad.length, `age ${n}: and none of it’s in the way of the rest`, bad.join(', '));
+    // Everybody can be walked up to, and has something to say.
+    await get('G.hush()');
+    const mute = await get(`(() => { const out = []; for (const b of [...g.herds.herds.get('folk').list]) {
+      const long = g.herds.p.H * b.size; let ok = false;
+      for (let a = 0; a < 16 && !ok; a++) for (const d of [1.2, 1.7, 2.3]) {
+        const x = b.x + Math.sin(a * 0.3927) * (long * 0.6 + d), z = b.z + Math.cos(a * 0.3927) * (long * 0.6 + d);
+        if (!g.top.free(x, z)) continue;
+        g.x = x; g.z = z; L.step(0.4, 0.1);
+        const p = g.herds.spot(b, g.herds.p.top * 0.85, L.camera.position.clone());
+        if (/^Talk to: /.test(G.face(p)) && g.met_2.b === b) { ok = true; break; }
+      }
+      if (!ok) { out.push(b.folk.name + ' can’t be reached'); continue; }
+      g.use(); L.step(0.3, 0.1);
+      const said = document.getElementById('caption').textContent; let heard = said;
+      for (let t = 0; t < 40 && (g.line || g.lines.length); t += 0.2) { L.step(0.2, 0.1); heard += document.getElementById('caption').textContent; }
+      if (!heard.includes(b.folk.name)) out.push(b.folk.name + ' says nothing: ' + said.slice(0, 60));
+    } return out; })()`);
+    check(!mute.length, `age ${n}: everybody can be spoken to`, mute.join('; '));
+    names.push(...(await get(`${T}.folk.list.map((q) => q.name)`)));
+    await get('L.draw()');
+    met.add(await get("document.getElementById('dial').textContent"));
+  }
+  check(new Set(names).size > 18, 'and there’s somebody new each time', `${new Set(names).size} people`);
+  // That's all the later there is.
+  await page.keyboard.press('KeyL');
+  await pass(0.2);
+  check((await get(`${T}.era`)) === 4 && !(await get(`${T}.busy`)) && /later there is/i.test(await page.textContent('#note-text')), 'and then there isn’t any more', await page.textContent('#note-text'));
+  await page.keyboard.press('KeyE');
+  await pass(0.2);
+  // The Companion's kept up.
+  const looks = await get(`(() => { const l = ${T}, c = g.companion, out = {}; const see = (k, x, z, p) => { g.x = x; g.z = z; L.step(0.3, 0.1); G.face(p); out[k] = c.subject(); };
+    const at = (q, d) => { for (let a = 0; a < 24; a++) { const x = q.x + Math.sin(a * 0.2618) * d, z = q.z + Math.cos(a * 0.2618) * d; if (g.top.free(x, z)) return [x, z]; } return [0, 0]; };
+    const V = (p, up) => ({ x: p.x, y: l.y(p.x, p.z) + up, z: p.z }), st = l.pieces.find((p) => p.id === 'stone3');
+    see('lever', l.handAt.x - 1.5, l.handAt.z + 1, l.handAt); see('stone', ...at(st, 3), V(st, 1)); see('museum', l.museum.x - 14, l.museum.z - 6, V(l.museum, 3)); return out; })()`);
+  check(looks.lever === 'aftercare' && looks.stone === 'stones' && ['museum', 'roofs', 'folk'].includes(looks.museum), 'the Companion knows what they are', JSON.stringify(looks));
+  // The form.
+  const at = await get(`(() => { const l = ${T}, d = l.at(l.desk, 0, 0, 2.0), p = l.at(l.desk, 0, 1.0, 0); g.x = d.x; g.z = d.z; L.step(0.4, 0.1); return G.face(p); })()`);
+  check(at === 'Sign the form', 'there’s a form', at);
+  await page.keyboard.press('KeyE');
+  await get('G.hush()');
+  await pass(2);
+  check(await page.isVisible('#ending'), 'which they’ve filled in');
+  const cert = await page.textContent('#cert');
+  check(/10,706 years/.test(cert) && /Door, draughts/.test(cert) && /all of whom/.test(cert) && !/undefined|NaN/.test(cert), 'about this world', cert.replace(/\s+/g, ' ').slice(0, 200));
+  await page.click('#visit');
+  await pass(0.5);
+  check(!(await page.isVisible('#ending')) && (await get('g.phase')) === 'top', 'and you can stay for the party');
+  // And away.
+  await page.keyboard.press('KeyP');
+  await page.click('#restart');
+  await pass(1.5);
+  await get('L.draw()');
+  check((await get('g.phase')) === 'title' && !(await get('g.out.on')) && !(await get(`${T}.on`)) && (await get('g.planet.u.uFolk.value.x')) === 0 && !(await get('g.herds.town')), 'going back to the yard puts it all away');
+  check((await get('L.AIR.uLamps.value')) === 1, 'and leaves the lamps on', String(await get('L.AIR.uLamps.value')));
+  // Round again: as young as it was, and no fuller.
+  await page.evaluate((code) => (location.hash = `w=${code}`), pack(w));
+  await page.waitForTimeout(200);
+  await page.click('#go');
+  await pass(1.3);
+  await get('L.step(20, 0.5)');
+  await get('L.draw()');
+  check((await get(`${T}.era`)) === 0 && (await get('g.top.things.length')) === wild, 'and it’s day one again', `${wild} → ${await get('g.top.things.length')}`);
+  // What's really on the card: buffers and all, and not only what three.js says there is.
+  await page.evaluate(() => {
+    const gl = window.slip42.renderer.getContext();
+    window.held = {};
+    for (const what of ['Texture', 'Buffer', 'VertexArray', 'Framebuffer']) {
+      const make = gl[`create${what}`].bind(gl), drop = gl[`delete${what}`].bind(gl);
+      window.held[what] = 0;
+      gl[`create${what}`] = () => (window.held[what]++, make());
+      gl[`delete${what}`] = (o) => (o && window.held[what]--, drop(o));
+    }
+  });
+  const full = () => page.evaluate(() => ({ ...window.held }));
+  // Every age, twice over, without the front page getting anything ready in between.
+  const round = async () => {
+    await get('(g.out.end(), g.reset(slip42.game.shift.world), g.out.begin(g.shift.world), g.fade = 1, L.step(1.5))');
+    for (let n = 1; n <= 4; n++) await get(`(${T}.pull(), L.step(11, 0.1), L.draw())`);
+    return full();
+  };
+  // (The scans and the staff's clothes are sent to the card in the background, and would be counted if they turned up halfway.)
+  await page.evaluate(async () => (await import('./src/scans.js')).scansIn());
+  await page.waitForFunction(() => Object.values(slip42.game.crew).every((p) => p.meshes?.length && p.meshes.every((m) => [m.material.map, m.material.normalMap].every((t) => !t || t.userData.sent))), null, { timeout: 60000 });
+  await round();
+  const held = await round();
+  check((await get(`${T}.era`)) === 4, 'and four goes gets you there again');
+  const now = await round();
+  check(Object.keys(now).every((k) => now[k] <= held[k]), 'with nothing kept', `${JSON.stringify(held)} → ${JSON.stringify(now)}`);
+  await done();
+}
+
 async function phone() {
   const { page, get, pass, done } = await open('phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await get('L.draw()');
@@ -910,10 +1043,31 @@ async function phone() {
   check(inside(await box('#pause'), 844, 390), 'phone: the pause sheet fits sideways', JSON.stringify(await box('#pause')));
   await page.tap('#resume');
   await done();
+
+  // Out on a finished one, held upright: nothing on top of anything else.
+  const w = { seed: 480052, heights: 1, dye: 0, moon: 1, lift: 0.75, sea: 0.5, cloud: 0.42, name: 'Upper Fennerford', hand: [], odd: 0, beast: { size: 1, legs: 1, neck: 1, head: 1, coat: 0, mark: 3, hue: 0 }, sown: [] };
+  const out = await open('phone, outside', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, `&manual#w=${pack(w)}`);
+  await out.page.tap('#go');
+  await out.pass(1.3);
+  await out.get('L.step(20, 0.5)');
+  await out.get("(g.lines = [], g.line = null, g.ui.caption('Somebody', 'We’ve got quite a lot to say about this, and we’d like you to be able to read every single word of it.'))");
+  const over = await out.page.evaluate(() => {
+    const at = (id) => document.getElementById(id).getBoundingClientRect(), ids = ['next', 'sun', 'later', 'menu', 'book', 'caption'], bad = [];
+    for (const a of ids) for (const b of ids) if (a < b) {
+      const p = at(a), q = at(b);
+      if (p.width && q.width && p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom) bad.push(`${a} and ${b}`);
+    }
+    return bad;
+  });
+  check(!over.length, 'phone: outside, there’s room for everything', over.join(', '));
+  await out.page.tap('#later');
+  await out.pass(0.3);
+  check(await out.get('g.out.later.busy'), 'phone: and a button for later');
+  await out.done();
 }
 
 try {
-  const all = { down, shift, reachable, restarts, odds, flight, book, phone }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
+  const all = { down, shift, reachable, restarts, odds, later, flight, book, phone }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
   await Promise.all(only.map((k) => all[k]().catch((e) => check(false, 'a test fell over', e.stack?.slice(0, 600)))));
 } finally {
   await browser.close();

@@ -166,7 +166,7 @@ async function start() {
       else if (game.phase === 'end' && e === 0) $('visit').click();
       else if (paused) setPaused(false);
       else if (e === 0 || e === 7) game.use();
-      else if (e === 3 || e === 8) ui.toggleCard();
+      else if (e === 3 || e === 8) game.out.on ? game.later() : ui.toggleCard();
       else if (e === 2) game.companion.toggle();
       else if (e === 14 || e === 15) game.companion.wheel_(e === 14 ? -1 : 1);
       return;
@@ -181,6 +181,7 @@ async function start() {
     else if (TOOLKEYS[e.code] && game.tool(...TOOLKEYS[e.code])) return;
     else if (e.code === 'Tab' || e.code === 'KeyC') game.out.on || ui.toggleCard();
     else if (e.code === 'KeyG') game.companion.toggle();
+    else if (e.code === 'KeyL') game.later();
     else if (['KeyE', 'Enter', 'Space'].includes(e.code) && !button) game.use();
   }
   $('tools').addEventListener('click', (e) => {
@@ -244,6 +245,9 @@ async function start() {
   };
   const again = () => {
     $('ending').hidden = true;
+    paused = false;
+    document.body.classList.remove('abroad');
+    history.replaceState(null, '', location.pathname + location.search);
     fresh();
     game.phase = 'title';
     begin(true);
@@ -320,7 +324,20 @@ async function start() {
     }
   };
   $('go').addEventListener('click', () => visit(sent));
-  $('visit').addEventListener('click', () => visit(game.code));
+  $('visit').addEventListener('click', () => {
+    if (!game.out.on) return visit(game.code);
+    // It was the form, and there's still a party going on.
+    $('ending').hidden = true;
+    $('menu').hidden = $('next').hidden = false;
+    document.body.classList.add('playing');
+    paused = false;
+    canvas.focus({ preventScroll: true });
+    lock();
+  });
+  $('later').addEventListener('click', () => {
+    if (!paused) game.later();
+    canvas.focus({ preventScroll: true });
+  });
   $('link').addEventListener('click', () => copy($('link'), game.code));
   $('link-out').addEventListener('click', () => copy($('link-out'), game.code));
   addEventListener('hashchange', () => game.phase === 'title' && front());
@@ -412,8 +429,7 @@ async function start() {
     game.launch(0);
     game.look(99);
   };
-  game.onEnd = () => {
-    const w = game.shift.world, rows = game.shift.describe();
+  const certify = (w, rows, seen) => {
     $('cert-name').textContent = w.name;
     $('cert').replaceChildren(...rows.map(([k, v]) => {
       const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd');
@@ -422,7 +438,7 @@ async function start() {
       d.append(a, b);
       return d;
     }));
-    $('cert-seen').textContent = `Curiosities noticed: ${game.shift.seen.size} of ${CURIOS.length}`;
+    $('cert-seen').textContent = seen;
     $('ending').hidden = false;
     $('menu').hidden = $('next').hidden = true;
     document.body.classList.remove('playing', 'aim');
@@ -430,6 +446,23 @@ async function start() {
     document.exitPointerLock?.();
     input.clear();
     $('visit').focus({ preventScroll: true });
+  };
+  /** The form, filled in. The picture's whatever you were looking at when you signed. */
+  game.onSigned = (rows) => {
+    draw();
+    const out = $('portrait'), s = Math.min(canvas.width, canvas.height);
+    out.getContext('2d').drawImage(canvas, (canvas.width - s) / 2, (canvas.height - s) / 2, s, s, 0, 0, out.width, out.height);
+    paused = true;
+    $('cert-kind').textContent = 'Aftercare, as filled in by the inhabitants';
+    $('visit').textContent = 'Stay a bit';
+    $('link').textContent = 'Copy a link to it';
+    certify(game.shift.world, rows, 'Signed for. Nothing further is required of you. It’s theirs now.');
+  };
+  game.onEnd = () => {
+    const w = game.shift.world;
+    $('cert-kind').textContent = 'Oke & Niece, Worldwrights';
+    $('visit').textContent = 'Go and see it';
+    certify(w, game.shift.describe(), `Curiosities noticed: ${game.shift.seen.size} of ${CURIOS.length}`);
     game.code = pack(w);
     $('link').textContent = 'Copy a link to it';
     const small = document.createElement('canvas');

@@ -18,6 +18,7 @@ import { Line } from './line.js';
 import { Beast, FEATURES, Herds, anyBeast } from './beasts.js';
 import { Birds } from './birds.js';
 import { Extras } from './extras.js';
+import { LEVER } from './aftercare.js';
 import { Outing } from './outing.js';
 import { Meadow } from './meadow.js';
 import { Companion } from './companion.js';
@@ -91,7 +92,7 @@ export class Game {
     }
     this.lights = Array.from({ length: tier.lights }, () => {
       const l = new T.PointLight(0xffd0a0, 0, 17, 1.7);
-      this.hall.add(l);
+      scene.add(l);
       return { l, lamp: null, k: 0 };
     });
     this.sun = new T.DirectionalLight(0xffe2ba, 2.2);
@@ -274,7 +275,7 @@ export class Game {
 
   say(key, then) {
     const list = typeof key === 'string' ? TALK[key] : key;
-    this.lines.push(...list.map(([who, text]) => ({ who, text: text.replace('{name}', this.shift.world.name) })));
+    this.lines.push(...list.map(([who, text, name, b]) => ({ who, text: text.replace('{name}', this.shift.world.name), name, b })));
     if (then) this.lines.push({ then });
   }
 
@@ -298,8 +299,10 @@ export class Game {
     const who = STAFF[next.who], dur = Math.max(1.9, 1.15 + next.text.length * 0.056);
     this.line = { ...next, t: 0, dur };
     if (who.tannoy) who.ding ? this.sound.ding() : this.sound.chime();
-    this.ui.caption(who.name, next.text);
+    this.ui.caption(next.name ?? who.name, next.text);
+    if (next.b) next.b.talk = dur;
     if (who.bell) this.sound.ping();
+    else if (who.cry) this.sound.cry(next.text.endsWith('!') ? 'happy' : 'call', { ...this.herds.recipe, small: (next.b?.size ?? 1) < 0.7 }, 1.1);
     else this.sound.speak(who, Math.min(dur - 0.9, next.text.length * 0.042), next.text);
     this.crew[next.who]?.says?.(next.text, Math.min(dur - 0.9, next.text.length * 0.042));
   }
@@ -455,6 +458,11 @@ export class Game {
       }, { snag: id });
     }
     add(CROWN.clone().setY(CROWN.y + 1.9), 5.5, () => this.phase === 'top' && this.atSite && S().is('byhand') && this.cloud.mode === 'follow' && !this.lines.length, () => 'Let it go', () => this.letGo());
+    // Going later, and whoever's there when you do.
+    const later = () => (this.phase === 'top' && this.atSite && this.out.on && !this.out.later.busy ? this.out.later : null);
+    add(null, 3.0, () => !!later(), () => (later().last ? 'Look: a brass plate' : LEVER.say), () => this.out.later.pull(), { lever: true });
+    add(null, 3.4, () => later()?.era === 4 && !!later().desk, () => (later().signed ? 'Look: the form' : 'Sign the form'), () => this.out.later.sign(), { form: true });
+    add(null, 4.4, () => !!later()?.era, () => `Talk to: ${this.met_2?.b.folk.name.toLowerCase()}`, () => this.met_2 && this.out.later.talk(this.met_2), { local: true });
     add(null, 3.2, () => this.phase === 'top' && !!this.herds.recipe, () => 'Say hello', () => this.pat(), { herd: true, low: true });
     add(null, 4.2, () => this.phase === 'top', () => 'Get in', () => this.getIn(), { car: true, low: true });
     return list;
@@ -473,6 +481,9 @@ export class Game {
         p = g.g.position.clone();
         p.y += g.free ? -0.9 : g.headY * 0.92;
       } else if (h.snag) p = this.top.snags?.[h.snag]?.p;
+      else if (h.lever) p = this.out.later.handAt;
+      else if (h.form) p = this.out.later.at(this.out.later.desk, 0, 1.0, 0);
+      else if (h.local) p = (this.met_2 = this.out.later.folk.near(eye, 3.4))?.p;
       else if (h.herd) p = (this.met_ = this.herds.near(eye, 3))?.p;
       else if (h.car) p = this.frame.in(this.car.p).add(V3(0, 1.4, 0));
       if (!p) continue;
@@ -505,7 +516,7 @@ export class Game {
     }
     const h = this.reach();
     // A line of talk comes first, unless your hand is on something that isn't talk.
-    if (this.line && (!h || h.who)) {
+    if (this.line && (!h || h.who || h.local)) {
       this.line.t = this.line.dur;
       return;
     }
@@ -1473,6 +1484,11 @@ export class Game {
     for (const [a, k] of [[0, 1], [0.35, 0.7], [1.5, 1]]) this.wait(a, () => (this.flash = k));
   }
 
+  /** Come back later. It works from anywhere on the place, not only from the lever. */
+  later() {
+    return this.out.on && ['top', 'ride'].includes(this.phase) && !this.grip && !this.handy && this.out.later.pull();
+  }
+
   end() {
     if (this.phase === 'end') return;
     this.phase = 'end';
@@ -1484,7 +1500,9 @@ export class Game {
   light(dt, snap) {
     const eye = this.camera.position, day = this.yard.open, home = this.frame === HOME;
     // The nearest few lamps are real. They fade as they hand over.
-    const near_ = !home ? [] : this.gallery.lamps.map((q) => ({ q, d: q.p.distanceTo(eye) - q.w * 1.5 })).filter((q) => q.d < 34).sort((a, b) => a.d - b.d).slice(0, this.lights.length).map((q) => q.q);
+    const lamps = home ? this.gallery.lamps : this.out.on && this.atSite ? this.out.later.lamps : [], lampy = home || (lamps.length > 0 && this.out.later.era > 0);
+    for (const s of this.lights) s.l.visible = home ? this.hall.visible : lampy;
+    const near_ = lamps.map((q) => ({ q, d: q.p.distanceTo(eye) - q.w * 1.5 })).filter((q) => q.d < 34).sort((a, b) => a.d - b.d).slice(0, this.lights.length).map((q) => q.q);
     for (const s of this.lights) {
       const keep = near_.includes(s.lamp);
       s.k = snap ? 1 : clamp(s.k + (keep ? 1 : -1) * dt * 3.2);
@@ -1498,7 +1516,7 @@ export class Game {
       s.l.intensity = s.lamp ? s.lamp.w * 15 * s.k * AIR.uLamps.value * (this.bulb && s.lamp === this.spotOn ? 1 - 0.72 * this.spotK : 1) : 0;
     }
     if (this.bulb) {
-      const top_ = near_.find((q) => q.p.y > 2.4) ?? null, keep = top_ === this.spotOn;
+      const top_ = home ? near_.find((q) => q.p.y > 2.4) ?? null : null, keep = top_ === this.spotOn;
       this.spotK = snap ? (keep ? 1 : 0) : clamp(this.spotK + (keep ? 1 : -1) * dt * 2.6);
       if (!keep && this.spotK <= 0) {
         this.spotOn = top_;
@@ -1643,7 +1661,7 @@ export class Game {
 
   walk(dt, input) {
     const top = this.phase === 'top';
-    let [f, r] = input.move;
+    let [f, r] = this.out.on && this.out.later.busy ? [0, 0] : input.move;
     this.move = input.move;
     const g = this.grip;
     if (g) {
@@ -1883,7 +1901,7 @@ export class Game {
     let aim = false;
     const book = this.companion;
     document.body.classList.toggle('reading', book.up);
-    this.ui.set('dial', this.phase === 'ride' && this.flying ? this.reading() : '');
+    if (!(this.out.on && this.out.later.busy)) this.ui.set('dial', this.phase === 'ride' && this.flying ? this.reading() : '');
     if (book.up) this.ui.prompt('E', book.prompt());
     else if (this.phase === 'ride') {
       this.ui.prompt('E', !this.flying ? '' : this.handy ? 'Hold on' : this.bellFor()[0]);
@@ -1894,7 +1912,7 @@ export class Game {
     } else {
       const h = this.reach();
       this.aimed = h;
-      const skip = this.line && (!h || h.who);
+      const skip = this.line && (!h || h.who || h.local);
       this.ui.prompt('E', h && !skip ? h.say() : skip && this.line.t > 0.6 ? 'Go on' : '');
       aim = !!h && !skip;
       if (h?.tell && !this.line) this.tell(h);

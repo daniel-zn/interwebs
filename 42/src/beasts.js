@@ -291,6 +291,7 @@ export function plan(recipe) {
   return {
     recipe, H: B.H, bones, at, prims, cuts, feet, other, eyes, ears, horns, crest, fan, tusk, headAt: O, headDir: [0, -sp, cp], hl, neckAt: N, down, free, rc, rr, zF, zR, yS, yR, long, two, six, small: size === 0, wide: B.wide,
     fur: coat === 0 ? [0.040, 0.020, 0.0125, 0.006][size] : coat === 1 ? [0.130, 0.105, 0.092, 0.080][size] : coat === 3 ? 0.030 : 0,
+    skull: sk, neckR: [r0, r3], neckX: nk.sx,
     top, front, back: backEnd, muzzle: beak ? h(0, -0.075, zN + 0.02) : h(0, -0.06, zN + 0.04), tail: tl,
   };
 }
@@ -1676,6 +1677,17 @@ export class Herds {
     })();
   }
 
+  /** Never mind a bit at a time: finish making it now. */
+  hurry() {
+    while (this.making) {
+      const r = this.making.next();
+      if (!r.done) continue;
+      this.making = null;
+      this.wear(...r.value);
+    }
+    return !!this.p;
+  }
+
   wear(p, piles) {
     this.p = p;
     this.paces = (() => { const r = Math.sqrt(9.81 * p.yS * p.H); return { walk: r * 0.36, trot: r * 0.85, run: r * 1.9 }; })();
@@ -1738,9 +1750,24 @@ export class Herds {
     return herd;
   }
 
+  /** People who live here, rather than graze here: a herd of its own at the landing place, that does as `live` says. */
+  hire(list, live) {
+    this.drop('folk');
+    const a = new Anchor(this.planet.site.d, this.planet.site.n), herd = { key: 'folk', folk: live, a, h0: this.planet.siteH * this.planet.u.uRaise.value, seed: 0.42, list: [], gx: 0, gz: 0, next: 1e9, call: 1e9, fade: 1, shown: true, visit: 0 };
+    list.forEach((q, i) => {
+      const w = hash3(i, 7, 91), b = { herd, i, seed: w[0], x: q.x, z: q.z, yaw: q.yaw ?? w[1] * TAU, size: q.small ? 0.58 : 0.94 + 0.12 * w[1], tone: 0.92 + 0.16 * w[2], mode: 'folk', until: 0, mood: 'idle', y: 0, sx: 0, sz: 0, fix: 0, ax: 1e9, az: 1e9, acc: 0, row: -1, wait: 0, seen: 0, folk: q };
+      if (this.p) this.fit(b);
+      this.ground(b, true);
+      b.rig?.step(0.05, { mood: 'idle' });
+      herd.list.push(b);
+    });
+    this.herds.set('folk', herd);
+    return herd;
+  }
+
   /** The lie of the land under one of them. If it's gone somewhere it shouldn't, it's put back. */
   ground(b, first = false) {
-    const { herd: h } = b, P = this.planet, e = 1.2 + this.p_size, at = (x, z) => P.height(h.a.at(x, -z)) - h.h0, y = at(b.x, b.z), sx = (at(b.x + e, b.z) - y) / e, sz = (at(b.x, b.z + e) - y) / e, bad = y + h.h0 < P.sea + 0.4 || Math.hypot(sx, sz) > 0.85 || (P.site && this.tooNear(h, b)) || !!this.hits?.(h.a.at(b.x, -b.z));
+    const { herd: h } = b, P = this.planet, e = 1.2 + this.p_size, at = (x, z) => P.height(h.a.at(x, -z)) - h.h0, y = at(b.x, b.z), sx = (at(b.x + e, b.z) - y) / e, sz = (at(b.x, b.z + e) - y) / e, bad = h.folk ? false : y + h.h0 < P.sea + 0.4 || Math.hypot(sx, sz) > 0.85 || (P.site && this.tooNear(h, b)) || !!this.hits?.(h.a.at(b.x, -b.z));
     b.bad = bad;
     if (bad && !first) {
       b.x = b.ax;
@@ -1761,7 +1788,7 @@ export class Herds {
   tooNear(h, b) {
     h.site ??= this.planet.site.to(h.a.d);
     const x = h.site[0] + b.x, y = h.site[1] - b.z;
-    return Math.abs(x) < 400 && (Math.hypot(x - LANDING.x, y + LANDING.z) < 41 || Math.hypot(x - TARN.x, y + TARN.z) < TARN.r + 0.8);
+    return Math.abs(x) < 400 && (Math.hypot(x, y) < (this.town ?? 0) || Math.hypot(x - LANDING.x, y + LANDING.z) < 41 || Math.hypot(x - TARN.x, y + TARN.z) < TARN.r + 0.8);
   }
 
   update(dt, frame, eye, opts = {}) {
@@ -1825,7 +1852,7 @@ export class Herds {
     for (const [key, at] of this.known) {
       if (!at || this.herds.has(key)) continue;
       const away = len(add(at.d, up, -1)) * RAD;
-      if (Math.hypot(away, high) < reach && this.herds.size < 7) {
+      if (Math.hypot(away, high) < reach && this.herds.size < 7 && !(this.town && len(add(at.d, this.planet.site.d, -1)) * RAD < this.town + 30)) {
         this.make(key, at);
         if (!this.fresh) break;
       }
@@ -1845,7 +1872,7 @@ export class Herds {
     const D = add(E, mul(h.a.d, RAD + h.h0), -1), ex = dot(D, h.a.e), ey = dot(D, h.a.d), ez = -dot(D, h.a.n), far = Math.hypot(ex, ey, ez);
     h.fade = clamp(h.fade + (far > reach * 1.12 ? -dt : dt) / 0.7);
     if (far > reach * 1.12 && h.fade <= 0) {
-      this.drop(h.key);
+      if (!h.folk) this.drop(h.key);
       return;
     }
     let cx = 1e9, cy = 0, cz = 0, cv = 0;
@@ -1880,7 +1907,8 @@ export class Herds {
       const step = Math.min(b.acc, 0.12);
       b.acc = 0;
       b.due = true;
-      this.live(b, step, h, ex, ey, ez, cx, cy, cz, cv, high, opts);
+      if (h.folk) h.folk(b, step, ex, ey, ez, high);
+      else this.live(b, step, h, ex, ey, ez, cx, cy, cz, cv, high, opts);
       busy.push(b);
     }
   }

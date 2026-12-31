@@ -32,6 +32,7 @@ const NEARBY = [
   { a: [0.112, 0.053, 0.024], b: [0.262, 0.168, 0.072] },
   { a: [0.040, 0.070, 0.074], b: [0.120, 0.168, 0.150] },
 ];
+export const GLOWS = 10;
 const LEVELS = 19, TILES = 4, HALF = 64; // level k reaches 64 * 2^k metres either way
 const DOTS = SHOTS + 2;
 const half = (k) => HALF * 2 ** k;
@@ -63,7 +64,14 @@ uniform float uPlates, uHeat, uRaise, uRock, uSea, uWet, uCloud, uSnow, uTime, u
 uniform vec3 uFrom, uFront, uDeep, uShallow, uFill, uPole, uSeedO;
 uniform vec3 uSiteE, uSiteN, uSiteC; uniform float uSiteH; uniform sampler2D uSiteMap, uSiteTone;
 uniform sampler2D uMap, uGrunge; uniform highp sampler2D uRaw;
+uniform vec4 uGlows[${GLOWS}]; uniform vec3 uGlowC, uFolk;
 vec2 inSite(vec3 D) { vec3 q = D + uSiteC; return vec2(dot(q, uSiteE), dot(q, uSiteN)) * ${RAD.toFixed(1)}; }
+/** What the lamps at the landing place throw on the ground. Each is where, how wide, and how hard. */
+vec3 glowAt(vec2 st) {
+  float s = 0.; if (uGlowC.r <= 0. || dot(st, st) > 4e4) return vec3(0.);
+  for (int i = 0; i < ${GLOWS}; i++) { vec2 q = st - uGlows[i].xy; float f = 1. + dot(q, q) / (uGlows[i].z * uGlows[i].z + 1e-4); s += uGlows[i].w / (f * f); }
+  return uGlowC * s;
+}
 `;
 
 /** How high the ground is, for a vertex shader. */
@@ -283,7 +291,7 @@ void main() {
   // --- the plates, bolted on over the works
   float front = 9., a = 0.;
   if (uRock < 1.) { a = acos(clamp(dot(d, uFrom), -1., 1.)); front = uRock * uRock * 3.7 - a + (g3.r - .5) * .05 + (wet - .5) * .05; }
-  float rock = smoothstep(0., .02, front); vec3 base = vec3(0.), glow = vec3(0.), nrm = d; float rgh = .92, met = 0.;
+  float home_ = 0., rock = smoothstep(0., .02, front); vec3 base = vec3(0.), glow = vec3(0.), nrm = d; float rgh = .92, met = 0.;
   if (rock < 1.) {
     vec2 big = plates(d * 4.6 + uSeedO), mid = plates(d * 31. + uSeedO.yzx);
     float seam = big.x, on = step(big.y, uPlates), missing = step(mid.y, .10 + .5 * smoothstep(.10, .03, seam)) * step(big.y, .92); on *= 1. - missing;
@@ -361,6 +369,20 @@ void main() {
     pits = (uChartE * lean.x + uChartN * lean.y) * 1.1; rgh = mix(rgh, .46, damp * (1.2 - lean.z * .5));
     nrm = normalize(d - tilt * mix(1., 5., high) + bump * (.22 + .35 * min(steep, 1.)) * mix(1., .45, fine) + pits + uChartE * tilted.x + uChartN * tilted.y);
 
+    // --- and once there's somebody to do it, somebody's divided it up and argued about the edges
+    if (uFolk.z > 0.) {
+      home_ = smoothstep(1400., 200., h) * smoothstep(3., 16., dh) * smoothstep(.42, .14, steep) * smoothstep(.88, .78, abs(dot(d, uPole))) * smoothstep(.40, .56, g3.b * .45 + g3.g * .25 + wet * .35 + .10 * exp(-max(dh, 0.) / 90.));
+      home_ = max(home_, smoothstep(9e3, 2e3, length(st)) * smoothstep(2., 9., dh) * smoothstep(.5, .2, steep));
+      float tilled = home_ * uFolk.z * smoothstep(150., 260., length(st)) * (1. - wood * .8);
+      if (tilled > .01) {
+        vec2 fp2 = vec2(vChart.x * .92 - vChart.y * .39, vChart.x * .39 + vChart.y * .92) + (g2.rg - .5) * 14.; float fine2 = smoothstep(420., 60., foot);
+        vec2 cell_ = plates(vec3(fp2 / vec2(210., 150.), 3.)); float hedge = smoothstep(.035 + foot * .004, .012, cell_.x) * fine2, rows_ = .5 + .5 * sin(fp2.x * (cell_.y > .5 ? 1.9 : .4) + fp2.y * (cell_.y > .5 ? .3 : 1.7)); rows_ = mix(.5, rows_, smoothstep(.9, .2, foot));
+        vec3 crop = cell_.y < .22 ? vec3(.235, .175, .062) : cell_.y < .40 ? vec3(.115, .070, .040) : cell_.y < .55 ? gc * vec3(1.5, 1.3, .8) + vec3(.03, .03, .0) : cell_.y < .66 ? vec3(.30, .25, .03) : gc * (.75 + .7 * fract(cell_.y * 7.3)) + .012;
+        crop = mix(mix(gc, vec3(.17, .14, .055), .45), crop, fine2) * (.72 + .56 * rows_) * (.75 + .5 * g1.g);
+        stone = mix(stone, mix(crop, gc * .28, hedge), tilled * (hedge > .1 ? 1. : .82));
+      }
+    }
+
     // --- snow, on whatever is high enough or far enough round the top
     float cold = smoothstep(3300., 4700., h + (g3.r - .5) * 1700. + (g1.r - .5) * 300.) + smoothstep(.86, .95, abs(dot(d, uPole)) + (wet - .5) * .10 + (g3.g - .5) * .05);
     stone = mix(stone, vec3(.76, .81, .88), clamp(cold, 0., 1.) * uSnow * smoothstep(1.15, .55, steep));
@@ -399,6 +421,17 @@ void main() {
   vec3 sky = uKey * vec3(.045, .078, .135) * day * uAirAmt * (1. + .5 * cl) * (1. + .9 * smoothstep(.5, .06, mk) * smoothstep(60., 4., uAlt)), fill = (mix(uFill * .30, uFill * .06, uAirAmt) + sky * skyv) * hollow;
   vec3 f0 = mix(vec3(.03), base, met), c = base * (light * .318 + fill * mix(.6, 1., g1.b) * (1. + .35 * min(rel, 0.))) * (1. - met * .5) + spec * mix(f0, vec3(1.), fr) * (1. - rgh) * 1.2 + sky * 2.6 * fr * (1. - rgh);
   c += glow * uLamps;
+  c += base * glowAt(st) * (.55 + .45 * hollow);
+  // Towns, and the roads between them. You can't see who's in, only that somebody is.
+  float dark_ = smoothstep(.04, -.10, mk) * uFolk.x;
+  if (dark_ > 0. && rock > 0.) {
+    float land_ = smoothstep(.5, 6., up - S), live = home_ > 0. || uFolk.z > 0. ? home_ : 0.; vec3 wob = d + (g3.rgb - .5) * .012; float near2 = smoothstep(330., 700., length(st));
+    vec2 net = plates(wob * 17. + 3.1), small2 = foot < 9e3 ? plates(wob * 88. + 1.7) : vec2(1.);
+    float road2 = exp(-net.x * 85.) + .55 * exp(-small2.x * 60.) * smoothstep(9e3, 3e3, foot), town2 = smoothstep(.50, .80, g3.b * .55 + g3.r * .45 + .22 * exp(-max(up - S, 0.) / 70.)), busy2 = land_ * live * (.05 + town2 * town2 * 1.25 + road2 * .55) * uFolk.x;
+    vec2 lp = vChart; float l1 = lamps(lp, 21e3, .62 * busy2, foot) * 1.6 + lamps(lp + 7e3, 7600., .62 * busy2, foot) * 1.2 + lamps(lp, 2300., .55 * busy2, foot) + lamps(lp + 90., 610., .5 * busy2, foot) * .8 + (foot < 30. ? lamps(lp, 140., .24 * busy2, foot) * .7 : 0.);
+    float haze_ = busy2 * smoothstep(900., 9e3, foot) * (.05 + .30 * town2 * town2), cold2 = step(.80, fract(small2.y * 9.1 + net.y * 3.3));
+    c += mix(vec3(1., .57, .20), vec3(.66, .86, 1.), cold2 * .8) * (l1 * 1.15 + haze_) * dark_ * near2 * mix(.55, 1., smoothstep(200., 4e3, foot));
+  }
   // Where the long arm is pointing, chalked on in light.
   if (uBrush.w > 0.) {
     vec3 q = vD - uBrush.xyz; float r = length(q) / uBrush.w, w = max(fwidth(r) * 1.4, .006), a = atan(dot(q, uChartE), dot(q, uChartN)) / 6.2831853;
@@ -492,6 +525,7 @@ export class Planet {
       uChartE: { value: new T.Vector3() }, uChartN: { value: new T.Vector3() }, uChartC: { value: new T.Vector3() }, uChartF: { value: new T.Vector2() }, uOwn: { value: new T.Matrix3() }, uUp: { value: new T.Vector3(0, 1, 0) }, uAlt: { value: 1000 }, uFar: { value: 0 },
       uKeyDir: { value: new T.Vector3() }, uSunDir: { value: new T.Vector3() }, uKey: LIGHT.uKey, uSun: LIGHT.uSun, uFill: LIGHT.uFill, uTime: AIR.uTime, uLamps: AIR.uLamps,
       uShadow: { value: null }, uShadowM: { value: new T.Matrix4() }, uShadowOn: { value: 0 }, uEye: { value: new T.Vector3() }, uPx: { value: 0.001 }, uSteps: { value: tier.steps },
+      uGlows: { value: Array.from({ length: GLOWS }, () => new T.Vector4()) }, uGlowC: { value: new T.Vector3() }, uFolk: { value: new T.Vector3() },
       uBrush: { value: new T.Vector4() }, uBrushC: { value: new T.Vector4(1, 0.7, 0.3, 0) }, uHit: { value: new T.Vector4() },
     };
     this.chart = new Anchor(site.d);

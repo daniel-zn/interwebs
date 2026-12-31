@@ -95,7 +95,10 @@ export class Heavens {
 
   /** `kind` is which of Whinchat's moons it is; `t` the time at the landing place, midnight to midnight. */
   begin(kind, t = 0.2) {
-    if (this.moon) this.scene.remove(this.moon);
+    if (this.moon) {
+      this.scene.remove(this.moon);
+      this.moon.traverse((m) => m.geometry?.dispose());
+    }
     this.moon = kind >= 0 ? makeMoon(kind, BIG * R) : null;
     if (this.moon) this.scene.add(this.moon);
     this.t = t;
@@ -120,6 +123,11 @@ export class Heavens {
     LIGHT.uKeyDir.value.copy(KEY);
     LIGHT.uSunDir.value.copy(SUN);
     this.u.uSpin.value.set(c, 0, -s, 0, 1, 0, s, 0, c);
+  }
+
+  /** All day at once: the same light from everywhere the sun's been, `k` of the way. */
+  soften(k) {
+    if (k > 0.001) LIGHT.uKey.value.multiplyScalar(1 - 0.42 * k);
   }
 
   /** The time of day somewhere, 0..1, going by the sun. */
