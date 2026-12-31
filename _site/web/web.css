@@ -20,8 +20,6 @@
 }
 *, *::before, *::after { box-sizing: border-box; touch-action: manipulation; }
 html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
-/* Come to rest with a place filling the window, if one can. */
-@media (min-height: 600px) { html { scroll-snap-type: y proximity; } }
 /* No background on html and no theme-color: Safari fills the strip behind the clock with the body's colour. */
 body {
   position: relative;
@@ -56,7 +54,7 @@ h1 svg { display: block; width: 100%; height: auto; fill: none; stroke: var(--ne
 #sound[aria-pressed='true'] .off, #sound[aria-pressed='false'] .on { display: none; }
 
 /* ------------------------------------------------------------------ places */
-.place { display: flex; flex-direction: column; height: 100svh; min-height: 470px; padding: clamp(34px, 6svh, 66px) 0 var(--ledge); text-decoration: none; scroll-snap-align: end; }
+.place { display: flex; flex-direction: column; height: 100svh; min-height: 470px; padding: clamp(34px, 6svh, 66px) 0 var(--ledge); text-decoration: none; }
 .place:first-child { height: calc(100svh - var(--above)); min-height: 400px; padding-top: 0; }
 .words { display: flex; align-items: end; justify-content: space-between; gap: 6px clamp(28px, 5vw, 96px); margin-bottom: clamp(12px, 2svh, 20px); }
 h2 { flex: none; font-size: clamp(40px, min(5.4vw, 9.4svh), 92px); font-weight: 700; line-height: 0.92; letter-spacing: -0.022em; }

@@ -272,12 +272,12 @@ const places = [
   },
   ...loose.map((p) => ({ ...p, line: escapeHtml(whatItIs(p)) })),
 ];
-const place = (p) => `    <a class="place" href="/${p.slug}/" data-id="${p.slug}"${p.more ? ` data-more="${escapeHtml(JSON.stringify(p.more))}"` : ''}>
+const place = (p, i) => `    <a class="place" href="/${p.slug}/" data-id="${p.slug}"${p.more ? ` data-more="${escapeHtml(JSON.stringify(p.more))}"` : ''}>
       <div class="words">
         <h2>${escapeHtml(p.title)}</h2>
         <p>${p.line}</p>
       </div>
-      <span class="screen"><img src="${p.image}" alt="" decoding="async"></span>
+      <span class="screen"><img src="${p.image}" alt="" decoding="async"${i > 1 ? ' loading="lazy"' : ''}></span>
     </a>`;
 
 await writeFile(join(OUT, 'index.html'), webPage({

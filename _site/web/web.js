@@ -1,16 +1,18 @@
 // The landing page. It's an ordinary page that works without this file: the site's name, and a screenful for each place
 // on it. This finds where the page has put everything and builds it behind the words: a concrete face at night, the
-// name in neon, and each place's picture on a screen the size of a building, with people crossing the wet in front.
+// name in neon, and each place's picture on a screen the size of a building, down a hallway, with people crossing the
+// wet in front. The page scrolls by itself, and nothing here holds it up: this only follows.
 // Click a letter and it cuts out and catches again; click the wall and there's lightning.
 import { CELL, FEET, FRAMES, REACH, STILL, WALKS, figures } from './figures.js';
 import { cast, field } from './letters.js';
-import { LETTERS, PEOPLE, PLACES, createNight } from './night.js';
+import { LETTERS, PEOPLE, createNight } from './night.js';
 import { crackle, sound, thunder } from './sound.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const root = document.documentElement, canvas = $('#night');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const fine = !matchMedia('(pointer: coarse)').matches; // not a phone or a tablet, so there's a graphics card to spare
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const mix = (a, b, t) => a + (b - a) * t;
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -18,9 +20,9 @@ const PLAIN = getComputedStyle(root).getPropertyValue('--night').trim().match(/\
 
 const places = $$('.place').map((el, i) => ({ i, el, screen: $('.screen', el), glow: 0, ready: false, box: [0, 0, 0, 0] }));
 const letters = [], lit = new Float32Array(LETTERS);
-let night = null, vw = 0, vh = 0, pageH = 0, over = 0, focal = 1000, scale = 1, signAt = null, tall = 40;
+let night = null, vw = 0, vh = 0, big = 0, pageH = 0, over = 0, focal = 1000, scale = 1, signAt = null, tall = 40;
 let hot = null, launching = null, dirty = true, awake = false, time = 40;
-const deep = [40, 200, 34, 1]; // how far back the screens are, how far out the ledges come, how thick they are; rain
+const deep = [400, 200, 34, 1]; // how far back the screens are, how far out the ledges come, how thick they are; rain
 const lens = [0, 0], aim = [0, 0], beam = [0, 0, 200, 0];
 let pointer = null;
 
@@ -29,7 +31,7 @@ const place_ = (el) => { const b = el.getBoundingClientRect(); return [b.left, b
 
 /** The sign's light on the wall behind it, and in the air: what each bit of it adds, all round. */
 function throwLight(f, grid, wide) {
-  const from = [], bit = 7;
+  const from = [], bit = Math.round(0.0875 / grid.step);
   for (let j = 3; j < grid.h; j += bit) for (let i = 3; i < grid.w; i += bit) if (f[(j * grid.w + i) * 4] < 0) from.push(grid.x0 + i * grid.step, grid.y0 + j * grid.step);
   const out = new Float32Array(wide.w * wide.h * 4), each = (bit * grid.step) ** 2;
   for (let j = 0, k = 0; j < wide.h; j++) for (let i = 0; i < wide.w; i++, k += 4) {
@@ -52,26 +54,38 @@ function throwLight(f, grid, wide) {
   }
   return out;
 }
-let made = null; // what the sign was last made as
+/** The canvas's pixels to one of the page's. A phone's are too small to miss a few. */
+const sharpness = () => Math.min(fine ? 2 : 1.5, devicePixelRatio || 1);
+let made = null, plan = ''; // what the sign was last made as, and everything
+const ruler = document.createElement('div');
+ruler.style.cssText = 'position:absolute;visibility:hidden';
+$('.stage').append(ruler);
+/** The window's height with a phone's toolbars out (svh) or away (lvh). They come and go as you scroll, and nothing should jump when they do. */
+const windowIs = (unit) => { ruler.style.height = `100${unit}`; return ruler.offsetHeight || innerHeight; };
 
 function layout() {
   vw = root.clientWidth;
-  vh = innerHeight;
+  vh = windowIs('svh');
+  big = windowIs('lvh');
   pageH = root.scrollHeight;
-  // The canvas scrolls with the page, so the concrete never slips against the words on it. It reaches past the
-  // window both ways, so there's always some to scroll to, and to show through Safari's bars.
-  over = Math.max(140, Math.round(vh * 0.16));
-  focal = clamp(vw * 0.95, 620, 1500);
-  night.resize(vw, vh + 2 * over, Math.min(2, devicePixelRatio || 1) * scale);
   for (const it of places) {
     const [x, y, w, h] = place_(it.screen);
-    [it.box, it.ratio] = [[x, y, x + w, y + h], w / h];
+    // (One that isn't on the page is put where it'll never be seen.)
+    [it.box, it.ratio] = w && h ? [[x, y, x + w, y + h], w / h] : [[-9e4, -9e4, -9e4 + 100, -9e4 + 100], 0];
   }
+  const now = [vw, vh, big, pageH, devicePixelRatio, ...places.map((it) => it.box), $('h1 svg') ? place_($('h1 svg')) : ''].join();
+  if (made !== null && now === plan) return;
+  plan = now;
+  // The canvas scrolls with the page, so the concrete never slips against the words on it. It reaches past the
+  // window both ways, so there's always some to scroll to, and to show through Safari's bars.
+  over = Math.round(clamp(big * 0.2, 140, 260));
+  focal = clamp(vw * 0.95, 620, 1500);
+  night.resize(vw, big + 2 * over, sharpness() * scale);
   if (places.length) {
     // The ledge comes out as far as reaches the bottom of the window, with a place scrolled into view.
     const [, y, , h] = place_(places[0].el), under = y + h - places[0].box[3], half = vh / 2 - clamp(vh - y - h, 0, vh * 0.2);
     const k = clamp((half - under * 0.24) / Math.max(40, half - under), 1.08, 1.5);
-    deep[0] = clamp(vw * 0.055, 26, 90);
+    deep[0] = focal * (1 / (vw < 700 ? 0.66 : 0.56) - 1); // so the screen, at the far end, looks this much smaller than the way in
     deep[1] = focal * (1 - 1 / k);
     deep[2] = clamp(under * 0.32, 18, 40);
     tall = clamp(vh * 0.074, 38, 76);
@@ -86,19 +100,21 @@ function layout() {
     signAt = { x: mix(vw / 2, x, near), y: mix(vh / 2, y, near), size, z: [size * 0.17, size * 0.46], centres: new Float32Array(set.letters.flatMap((l) => [(l.x + l.w / 2) / unit, (l.y + l.size / 2) / unit])) };
     set.letters.forEach((l, i) => { letters[i] ??= { i, x: l.x / unit, y: l.y / unit, w: l.w / unit, out: 0, t: 0, on: 1 }; });
     if (made !== sign.dataset.word) {
-      const step = 0.0125, grid = { x0: -0.3, y0: -0.3, step, w: Math.ceil((1 / unit + 0.6) / step), h: Math.ceil((set.height / unit + 0.6) / step) };
-      const wide = { x0: -2.6, y0: -2.2, step: 0.1, w: Math.ceil((1 / unit + 5.2) / 0.1), h: Math.ceil((set.height / unit + 4.4) / 0.1) };
+      const step = fine ? 0.0125 : 0.015, broad = fine ? 0.1 : 0.16, grid = { x0: -0.3, y0: -0.3, step, w: Math.ceil((1 / unit + 0.6) / step), h: Math.ceil((set.height / unit + 0.6) / step) };
+      const wide = { x0: -2.6, y0: -2.2, step: broad, w: Math.ceil((1 / unit + 5.2) / broad), h: Math.ceil((set.height / unit + 4.4) / broad) };
       const f = field(set.letters, unit, grid);
       night.sign({ ...signAt, grid, wide, field: f, spill: throwLight(f, grid, wide) });
       made = sign.dataset.word;
     } else night.sign(signAt);
   } else night.sign(null);
-  for (const it of places) if (it.ready) show(it);
+  for (const it of places) if (it.ready && it.fitted !== it.ratio) show(it);
   gather();
   dirty = true;
 }
 /** Put a place's picture up, cropped to its screen. */
 function show(it) {
+  if (!it.ratio) return;
+  it.fitted = it.ratio;
   const on = it === reel.it && reel.shown;
   // (People stand in front of the bottom of it, so that's what goes if it's too tall. The arcade's sign is in the middle of its picture.)
   night.cover(it === reel.it ? reel.now : it.i, on || it.img, it.ratio, on ? 0.28 : 1, it.el.dataset.more ? 0.5 : 0);
@@ -107,7 +123,7 @@ function show(it) {
 // ------------------------------------------------------------------ people
 const crowd = [], who = new Float32Array(PEOPLE * 8);
 const rnd = (a, b) => a + Math.random() * (b - a);
-/** As many as there's room for on each ledge (z is how far out on it): some going by, some stopped to look up. */
+/** As many as there's room for on each ledge (z is how far out on it, or below 0 how far in): some going by, some stopped to look up. */
 function gather() {
   if (crowd.across === vw) return;
   crowd.length = 0;
@@ -117,6 +133,9 @@ function gather() {
     for (let k = 0; k < walking; k++) crowd.push({ it, x: ((k + Math.random() * 0.8) / walking) * vw, z: mix(0.03, 0.9, Math.random() ** 1.7), way: Math.random() < 0.5 ? -1 : 1, pace: rnd(0.85, 1.2), step: Math.random(), row: k % WALKS, h: rnd(0.93, 1.06) });
     const first = Math.floor(Math.random() * FRAMES);
     for (let k = 0; k < still; k++) crowd.push({ it, x: mix(it.box[0], it.box[2], (k + rnd(0.2, 0.8)) / still), z: rnd(0.05, 0.42), way: 1, row: STILL, frame: (first + k * 3) % FRAMES, h: rnd(0.95, 1.05) });
+    // And some have gone in.
+    const inside = clamp(Math.round(vw / 420), 1, 4);
+    for (let k = 0; k < inside; k++) crowd.push({ it, x: mix(it.box[0], it.box[2], 0.06 + 0.88 * (k + rnd(0.1, 0.9)) / inside), z: -rnd(0.12, 0.74), way: Math.random() < 0.5 ? -1 : 1, row: STILL, frame: (first + 5 + k * 3) % FRAMES, h: rnd(0.95, 1.05) });
   }
 }
 function walk(dt) {
@@ -129,11 +148,12 @@ function walk(dt) {
   }
 }
 /** Lay out who's in view, furthest first. */
-function line(shown) {
+function line(shown, from) {
   let n = 0;
   const far = deep[1] - 6;
   for (const p of crowd.filter((q) => shown.includes(q.it)).sort((a, b) => a.z - b.z).slice(0, PEOPLE)) {
-    who.set([p.x, p.z * far, tall * p.h, p.way, p.row, p.frame ?? Math.floor(p.step * FRAMES), shown.indexOf(p.it), 0], n++ * 8);
+    const z = p.z * (p.z < 0 ? deep[0] : far);
+    if (z < from - 70) who.set([p.x, z, tall * p.h, p.way, p.row, p.frame ?? Math.floor(p.step * FRAMES), p.it.i, 0], n++ * 8);
   }
   return n;
 }
@@ -172,8 +192,8 @@ addEventListener('pageshow', () => {
 addEventListener('pointermove', (e) => {
   if (e.pointerType !== 'mouse' || reduced.matches) return;
   // We lean to look round things, a little, and there's a torch on the wall where you point.
-  aim[0] = (e.clientX - innerWidth / 2) * 0.10; // (vw and vh aren't known until there's something to draw)
-  aim[1] = (e.clientY - innerHeight / 2) * 0.05;
+  aim[0] = (e.clientX - innerWidth / 2) * 0.14; // (vw and vh aren't known until there's something to draw)
+  aim[1] = (e.clientY - innerHeight / 2) * 0.08;
   if (!pointer) beam.splice(0, 2, e.clientX, e.clientY + scrollY);
   pointer = [e.clientX, e.clientY];
   dirty = true;
@@ -341,17 +361,22 @@ function gamepad(at) {
 
 // ------------------------------------------------------------------ frames
 let pace = 16, lookAt = 2500, trial = null, capped = false, slow = 0, calm = false;
-let last = 0, seen = -1, drew = 0, fallen = 0;
-const box = new Float32Array(PLACES * 4), shows = new Float32Array(PLACES * 4);
+let last = 0, seen = -1, beat = 0, rested = false, fallen = 0, lead = 0;
+const box = new Float32Array(Math.max(1, places.length) * 4), shows = new Float32Array(box.length);
 function frame(at) {
   requestAnimationFrame(frame);
   gamepad(at);
   if (!night) return;
   if (scrollY !== seen || awake || (!reduced.matches && !alone(at))) dirty = true;
+  const gap = at - beat;
+  beat = at;
+  if (!dirty) return void (last = at); // nothing has moved: the picture can stay as it is
+  if (!reduced.matches) easeOff(at, gap);
+  // With only the rain falling, half as often will do on a phone: it has a battery to look after.
+  if (!fine && scrollY === seen && !launching && !(reel.t > 0) && (rested = !rested)) return;
   const dt = Math.min(0.05, (at - last) / 1000 || 0);
   last = at;
-  if (!dirty) return void (drew = 0); // nothing has moved: the picture can stay as it is
-  if (!reduced.matches) easeOff(at);
+  const went = seen < 0 ? 0 : scrollY - seen;
   seen = scrollY;
   dirty = false;
 
@@ -360,9 +385,11 @@ function frame(at) {
     dirty = true;
     return a + (b - a) * (1 - Math.exp(-dt * speed));
   };
-  const tallest = vh + 2 * over, top = clamp(seen - over, 0, Math.max(0, pageH - tallest));
-  const shown = places.filter(({ box: b }) => b[3] + 260 > top && b[1] - 260 < top + tallest)
-    .sort((a, b) => Math.abs(a.box[1] + a.box[3] - 2 * seen - vh) - Math.abs(b.box[1] + b.box[3] - 2 * seen - vh)).slice(0, PLACES).sort((a, b) => a.i - b.i);
+  // The canvas can't hang off either end of the page, or the page would grow. A phone may have scrolled on by the time
+  // this is seen, so when it's going fast there's more of it ahead than behind.
+  lead = quick(lead, reduced.matches ? 0 : clamp(went * 3, -over * 0.85, over * 0.85), 22, 1);
+  const tallest = big + 2 * over, top = Math.round(clamp(seen - over + lead, 0, Math.max(0, pageH - tallest)));
+  const shown = places.filter(({ box: b }) => b[3] + 260 > top && b[1] - 260 < top + tallest);
 
   if (!reduced.matches) {
     time += dt;
@@ -386,19 +413,18 @@ function frame(at) {
   }
   beam[3] = quick(beam[3], pointer && !launching ? 0.115 : 0, 5);
   for (const it of places) it.glow = quick(it.glow, it.ready ? (it === hot || launching?.it === it ? 1.22 : hot ? 0.62 : 1) : 0, it.glow < 0.9 ? 2.6 : 6);
-  shown.forEach((it, k) => {
-    box.set(it.box, k * 4);
+  for (const it of places) {
     const on = it === reel.it;
-    shows.set([on ? reel.now : it.i, on ? reel.spare : it.i, on && reel.t > 0 ? smooth(Math.min(1, reel.t)) : 0, it.glow], k * 4);
-  });
+    box.set(it.box, it.i * 4);
+    shows.set([on ? reel.now : it.i, on ? reel.spare : it.i, on && reel.t > 0 ? smooth(Math.min(1, reel.t)) : 0, it.ratio ? it.glow : 0], it.i * 4);
+  }
 
-  // The canvas can't hang off either end of the page, or the page would grow.
   const mid = [vw / 2, seen + vh / 2], eye = [mid[0] + lens[0], mid[1] + lens[1], focal];
   canvas.style.transform = `translateY(${top}px)`;
   if (launching) {
-    // Into the screen, till its lamps are all there is.
+    // Down the hallway and into the screen, till its lamps are all there is.
     const { it } = launching, [x0, y0, x1, y1] = it.box;
-    launching.t = Math.min(1, launching.t + dt / 0.8);
+    launching.t = Math.min(1, launching.t + dt / 0.9);
     dirty = true;
     const t = launching.t, across = smooth(Math.min(1, t * 1.25)), away = focal + deep[0], room = Math.min(x1 - x0, y1 - y0) * 0.34;
     eye[0] = mix(eye[0], (x0 + x1) / 2, across);
@@ -410,9 +436,9 @@ function frame(at) {
     }
   }
   night.draw({
-    eye, mid, lens, focal, time, plain: PLAIN, places: shown.length, box, show: shows, deep, lit, flash: reduced.matches ? 0 : flash(), beam,
-    craft: craft.at, craftZ: craft.z, crowd: who, people: eye[2] > deep[1] + 60 ? line(shown) : 0,
-    wide: vw, top, tall: tallest, fallen, drops: Math.round(clamp((vw * tallest) / 1700, 260, 900)), rough: calm,
+    eye, mid, lens, focal, time, plain: PLAIN, shown: shown.map((it) => it.i), box, show: shows, deep, lit, flash: reduced.matches ? 0 : flash(), beam,
+    craft: craft.at, craftZ: craft.z, crowd: who, people: line(shown, eye[2]),
+    wide: vw, page: pageH, top, tall: tallest, fallen, drops: Math.round(clamp((vw * tallest) / 1700, 220, 900)),
   });
   if (!root.classList.contains('drawn')) root.classList.add('drawn');
 }
@@ -421,9 +447,8 @@ function frame(at) {
  * Too much for this machine? Draw fewer pixels, and go back if that didn't help: an iPhone saving power caps the
  * frame rate however little there is to draw. Still too much? Then calm down.
  */
-function easeOff(at) {
-  if (drew && at - drew < 400) pace += (at - drew - pace) * 0.08; // (more than that, and the tab was away)
-  drew = at;
+function easeOff(at, gap) {
+  if (gap < 400) pace += (gap - pace) * 0.08; // (more than that, and the tab was away)
   if (at < lookAt) return;
   if (trial) {
     if (pace > trial.pace * 0.88) [scale, capped] = [trial.scale, true];
@@ -437,7 +462,7 @@ function easeOff(at) {
     return;
   }
   lookAt = at + 1500;
-  night.resize(vw, vh + 2 * over, Math.min(2, devicePixelRatio || 1) * scale);
+  night.resize(vw, big + 2 * over, sharpness() * scale);
 }
 
 // ------------------------------------------------------------------ start
@@ -446,7 +471,7 @@ async function start() {
   const turn = ++starting;
   let made_ = null;
   try {
-    made_ = await createNight(canvas, figures(), { REACH, ASPECT: CELL[0] / CELL[1], UNDER: 1 - FEET });
+    made_ = await createNight(canvas, figures(), { REACH, ASPECT: CELL[0] / CELL[1], UNDER: 1 - FEET, places: places.length, fine });
   } catch (e) {
     console.warn('The page could not be drawn:', e);
   }
@@ -454,7 +479,6 @@ async function start() {
   night = made_;
   if (!night) return root.classList.remove('drawn');
   made = null;
-  night.covers(places.length + 1); // one to spare, to change a picture
   layout();
   // The sign catches a letter at a time.
   if (!reduced.matches && scrollY < 200) for (const l of letters) [l.out, l.t, l.on] = [1.5, rnd(0.25, 0.80), 0];
@@ -466,6 +490,14 @@ async function start() {
       it.ready = dirty = true;
       it.el.dataset.on = '1';
     }, () => {});
+  }
+  // The pictures further down wait till this much is up, then come one at a time, before anyone gets there.
+  if (navigator.connection?.saveData) return;
+  for (const { img } of places) {
+    if (img.loading !== 'lazy') continue;
+    await new Promise((done) => setTimeout(done, 400));
+    img.loading = 'eager';
+    await img.decode().catch(() => {});
   }
 }
 reel.it = places.find((it) => it.el.dataset.more);

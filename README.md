@@ -4,7 +4,7 @@ Small web projects, served at **https://interwebs.danielzn.com**.
 
 | Address | What's there |
 | --- | --- |
-| [`/`](https://interwebs.danielzn.com/) | The landing page: a concrete city face at night in the rain, the site's name in neon, and a building-sized screen for the arcade, for each thing that isn't a game, and for the games that ask for one |
+| [`/`](https://interwebs.danielzn.com/) | The landing page: a concrete city face at night in the rain, the site's name in neon, and a building-sized screen at the end of a hallway for the arcade, for each thing that isn't a game, and for the games that ask for one |
 | [`/arcade/`](https://interwebs.danielzn.com/arcade/) | The pixel-art "select an experience" screen: a title card per game |
 | `/<folder>/` | Each project: `reentry-surf/` is served at [/reentry-surf](https://interwebs.danielzn.com/reentry-surf) |
 
@@ -127,11 +127,14 @@ would otherwise watch as site files).
   works without its script (or WebGL2), flat. `web.js` measures where the page has put
   everything, builds the same thing behind it, and runs what goes on there: the people,
   what flies past, the lightning, the arcade's screen taking turns between its sign and
-  its games' covers. `night.js` draws it with WebGL2. The walls, screens and ledges are
-  flat, so one shader works out what each pixel sees and what that reflects; the sign is
-  felt out from its letters' distance field, which `letters.js` makes from their outlines.
-  Most of that is kept between frames: with the page still, only the wet ground, the rain
-  and the people are drawn again. `figures.js` draws the people's silhouettes, and
+  its games' covers. `night.js` draws it with WebGL2, as a few flat pieces: the wall, and a
+  hallway behind it for each place, with its screen at the far end. The light each screen
+  throws is worked out once, into small textures, and again only when a picture changes, so
+  a frame is cheap enough for a phone. The sign is felt out from its letters' distance
+  field, which `letters.js` makes from their outlines. The page scrolls natively; the canvas
+  only follows, and nothing's uploaded or worked out again on the way (`npm run check` makes
+  sure). Phones get fewer pixels and fewer reflections, and 30 frames a second while nobody's
+  scrolling. `figures.js` draws the people's silhouettes, and
   `sound.js` is the rain and thunder, off until asked for. No libraries; reduced motion
   gets one still picture, and with nobody about for 90 seconds (or on a machine that can't
   keep up) it all stops. The type is Chakra Petch (`fonts/LICENSE.txt`).

@@ -124,12 +124,6 @@ const colourAt = async (page, x, y, size = 1) => {
   // A small window: this is about what happens, and it's a lot to draw without a graphics card. Sizes come later.
   const page = await browser.newPage({ viewport: { width: 820, height: 540 } });
   watch(page);
-  // With nothing but the rain moving, most of the picture is kept from one frame to the next: count that.
-  await page.addInitScript(() => {
-    const real = WebGL2RenderingContext.prototype.framebufferTexture2D;
-    window.kept = -1; // the concrete's made this way too
-    WebGL2RenderingContext.prototype.framebufferTexture2D = function (...args) { window.kept++; return real.apply(this, args); };
-  });
   await page.goto(base + '/');
   check(await drawn(page), 'landing: the night is drawn');
   const places = await page.$$eval('.place', (els) => els.map((a) => {
@@ -163,11 +157,8 @@ const colourAt = async (page, x, y, size = 1) => {
   check(await page.waitForFunction(() => document.querySelector('.place').dataset.showing > 0, null, { timeout: 20000 }).then(() => true, () => false), 'landing: the arcade’s picture changes to one of its games');
   const shown = await page.evaluate(() => [document.querySelector('.place .words i.on')?.textContent, document.querySelectorAll('.place .words i')[document.querySelector('.place').dataset.showing - 1]?.textContent]);
   check(shown[0] && shown[0] === shown[1], 'landing: and its name is picked out', shown.join(' / '));
-  const was = await page.evaluate(() => window.kept);
-  const settled = await page.waitForFunction((n) => window.kept > n, was, { timeout: 20000 }).then(() => true, () => false);
-  await page.waitForTimeout(700);
   const neon = await colourAt(page, name.x + name.width * 0.3, name.y + name.height * 0.3, 30);
-  check(settled && neon[0] > 60 && neon[0] > neon[2] * 1.8, 'landing: and it all stays put while only the rain moves', neon.join());
+  check(neon[0] > 60 && neon[0] > neon[2] * 1.8, 'landing: and through all that the name stays lit', neon.join());
   await page.hover('.place[data-id="lamplighter"]');
   check(await pointed(page, 'lamplighter'), 'landing: pointing at a place lights it up');
   await page.mouse.move(2, 200);
@@ -253,6 +244,68 @@ await Promise.all([[390, 664], [320, 568], [820, 1180], [844, 390], [1280, 640],
   }
   await ctx.close();
 }));
+/** On a phone: the page scrolls like any other, and the picture keeps up with it. */
+const landingScroll = async (browser) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 664 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  watch(page);
+  await page.addInitScript(() => {
+    // Whatever's sent to the graphics card or worked out again, which should be nothing.
+    window.made = 0;
+    for (const name of ['texImage2D', 'texSubImage2D', 'generateMipmap', 'framebufferTexture2D']) {
+      const real = WebGL2RenderingContext.prototype[name];
+      WebGL2RenderingContext.prototype[name] = function (...args) { window.made++; return real.apply(this, args); };
+    }
+  });
+  // The arcade's next picture never comes, so it doesn't change in the middle of this.
+  const all = () => [...document.querySelectorAll('.place')].every((a) => a.dataset.on);
+  await page.route(/\/(_covers\/|[\w-]+\/cover\.)/, async (route) => { if (!(await page.evaluate(all).catch(() => false))) await route.continue(); });
+  await page.goto(base + '/');
+  await drawn(page);
+  check(await page.waitForFunction(all, null, { timeout: 20000 }).then(() => true, () => false), 'landing on a phone: every picture is there before you scroll to it');
+  await page.waitForFunction(async () => { const n = window.made; await new Promise((ok) => setTimeout(ok, 700)); return window.made === n; }, null, { timeout: 20000 });
+  const touch = async (type, y) => (await touch.cdp).send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 195, y }] });
+  touch.cdp = ctx.newCDPSession(page);
+  const strays = [];
+  for (const by of [-420, -430, 350]) {
+    const from = by < 0 ? 600 : 100;
+    await touch('touchStart', from);
+    for (let k = 1; k <= 12; k++) await touch('touchMove', from + (by * k) / 12);
+    await page.waitForTimeout(120); // held still, then let go of: it isn't a flick
+    const was = await page.evaluate(() => scrollY);
+    await touch('touchEnd');
+    await page.waitForTimeout(900);
+    strays.push(was > 0 ? Math.abs(await page.evaluate(() => scrollY) - was) : NaN);
+  }
+  check(strays.every((d) => d < 2), 'landing on a phone: the page stays where it’s let go of', strays.join(', '));
+  const r = await page.evaluate(async () => {
+    const n = window.made, night = document.querySelector('#night'), frame = () => new Promise((ok) => requestAnimationFrame(ok));
+    let bare = 0, words = 0;
+    scrollTo({ top: 0, behavior: 'instant' });
+    for (let y = 0; y < document.documentElement.scrollHeight - innerHeight; y += 90) {
+      scrollTo({ top: y, behavior: 'instant' });
+      await frame();
+      await frame();
+      const at = night.getBoundingClientRect();
+      bare = Math.max(bare, at.top, innerHeight - at.bottom);
+      words = Math.max(words, Math.abs(scrollY - y));
+    }
+    const scrolled = window.made - n, size = night.width;
+    // The toolbars go away and come back.
+    for (const h of [744, 664]) {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: h });
+      dispatchEvent(new Event('resize'));
+      await new Promise((ok) => setTimeout(ok, 300));
+    }
+    return { bare, words, scrolled, bars: window.made - n - scrolled, size, now: night.width, snap: getComputedStyle(document.documentElement).scrollSnapType };
+  });
+  check(r.words < 2, 'landing on a phone: and goes nowhere by itself', `${r.words} px`);
+  check(r.bare <= 0, 'landing on a phone: the picture fills the window all the way down', `${r.bare} px short`);
+  check(r.scrolled === 0, 'landing on a phone: and nothing has to be made again on the way', `${r.scrolled} things`);
+  check(r.bars === 0 && r.size === r.now, 'landing on a phone: nor when its toolbars come and go', `${r.bars} things`);
+  check(r.snap === 'none' && r.size <= 390 * 1.5, 'landing on a phone: no more pixels than it needs', `${r.size} across`);
+  await ctx.close();
+};
 const landingStill = async (browser) => {
   const ctx = await browser.newContext({ viewport: { width: 1024, height: 700 }, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
@@ -560,7 +613,7 @@ const arcadeStill = async (browser) => {
 };
 
 // None of those is much work, so they run together.
-await Promise.all([arcadeBack(), together(landingStill, landingFlat, landingSound, landingUpset, landingEarly, landingSlow, arcadePhone, arcadeStill)]);
+await Promise.all([arcadeBack(), together(landingStill, landingScroll, landingFlat, landingSound, landingUpset, landingEarly, landingSlow, arcadePhone, arcadeStill)]);
 
 // ------------------------------------------------------------------ sound on phones
 // Headless Chromium lets audio start anytime, which hides a classic phone bug:
