@@ -137,7 +137,7 @@ def chair():
         p = np.stack([u * .182, y - h * .42 + v * hh, z - .034 * (1 - u ** 2) - (v - .5) * h * .17], -1)
         q, f = tube(p, close=False)
         q, t, src = thick(q, f[:, ::-1], .009)
-        parts.append(Mesh(q, t, WOOD, normals(q, t), c, uv=np.stack([v.ravel() * h, u.ravel() * .19 + y * 7], 1)[src]))
+        parts.append(Mesh(q, t, WOOD, normals(q, t), c, uv=np.stack([v.ravel() * h, u.ravel() * .19 + (y * 7) % 3], 1)[src]))
     # The seat: rush cord wound in from the four corners.
     n = 76
     u, w = np.meshgrid(np.linspace(-1, 1, n), np.linspace(-1, 1, n))
@@ -287,7 +287,7 @@ def table():
     hem = np.exp(-((np.minimum(a - np.abs(r[:, 0]), b - np.abs(r[:, 2])) - .03) / .0025) ** 2)
     c = np.array(WHITE_) * (1 - .30 * hem - .10 * np.exp(-(np.abs(r[:, 0]) / .004) ** 2))[:, None]
     c = c + (np.array([.16, .030, .026]) - c) * (stain * .55)[:, None]
-    parts.append(Mesh(q, t, LINEN, n, c, uv=np.stack([r[:, 0], r[:, 2] % 1.7], 1)))
+    parts.append(Mesh(q, t, LINEN, n, c, uv=np.stack([r[:, 0], r[:, 2]], 1)))
     seat = cutlery()
     for z in (-1.95, -.65, .65, 1.95):
         for s in (-1, 1):

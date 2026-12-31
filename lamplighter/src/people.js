@@ -9,6 +9,8 @@ export const GRIP = [-0.2, 1.276, 0.557];
 export const BRIM = [1.70, 1.58, 1.78, 1.50, 1.58, 1.72];
 /** How far they sink into what they sit on. */
 const SOFT = 0.035;
+/** How much lower somebody is at this point of their stride: legs apart, a person is not so tall. */
+export const dip = (phase) => 0.062 * (phase ? Math.sin(phase) ** 2 : 0);
 
 export const bodyOf = (list, who = 0) => {
   const [kind, some] = ROLES[list];
@@ -24,8 +26,8 @@ export function cast(objects, models) {
     for (const o of objects[list] ?? []) {
       const [x, y, z, yaw, ash, phase, ghost, size, who = 0, look = 1] = o, body = bodyOf(list, who), at = models[body]?.head;
       if (!at) continue;
-      // Whoever sits is put where the seat is. Legs apart, a person is not so tall.
-      const low = y - (models[body].seat !== undefined ? models[body].seat + SOFT : 0) * size - (phase ? 0.062 * Math.sin(phase) ** 2 * size : 0), c = Math.cos(yaw), s = Math.sin(yaw), [hx, hy, hz] = at.map((v) => v * size);
+      // Whoever sits is put where the seat is.
+      const low = y - ((models[body].seat !== undefined ? models[body].seat + SOFT : 0) + dip(phase)) * size, c = Math.cos(yaw), s = Math.sin(yaw), [hx, hy, hz] = at.map((v) => v * size);
       (out[body] ??= []).push([x, low, z, yaw, ash, phase, ghost, size]);
       (out[`head${body.at(-1)}`] ??= []).push([x + c * hx + s * hz, low + hy, z - s * hx + c * hz, yaw, ash, look, ghost, size]);
     }

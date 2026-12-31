@@ -165,12 +165,16 @@ def planes(a):
     """Integers as differences from the one before, low bytes first and then high ones: what gzip likes best. Shorts go round
     their ends, and the page takes them back round."""
     a = np.asarray(a)
+    if a.dtype == np.uint32:
+        a, wide = a.astype(np.int64), 4  # these don't go round
+    else:
+        wide = 3 if a.dtype == np.int16 else 2
     d = np.diff(a, axis=0, prepend=np.zeros((1,) + a.shape[1:], a.dtype)).astype(np.int64)
     if a.dtype in (np.int8, np.uint8):
         return (d & 255).astype(np.uint8).T.tobytes()
     z = ((d << 1) ^ (d >> 63)).astype(np.uint64)
     out = b''
-    for k in range(4 if a.dtype == np.uint32 else 3 if a.dtype == np.int16 else 2):
+    for k in range(wide):
         out += ((z >> np.uint64(8 * k)) & np.uint64(255)).astype(np.uint8).T.tobytes()
     return out
 

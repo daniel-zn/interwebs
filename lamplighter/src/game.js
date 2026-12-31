@@ -5,7 +5,7 @@ import { TRACK } from './dark.js';
 import {
   add, angleDiff, basis as basisMatrix, cameraBasis, clamp, cross, damp, dist, dot, ease, lerp, mad, mix3, norm, smooth, sub,
 } from './math.js';
-import { GRIP } from './people.js';
+import { GRIP, dip } from './people.js';
 import { BAY, COLOSSUS, HALF_WIDTH, LAMPS, PATH_END, PATH_START, PIER, PLACES, TWIN, curveAt, onPath, pathAt, project } from './world.js';
 
 const EYE = 1.66;
@@ -810,7 +810,7 @@ export class Game {
       strength *= light;
       const c = Math.cos(yaw), s = Math.sin(yaw);
       const [hx, hy, hz] = GRIP;
-      const hand = [p[0] + c * hx + s * hz, p[1] + hy, p[2] - s * hx + c * hz];
+      const hand = [p[0] + c * hx + s * hz, p[1] + hy - dip(phase), p[2] - s * hx + c * hz];
       if (ash < 0.4) into.lantern.push([...hand, yaw, 0, 0, unlit ? 0 : strength * 3, 1]);
       const flame = add(hand, [0, -0.185, 0]);
       if (!unlit && strength > 0.01) {

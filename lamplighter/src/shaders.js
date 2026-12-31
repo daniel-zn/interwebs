@@ -775,7 +775,7 @@ void main() {
 
   if (uSoul > .5 && vM.z > 0. && uHeld < .5) {
     // Somebody who isn't quite there: bright at the edges, gone at the feet, thin all through. The face is clearest.
-    float rim = 1. - abs(dot(n, v)), foot = smoothstep(.05, 1.15, vP.y - uFog.z);
+    float rim = 1. - abs(dot(n, v)), foot = smoothstep(.05, 1.15, vO.y);
     float drift = texture(uNoise, vec2(vO.x + vO.z, vO.y * .6 - uTime * .05) * .45).g, skin = is(18.) || is(24.) || is(22.) ? 1. : 0.;
     float there = (.24 + .8 * rim * rim + .3 * drift + .45 * skin) * mix(.12, 1., foot) * min(1., vM.z * 1.6);
     float grain = grit(gl_FragCoord.xy + fract(uTime * 7.) * 61.);
