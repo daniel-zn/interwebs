@@ -794,6 +794,7 @@ void main() {
   // Close to a flame the eye takes in less: pale things don't burn out, and black feathers and silk stay black.
   l.xyz = l.xyz / (1. + l.xyz * mix(.72, 1.05, uHeld) * max(pale, k.kind > 0 || is(13.) || is(30.) ? .55 : .12));
   if (k.kind > 0) l.w = l.w / (1. + 3. * l.w);
+  if (is(23.) || is(13.) || is(30.)) l.w *= mix(.10, 1., pale) / (1. + l.w);
   k.alb *= 1. + k.sheen * pow(1. - nv, 3.);
   c = WHITE * (k.alb * l.xyz * mix(1.7, 1.45, pale) + l.w * (is(28.) ? k.alb * 2. : vec3(1)));
   c += k.alb * ambient(n) * mix(uHeld > .5 ? mix(7., 3.4, uDark) : 5., uHeld > .5 ? mix(3.6, 1.6, uDark) : 3.4, pale) * ao * (.4 + .6 * ao);
