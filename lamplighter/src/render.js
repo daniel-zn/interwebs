@@ -39,8 +39,6 @@ export function guessTier(gl) {
   return 'high';
 }
 
-/** The files that hold the models, and the relief of skin (see tools/models). What makes the difference close to
-    comes in once the walk can begin. */
 /** How each animal moves, and how far off it can lose detail. */
 const ANIMALS = { cat: [6, [2.2, 8]], crow: [0, [1.8, 8]], crowFlying: [1, [2.2, 9]], fish: [2, [1.4, 6]], whale: [4, [24, 80]], bones: [4, [26, 90]] };
 /** The same for everything else that was made and left there. Motion 3 turns, 5 breathes. */
@@ -50,6 +48,8 @@ const THINGS = {
   table: [0, [4.5, 16]], chair: [0, [2.8, 10]], bed: [0, [3.4, 12]], sleeper: [5, [3.4, 12]], frame: [0, [3.5, 12]], leaf: [0, [3, 11]],
   balloon: [3, [3.5, 14]], boat: [0, [5, 18]], oar: [3, [4, 16]],
 };
+/** The files that hold the models, and the relief of skin (see tools/models). What makes the difference close to
+    comes in once the walk can begin. */
 const PACKS = ['hand', 'lantern', 'people', 'animals', 'things'], FINE = ['people', 'animals', 'things'];
 const file = (name) => new URL(`../models/${name}`, import.meta.url).href;
 async function picture(url) {
@@ -204,7 +204,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
   const programs = await building.finish();
 
   // ---------------------------------------------------------------- size and quality
-  let drawn = 0, scene, resolved, depth, beams, chain = [], width = 0, height = 0, scale = 1, sampled = false;
+  let scene, resolved, depth, beams, chain = [], width = 0, height = 0, scale = 1, sampled = false;
   function resize(force) {
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const cw = Math.max(1, canvas.clientWidth), ch = Math.max(1, canvas.clientHeight);
@@ -424,7 +424,6 @@ export async function createRenderer(gl, canvas, world, tierName) {
       programs.mesh.set({ ...m.set, ...extra });
       gl.bindVertexArray(l.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, l.count, l.type, 0, used);
-      drawn += (l.count / 3) * used;
     });
   }
 

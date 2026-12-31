@@ -5,7 +5,8 @@ import { serve } from '../tools/serve.mjs';
 import { LAMPS, PIER } from '../src/world.js';
 
 const { server, url } = await serve();
-const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+// Each page gets a browser of its own: pages in one browser share its graphics process, and drawn in software they'd queue behind each other.
+const launch = () => chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 let failed = 0;
 const check = (ok, label, extra = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${extra !== '' ? `  (${extra})` : ''}`);
@@ -13,8 +14,7 @@ const check = (ok, label, extra = '') => {
 };
 
 async function open(name, options, query = '&manual') {
-  const context = await browser.newContext(options);
-  const page = await context.newPage();
+  const browser = await launch(), page = await (await browser.newContext(options)).newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -26,7 +26,7 @@ async function open(name, options, query = '&manual') {
   const done = async () => {
     check(!errors.length, `${name}: no errors`, errors.join(' | '));
     check((await get('L.error()')) === 0, `${name}: no WebGL errors`);
-    await context.close();
+    await browser.close();
   };
   return { page, get, pass, done };
 }
@@ -268,7 +268,6 @@ async function clock() {
 
 await Promise.all([desktop(), ending(), phone(), sound()]);
 await Promise.all([sights(), dark(), clock()]);
-await browser.close();
 server.close();
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll play checks passed');
 process.exit(failed ? 1 : 0);
