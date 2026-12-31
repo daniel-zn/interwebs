@@ -92,12 +92,26 @@ header, main, footer { position: relative; z-index: 1; }
 
 /* ------------------------------------------------------------------ header */
 .top {
-  padding: clamp(40px, 9vh, 96px) var(--side-r) clamp(20px, 4vh, 40px) var(--side-l);
+  padding: clamp(16px, 3vh, 32px) var(--side-r) clamp(20px, 4vh, 40px) var(--side-l);
   text-align: center;
 }
+.up {
+  display: inline-block;
+  margin-bottom: clamp(18px, 4vh, 40px);
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: var(--muted);
+}
+.up b { color: var(--teal); }
+.up:hover, .up:focus-visible { color: var(--line); }
+.up:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 .logo { margin: 0; line-height: 0; }
 .logo svg {
-  width: min(92vw, 640px);
+  width: min(62vw, 430px);
   height: auto;
   shape-rendering: crispEdges;
   overflow: visible;
@@ -264,19 +278,3 @@ footer kbd {
   .card:hover .play b, .card:focus-visible .play b, .card.sel .play b { animation: none; }
   .card, .shot img { transition: none; }
 }
-
-/* ------------------------------------------------------------------ 404 */
-.lost { flex: 1; display: grid; place-content: center; gap: 18px; text-align: center; padding: 24px var(--side-r) 24px var(--side-l); }
-.lost p { margin: 0; color: var(--muted); }
-.lost a {
-  justify-self: center;
-  padding: 10px 16px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--bg);
-  background: var(--gold);
-  text-decoration: none;
-  box-shadow: 0 4px 0 #000;
-}
-.lost a:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }

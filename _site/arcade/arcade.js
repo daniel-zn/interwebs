@@ -1,4 +1,4 @@
-// Home page behaviour: a drifting pixel starfield, arrow-key / gamepad selection,
+// The arcade's behaviour: a drifting pixel starfield, arrow-key / gamepad selection,
 // and a short "launch" transition before following a card's link.
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -142,7 +142,8 @@ function go() {
 }
 
 addEventListener('keydown', (e) => {
-  // The 404 page has no cards: leave its keys to the browser.
+  // On the link back to the web, Enter is the link's own.
+  if (document.activeElement?.matches('.up') && (e.key === 'Enter' || e.key === ' ')) return;
   if (e.altKey || e.ctrlKey || e.metaKey || !cards.length) return;
   if (['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
     e.preventDefault();
@@ -211,7 +212,7 @@ function poll(now) {
   const state = {
     ArrowLeft: pad.buttons[14]?.pressed || ax < -0.5, ArrowRight: pad.buttons[15]?.pressed || ax > 0.5,
     ArrowUp: pad.buttons[12]?.pressed || ay < -0.5, ArrowDown: pad.buttons[13]?.pressed || ay > 0.5,
-    A: pad.buttons[0]?.pressed || pad.buttons[9]?.pressed,
+    A: pad.buttons[0]?.pressed || pad.buttons[9]?.pressed, B: pad.buttons[1]?.pressed,
   };
   for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
     if (state[key] && (!prev[key] || now > repeatAt)) {
@@ -221,6 +222,7 @@ function poll(now) {
     }
   }
   if (state.A && !prev.A && cards.length) go();
+  if (state.B && !prev.B) location.href = '/'; // back out to the web
   prev = state;
   requestAnimationFrame(poll);
 }

@@ -76,7 +76,7 @@ export async function findMounts() {
   return Object.entries(table).map(([slug, m]) => ({
     slug,
     binding: m.binding,
-    // "card": false serves the folder without a home-page card (an unlisted page).
+    // "card": false serves the folder without listing it anywhere.
     card: m.card !== false,
     title: m.title || slug,
     description: m.description || '',

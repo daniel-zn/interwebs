@@ -1,23 +1,25 @@
 // Builds the site and checks it in headless Chromium, serving dist/ the way the
-// Cloudflare config does (auto trailing slash, custom 404 page).
+// Cloudflare config does (auto trailing slash, custom 404 page): the landing page
+// (the web, at /), the arcade (/arcade/), and what every project has to get right.
 //
 //   npm run check                 # build + checks
 //   npm run check -- --shots DIR  # also save screenshots to DIR
 //
-// A throwaway project without cover art is added for the run to exercise the
-// generated placeholder cover, then removed again.
+// Two throwaway projects without cover art are added for the run, a game and one
+// with nothing but a title, to exercise the generated covers and where things are
+// listed. They're removed again.
 import { execFileSync } from 'node:child_process';
-import { createServer } from 'node:http';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { ROOT, findMounts, findProjects } from './lib.mjs';
+import { serveDist } from './serve.mjs';
 import worker from '../worker.js';
 
 const shotsAt = process.argv.indexOf('--shots');
 const SHOTS = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
 const DIST = join(ROOT, 'dist');
-const TEMP = join(ROOT, 'zz-check-placeholder');
+const TEMP = join(ROOT, 'zz-check-placeholder'), TEMP_LOOSE = join(ROOT, 'zz-check-loose');
 
 let failures = 0;
 const check = (ok, label, extra = '') => {
@@ -26,19 +28,26 @@ const check = (ok, label, extra = '') => {
 };
 
 await mkdir(TEMP, { recursive: true });
-await writeFile(join(TEMP, 'index.html'), '<!doctype html><title>Check Placeholder</title><meta name="description" content="Temporary project."><h1>hi</h1>');
+await mkdir(TEMP_LOOSE, { recursive: true });
 try {
+  await writeFile(join(TEMP, 'index.html'), '<!doctype html><title>Check Placeholder</title><meta name="interwebs:kind" content="Game"><meta name="description" content="Temporary game."><h1>hi</h1>');
+  await writeFile(join(TEMP_LOOSE, 'index.html'), '<!doctype html><title>Check &amp; Loose</title><h1>hi</h1>');
   execFileSync('node', ['build.mjs'], { cwd: ROOT, stdio: 'inherit' });
 } finally {
   await rm(TEMP, { recursive: true, force: true });
+  await rm(TEMP_LOOSE, { recursive: true, force: true });
 }
+// What should be listed where: games in the arcade, everything on the web.
+const listed = [...await findProjects(), ...(await findMounts()).filter((m) => m.card)];
+const inArcade = [...listed.filter((p) => p.kind === 'Game').map((p) => p.slug), 'zz-check-placeholder'].sort();
+const onWeb = [...listed.map((p) => p.slug), 'zz-check-placeholder', 'zz-check-loose'].sort();
 
 // ------------------------------------------------------------------ mounts
 // Projects from other repos, served through worker.js and a service binding (README "Mounting another repo").
 const mounts = await findMounts();
 {
   const config = JSON.parse((await readFile(join(ROOT, 'wrangler.jsonc'), 'utf8')).replace(/^\s*\/\/.*$/gm, ''));
-  const home = await readFile(join(DIST, 'index.html'), 'utf8');
+  const pages = (await Promise.all(['index.html', 'arcade/index.html'].map((f) => readFile(join(DIST, f), 'utf8')))).join('\n');
   const calls = [];
   const fake = (name) => ({ fetch: (req) => (calls.push([name, new URL(req.url).pathname]), new Response(name)) });
   const env = { ASSETS: fake('ASSETS'), ...Object.fromEntries(mounts.map((m) => [m.binding, fake(m.binding)])) };
@@ -48,10 +57,10 @@ const mounts = await findMounts();
     const first = config.assets?.run_worker_first || [];
     check(first.includes(`/${m.slug}`) && first.includes(`/${m.slug}/*`), `${m.slug}: its paths run worker.js first`);
     if (m.card) {
-      check(home.includes(`href="/${m.slug}/"`), `${m.slug}: has a card on the home page`);
+      check(pages.includes(`href="/${m.slug}/"`), `${m.slug}: is listed`);
       check(!!m.coverFile, `${m.slug}: has a cover in _mounts/`);
     } else {
-      check(!home.includes(`href="/${m.slug}/"`), `${m.slug}: unlisted, no card on the home page`);
+      check(!pages.includes(`/${m.slug}/`), `${m.slug}: unlisted, on neither the landing page nor the arcade`);
     }
     const r = await get(`/${m.slug}?x=1`);
     check(r.status === 307 && r.headers.get('location') === `/${m.slug}/?x=1`, `${m.slug}: /${m.slug} redirects to /${m.slug}/`, r.headers.get('location'));
@@ -67,38 +76,14 @@ const mounts = await findMounts();
   check(extra.length === 0, 'every service binding is a mount in _mounts/mounts.json', extra.map((s) => s.binding).join(' '));
 }
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
-const server = createServer(async (req, res) => {
-  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+const { base, server } = await serveDist((path, res) => {
   // Mounted projects live in another Worker: stand in for it with a page of the card's title.
   const mount = mounts.find((m) => path === `/${m.slug}/` || path === `/${m.slug}`);
-  if (mount && !path.endsWith('/')) {
-    res.writeHead(307, { location: `${path}/` }).end();
-    return;
-  }
-  if (mount) {
-    res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><title>${mount.title}</title><p>${mount.slug}`);
-    return;
-  }
-  let file = normalize(join(DIST, path));
-  try {
-    if (!file.startsWith(DIST)) throw new Error('outside');
-    if ((await stat(file)).isDirectory()) {
-      if (!path.endsWith('/')) {
-        res.writeHead(307, { location: `${path}/` }).end();
-        return;
-      }
-      file = join(file, 'index.html');
-    }
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' });
-    res.end(await readFile(file));
-  } catch {
-    res.writeHead(404, { 'content-type': 'text/html' });
-    res.end(await readFile(join(DIST, '404.html')));
-  }
+  if (!mount) return false;
+  if (!path.endsWith('/')) res.writeHead(307, { location: `${path}/` }).end();
+  else res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><title>${mount.title}</title><p>${mount.slug}`);
+  return true;
 });
-await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-const base = `http://127.0.0.1:${server.address().port}`;
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const errors = [];
@@ -109,26 +94,150 @@ const watch = (page) => {
   page.on('console', (m) => m.type() === 'error' && !(m.location()?.url || '').endsWith('/does-not-exist') && errors.push(`${m.text()} ${m.location()?.url || ''}`));
 };
 
-// ------------------------------------------------------------------ desktop
+// ------------------------------------------------------------------ the web
+// The landing page draws itself with WebGL and lays real links over what it draws.
+const woven = (page, word) => page.waitForFunction((w) => document.documentElement.dataset.woven === w, word, { timeout: 5000 }).then(() => true, () => false);
+const drawn = (page) => page.waitForSelector('html.gl.drawn', { state: 'attached', timeout: 10000 }).then(() => true, () => false);
 {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   watch(page);
   await page.goto(base + '/');
+  check(await drawn(page), 'web: the scene is drawn');
+  const rows = await page.$$eval('.row', (els) => els.map((a) => ({ slug: a.dataset.id, href: a.getAttribute('href'), name: a.querySelector('b').textContent })));
+  check(rows.filter((r) => r.slug !== 'arcade').map((r) => r.slug).sort().join() === onWeb.join(), 'web: the index lists the arcade and everything else on the site', rows.map((r) => r.slug).join(' '));
+  check(rows.every((r) => r.href === `/${r.slug}/`) && rows.some((r) => r.name === 'Check & Loose'), 'web: rows link to /<folder>/');
+  const lamps = await page.$$eval('.lamp', (els) => els.map((a) => [a.dataset.id, a.classList.contains('place')]));
+  check(lamps.filter(([, place]) => place).map(([id]) => id).sort().join() === ['arcade', ...onWeb.filter((s) => !inArcade.includes(s))].slice(0, 5).sort().join(), 'web: the arcade and everything outside it hang as big lamps', lamps.map((d) => d[0]).join(' '));
+  check(await page.waitForFunction(() => [...document.querySelectorAll('.row img')].every((i) => i.complete && i.naturalWidth && i.dataset.on), null, { timeout: 8000 }).then(() => true, () => false), 'web: every picture loads into its lamp');
+  const lost = await page.$$eval('.bar nav a', (els) => els.map((a) => a.getAttribute('href')).filter((h) => h[0] === '#' && !document.querySelector(h)));
+  check(!lost.length, 'web: the menu only points at places that exist', lost.join(' '));
+  check(await woven(page, 'INTERWEBS'), 'web: the name of the site is woven in');
+  if (SHOTS) {
+    await page.waitForTimeout(5000);
+    await page.screenshot({ path: `${SHOTS}/web-desktop.png` });
+  }
+  await page.hover('.lamp[data-id="pac-man"]');
+  check(await woven(page, 'Pac-Man') && (await page.textContent('#caption')).startsWith('The arcade classic'), 'web: pointing at a lamp weaves its name and says what it is');
+  await page.mouse.move(640, 420);
+  check(await woven(page, 'INTERWEBS'), 'web: looking away weaves the site back');
+
+  // Hiding the spider lasts.
+  await page.click('#spider');
+  await page.reload();
+  check((await page.textContent('#spider')) === 'Call the spider back', 'web: hiding the spider is remembered');
+  await page.click('#spider');
+
+  // Keyboard: left and right pick lamps, Enter dives in.
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('ArrowRight');
+  const first = await page.evaluate(() => document.activeElement.dataset.id);
+  await page.keyboard.press('ArrowRight');
+  const second = await page.evaluate(() => document.activeElement.dataset.id);
+  check(first === 'arcade' && second && second !== first, 'web: arrow keys pick lamps', `${first} -> ${second}`);
+  await Promise.all([page.waitForURL(`**/${second}/`), page.keyboard.press('Enter')]);
+  check(true, 'web: Enter dives into the picked lamp', new URL(page.url()).pathname);
+
+  await page.goto(base + '/');
+  await drawn(page);
+  await Promise.all([page.waitForURL('**/arcade/'), page.click('.lamp[data-id="arcade"]')]);
+  check(await page.locator('.card').count() > 0, 'web: the arcade is one click away');
+
+  // Coming back from the browser's cache mid-dive.
+  await page.goto(base + '/');
+  await drawn(page);
+  await page.evaluate(() => {
+    document.body.classList.add('launching');
+    dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+  check(!(await page.evaluate(() => document.body.classList.contains('launching'))), 'web: back button returns to a usable page');
+  await page.close();
+}
+await Promise.all([[390, 664], [375, 553], [820, 1180], [1280, 640]].map(async ([w, h]) => {
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: w < 1000, hasTouch: w < 1000 });
+  const page = await ctx.newPage();
+  watch(page);
+  await page.goto(base + '/');
+  await drawn(page);
+  const at = `web at ${w}x${h}`;
+  const r = await page.evaluate(() => {
+    const boxes = [...document.querySelectorAll('.lamp, .lamp.place .name, .foot p, .switches, .bar')].map((el) => {
+      const b = el.getBoundingClientRect();
+      return { el: el.className || el.id || el.tagName, id: el.closest('[data-id]')?.dataset.id ?? '', x0: b.left, x1: b.right, y0: b.top, y1: b.bottom, round: el.matches('.lamp') };
+    });
+    const hits = [];
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+      if (a.id && a.id === b.id) return;
+      // Lamps are round, everything else is a box.
+      const mid = (c) => [(c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2], near = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      const [ball, box] = a.round ? [a, b] : [b, a], [x, y] = mid(ball), r = (ball.x1 - ball.x0) / 2;
+      const over = a.round && b.round ? Math.hypot(x - mid(b)[0], y - mid(b)[1]) < r + (b.x1 - b.x0) / 2 - 2
+        : ball.round ? Math.hypot(x - near(x, box.x0, box.x1), y - near(y, box.y0, box.y1)) < r - 2
+          : Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 3 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 3;
+      if (over) hits.push(`${a.id || a.el}/${b.id || b.el}`);
+    }));
+    return { hits, wide: document.documentElement.scrollWidth > document.documentElement.clientWidth, off: boxes.filter((b) => b.x0 < -1 || b.x1 > innerWidth + 1).map((b) => b.id || b.el) };
+  });
+  check(!r.wide && !r.off.length, `${at}: everything fits across`, r.off.join(' '));
+  check(!r.hits.length, `${at}: no lamp, label or caption covers another`, r.hits.join(' '));
+  if (SHOTS) {
+    await page.waitForTimeout(3500);
+    await page.screenshot({ path: `${SHOTS}/web-${w}x${h}.png` });
+  }
+  if (w === 390) {
+    await Promise.all([page.waitForURL('**/arcade/'), page.tap('.lamp[data-id="arcade"]')]);
+    check(true, `${at}: tapping a lamp opens it`);
+  }
+  await ctx.close();
+}));
+{
+  const ctx = await browser.newContext({ viewport: { width: 1024, height: 700 }, reducedMotion: 'reduce' });
+  const page = await ctx.newPage();
+  watch(page);
+  await page.goto(base + '/');
+  await drawn(page);
+  const t0 = Date.now();
+  await Promise.all([page.waitForURL('**/arcade/', { waitUntil: 'commit' }), page.click('.lamp[data-id="arcade"]')]);
+  check(Date.now() - t0 < 600, 'web: reduced motion goes straight there', `${Date.now() - t0} ms`);
+  await ctx.close();
+}
+{
+  // No WebGL2: a still picture and a plain list.
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) { return type === 'webgl2' ? null : real.call(this, type, ...args); };
+  });
+  await page.goto(base + '/', { waitUntil: 'networkidle' });
+  const r = await page.evaluate(() => ({
+    gl: document.documentElement.classList.contains('gl'), title: getComputedStyle(document.querySelector('h1')).opacity,
+    img: getComputedStyle(document.querySelector('.slot img')).opacity, still: getComputedStyle(document.body).backgroundImage.includes('still.jpg'),
+  }));
+  check(!r.gl && r.title === '1' && r.img === '1' && r.still, 'web: without WebGL the page is a picture and a list', JSON.stringify(r));
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-plain.png` });
+  await Promise.all([page.waitForURL('**/arcade/'), page.click('.row[data-id="arcade"]')]);
+  check(true, 'web: and its links work');
+  await page.close();
+}
+
+// ------------------------------------------------------------------ the arcade
+{
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  watch(page);
+  await page.goto(base + '/arcade/');
   const cards = await page.$$eval('.card', (els) => els.map((a) => ({
     href: a.getAttribute('href'), title: a.querySelector('.title').textContent,
     img: a.querySelector('img').complete && a.querySelector('img').naturalWidth > 0,
   })));
-  // Every real project, plus the placeholder added for this run.
-  const expected = (await findProjects()).length + mounts.filter((m) => m.card).length + 1;
-  check(cards.length === expected, 'one card per project folder', cards.map((c) => c.href).join(' '));
+  check(cards.map((c) => c.href.slice(1, -1)).sort().join() === inArcade.join(), 'arcade: one card per game, and only games', cards.map((c) => c.href).join(' '));
   check(cards.every((c) => /^\/[\w-]+\/$/.test(c.href)), 'cards link to /<folder>/');
   // Covers further down load lazily: ask for them all now, then wait.
   await page.$$eval('img[loading="lazy"]', (els) => els.forEach((i) => (i.loading = 'eager')));
   await page.waitForFunction(() => [...document.images].every((i) => i.complete));
   const imgs = await page.$$eval('.card img', (els) => els.map((i) => i.naturalWidth));
   check(imgs.every((w) => w > 0), 'all cover images load (incl. generated placeholder)', imgs.join(','));
-  check(cards.some((c) => c.title === 'Check Placeholder'), 'project without cover still gets a card');
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/home-desktop.png` });
+  check(cards.some((c) => c.title === 'Check Placeholder'), 'game without a cover still gets a card');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/arcade-desktop.png` });
 
   // Keyboard: arrows move focus between cards, Enter launches.
   await page.keyboard.press('ArrowRight');
@@ -136,7 +245,7 @@ const watch = (page) => {
   await page.keyboard.press('ArrowRight');
   const f2 = await page.evaluate(() => document.activeElement.getAttribute('href'));
   check(f1 === cards[0].href && f2 === cards[1].href, 'arrow keys move between cards', `${f1} -> ${f2}`);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/home-selected.png` });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/arcade-selected.png` });
   // Two columns: down from the first card lands on the third.
   await page.setViewportSize({ width: 760, height: 800 });
   await page.keyboard.press('Home');
@@ -154,8 +263,13 @@ const watch = (page) => {
   await page.waitForTimeout(600);
   check((await page.title()) === cards[0].title, 'experience page loads at its folder', await page.title());
 
+  // Out of the arcade again.
+  await page.goto(base + '/arcade/');
+  await Promise.all([page.waitForURL(`${base}/`), page.click('.up')]);
+  check(new URL(page.url()).pathname === '/', 'arcade: the link at the top goes back to the landing page');
+
   // Click path.
-  await page.goto(base + '/');
+  await page.goto(base + '/arcade/');
   await Promise.all([page.waitForURL(`**${cards[1].href}`), page.click(`.card[href="${cards[1].href}"]`)]);
   check(page.url().endsWith(cards[1].href), 'clicking a card opens it', new URL(page.url()).pathname);
 
@@ -174,12 +288,14 @@ const watch = (page) => {
     check(r.status() === 200 && !type.includes('html'), `root icon ${icon} is served`, `${r.status()} ${type}`);
   }
   const res = await page.goto(base + '/does-not-exist');
-  check(res.status() === 404 && (await page.textContent('.lost p')).includes('Nothing drifts'), 'unknown path shows the 404 page');
+  check(res.status() === 404 && (await page.textContent('.lost p')).includes('been caught at this address') && (await page.getAttribute('.lost a', 'href')) === '/', 'unknown path shows the 404 page');
+  const deep = await page.goto(base + '/does/not/does-not-exist');
+  check(deep.status() === 404 && await page.waitForFunction(() => document.documentElement.dataset.woven === '404', null, { timeout: 5000 }).then(() => true, () => false), 'the 404 page works at any depth, and weaves its number');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/404.png` });
   await page.close();
 }
 
-// ------------------------------------------------------------------ back button
+// ------------------------------------------------------------------ the arcade: back button
 // Playwright normally turns off the back/forward cache, which would make the
 // back button reload the page and hide a stuck launch transition. Use a
 // browser with it on, and make sure the page really came back from the cache.
@@ -193,7 +309,7 @@ const watch = (page) => {
   const notUsed = [];
   cdp.on('Page.backForwardCacheNotUsed', (e) => notUsed.push(...e.notRestoredExplanations.map((x) => x.reason)));
   await page.addInitScript(() => addEventListener('pageshow', (e) => (window.__persisted = e.persisted)));
-  await page.goto(base + '/');
+  await page.goto(base + '/arcade/');
   const href = await page.getAttribute('.card', 'href');
   await page.keyboard.press('Home');
   await Promise.all([page.waitForURL(`**${href}`), page.keyboard.press('Enter')]);
@@ -213,37 +329,37 @@ const watch = (page) => {
     });
     back = { ...(await state()), simulated: true };
   }
-  check((back.persisted || back.simulated) && !back.launching && back.wipe === 'rgba(0, 0, 0, 0)', 'back button returns to a usable select screen (from the back/forward cache)', JSON.stringify({ ...back, notUsed }));
+  check((back.persisted || back.simulated) && !back.launching && back.wipe === 'rgba(0, 0, 0, 0)', 'arcade: back button returns to a usable select screen (from the back/forward cache)', JSON.stringify({ ...back, notUsed }));
   await bf.close();
 }
 
-// ------------------------------------------------------------------ phone
+// ------------------------------------------------------------------ the arcade: phone
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
   watch(page);
-  await page.goto(base + '/');
+  await page.goto(base + '/arcade/');
   // (On a phone innerWidth grows to fit wide content, so compare with the
   // layout width.)
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
-  check(!overflow, 'no horizontal scroll on phone');
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/home-phone.png`, fullPage: true });
+  check(!overflow, 'arcade: no horizontal scroll on phone');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/arcade-phone.png`, fullPage: true });
   const href = await page.getAttribute('.card', 'href');
   await Promise.all([page.waitForURL(`**${href}`), page.tap('.card')]);
   check(page.url().endsWith(href), 'tapping a card opens it', new URL(page.url()).pathname);
   await ctx.close();
 }
 
-// ------------------------------------------------------------------ reduced motion
+// ------------------------------------------------------------------ the arcade: reduced motion
 {
   const ctx = await browser.newContext({ viewport: { width: 1024, height: 700 }, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
   watch(page);
-  await page.goto(base + '/');
+  await page.goto(base + '/arcade/');
   const href = await page.getAttribute('.card', 'href');
   const t0 = Date.now();
   await Promise.all([page.waitForURL(`**${href}`, { waitUntil: 'commit' }), page.click('.card')]);
-  check(Date.now() - t0 < 450, 'reduced motion skips the launch animation', `${Date.now() - t0} ms`);
+  check(Date.now() - t0 < 450, 'arcade: reduced motion skips the launch animation', `${Date.now() - t0} ms`);
   await ctx.close();
 }
 
@@ -252,7 +368,7 @@ const watch = (page) => {
 // real phones only let an AudioContext start inside a finished tap (touchend,
 // pointerup, click) or a key press, never on pointerdown or touchstart. This
 // fakes that rule, taps every game twice and checks its sound actually starts.
-{
+const phoneSound = async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(() => {
     const Real = window.AudioContext || window.webkitAudioContext;
@@ -288,6 +404,15 @@ const watch = (page) => {
     window.AudioContext = PhoneAudioContext;
     window.webkitAudioContext = PhoneAudioContext;
   });
+  {
+    const page = await ctx.newPage();
+    await page.goto(`${base}/`);
+    await page.tap('#sound');
+    await page.waitForTimeout(300);
+    const states = await page.evaluate(() => (window.__audio || []).map((c) => c.state));
+    check(states.join() === 'running' && (await page.textContent('#sound')) === 'Sound on', 'web: sound starts from a phone tap', states.join(','));
+    await page.close();
+  }
   for (const p of await findProjects()) {
     const page = await ctx.newPage();
     await page.goto(`${base}/${p.slug}/`);
@@ -301,13 +426,13 @@ const watch = (page) => {
     await page.close();
   }
   await ctx.close();
-}
+};
 
 // Board the crane through the arcade; exercise real input against its moving targets.
-{
+const craterCrane = async () => {
   const page = await browser.newPage({ hasTouch: true, viewport: { width: 393, height: 696 } });
   watch(page);
-  await page.goto(base);
+  await page.goto(base + '/arcade/');
   check(await page.locator('.card[href="/signal-bloom/"]').count() === 0, 'retired game leaves the arcade');
   await page.locator('.card[href="/crater-crane/"]').tap();
   await page.waitForURL('**/crater-crane/');
@@ -408,7 +533,7 @@ const watch = (page) => {
   await page.waitForURL('**/crater-crane/');
   check(await page.title() === 'Crater Crane', 'old bookmarks open Crater Crane');
   await page.close();
-}
+};
 
 // ------------------------------------------------------------------ phone gestures
 // iOS Safari ignores user-scalable=no, so double-tapping a button or a gap in
@@ -417,7 +542,7 @@ const watch = (page) => {
 // user-select is off. Headless Chromium doesn't zoom or select, so this reads
 // the computed styles instead: every element in every game must be covered by
 // a touch-action other than auto, and nothing but text fields may be selectable.
-{
+const phoneGestures = async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   for (const p of await findProjects()) {
     const page = await ctx.newPage();
@@ -456,7 +581,7 @@ const watch = (page) => {
     await page.close();
   }
   await ctx.close();
-}
+};
 
 // ------------------------------------------------------------------ edge to edge
 // iPhones show the page behind the status bar and Safari's toolbars, outside
@@ -464,12 +589,12 @@ const watch = (page) => {
 // past the top and bottom of the screen in its canvas's edge colours, and
 // keeps the page background in step with them. No theme-color, so Safari's
 // bars stay see-through instead of solid.
-{
+const edgeToEdge = async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   {
-    // The home page: its own background runs behind the bars as it scrolls.
+    // The arcade: its own background runs behind the bars as it scrolls.
     const page = await ctx.newPage();
-    await page.goto(`${base}/`);
+    await page.goto(`${base}/arcade/`);
     const home = await page.evaluate(() => ({
       theme: !!document.querySelector('meta[name="theme-color"]'),
       html: getComputedStyle(document.documentElement).backgroundImage + getComputedStyle(document.documentElement).backgroundColor,
@@ -478,8 +603,34 @@ const watch = (page) => {
     }));
     // Safari fills the strip behind the clock with the page's base colour (black
     // if there's none): it should match the purple at the top of the glow.
-    check(!home.theme && home.html === 'nonergba(0, 0, 0, 0)' && home.body === 'rgb(20, 19, 65)', 'home page: the strip behind the clock matches the top of the page', JSON.stringify(home));
-    check(home.height < 40, 'home page: nothing scrolls on past the footer', `${Math.round(home.height)} px`);
+    check(!home.theme && home.html === 'nonergba(0, 0, 0, 0)' && home.body === 'rgb(20, 19, 65)', 'arcade: the strip behind the clock matches the top of the page', JSON.stringify(home));
+    check(home.height < 40, 'arcade: nothing scrolls on past the footer', `${Math.round(home.height)} px`);
+    await page.close();
+  }
+  {
+    // The landing page: the drawn sky's top edge is exactly the page's colour, here and further down,
+    // and its canvas reaches on behind Safari's toolbar.
+    const page = await ctx.newPage();
+    await page.goto(`${base}/`);
+    await drawn(page);
+    for (const y of [0, 900]) {
+      await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), y);
+      await page.waitForTimeout(1200);
+      const body = await page.evaluate(() => getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number));
+      // Read the drawn edge back from a screenshot, halfway along it.
+      const shot = (await page.screenshot({ clip: { x: 150, y: 0, width: 4, height: 1 } })).toString('base64');
+      const edge = await page.evaluate(async (data) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${data}`;
+        await img.decode();
+        const c = document.createElement('canvas').getContext('2d');
+        c.drawImage(img, 0, 0);
+        return [...c.getImageData(1, 0, 1, 1).data].slice(0, 3);
+      }, shot);
+      check(edge.every((v, i) => Math.abs(v - body[i]) < 8), `web: the strip behind the clock matches the top of the page, ${y} px down`, `${edge} / ${body}`);
+    }
+    const r = await page.evaluate(() => ({ theme: !!document.querySelector('meta[name="theme-color"]'), html: getComputedStyle(document.documentElement).backgroundColor, below: document.querySelector('#web').getBoundingClientRect().bottom - innerHeight }));
+    check(!r.theme && r.html === 'rgba(0, 0, 0, 0)' && r.below >= 100, 'web: the sky carries on behind the bars', JSON.stringify(r));
     await page.close();
   }
   for (const p of await findProjects()) {
@@ -511,7 +662,10 @@ const watch = (page) => {
     await page.close();
   }
   await ctx.close();
-}
+};
+
+// None of these four depends on another, or on how fast the machine is, so they run together.
+await Promise.all([phoneSound(), craterCrane(), phoneGestures(), edgeToEdge()]);
 
 check(errors.length === 0, 'no console errors', errors.join(' | '));
 
