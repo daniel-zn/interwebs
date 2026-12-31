@@ -85,7 +85,8 @@ const { base, server } = await serveDist((path, res) => {
   return true;
 });
 
-const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+const launch = () => chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+const browser = await launch();
 const errors = [];
 const watch = (page) => {
   page.on('pageerror', (e) => errors.push(e.message));
@@ -368,7 +369,7 @@ await Promise.all([[390, 664], [375, 553], [820, 1180], [1280, 640]].map(async (
 // real phones only let an AudioContext start inside a finished tap (touchend,
 // pointerup, click) or a key press, never on pointerdown or touchstart. This
 // fakes that rule, taps every game twice and checks its sound actually starts.
-const phoneSound = async () => {
+const phoneSound = async (browser) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(() => {
     const Real = window.AudioContext || window.webkitAudioContext;
@@ -429,7 +430,7 @@ const phoneSound = async () => {
 };
 
 // Board the crane through the arcade; exercise real input against its moving targets.
-const craterCrane = async () => {
+const craterCrane = async (browser) => {
   const page = await browser.newPage({ hasTouch: true, viewport: { width: 393, height: 696 } });
   watch(page);
   await page.goto(base + '/arcade/');
@@ -437,6 +438,16 @@ const craterCrane = async () => {
   await page.locator('.card[href="/crater-crane/"]').tap();
   await page.waitForURL('**/crater-crane/');
   await page.addStyleTag({ content: 'html { font-size: 125% }' });
+  // The clock below stops the page's own frames; this still waits for real ones. A tap straight after a
+  // resize can land on the page as it was before, and be lost, until the new size has been drawn.
+  await page.evaluate(() => {
+    const next = requestAnimationFrame.bind(window);
+    window.drawn = () => new Promise((done) => next(() => next(done)));
+  });
+  const resize = async (size) => {
+    await page.setViewportSize(size);
+    await page.evaluate(() => window.drawn());
+  };
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1500));
   const tapYard = async () => {
@@ -477,9 +488,9 @@ const craterCrane = async () => {
   ];
   for (const contract of contracts) {
     if (contract.loads === 1) {
-      await page.setViewportSize({width: 844, height: 390});
+      await resize({width: 844, height: 390});
     } else if (contract.loads === 3) {
-      await page.setViewportSize({width: 1280, height: 800});
+      await resize({width: 1280, height: 800});
       const desktop = await page.locator('#game').boundingBox();
       check(Math.abs(desktop.width/desktop.height - 16/9) < .01, 'desktop keeps its wide yard');
     }
@@ -542,7 +553,7 @@ const craterCrane = async () => {
 // user-select is off. Headless Chromium doesn't zoom or select, so this reads
 // the computed styles instead: every element in every game must be covered by
 // a touch-action other than auto, and nothing but text fields may be selectable.
-const phoneGestures = async () => {
+const phoneGestures = async (browser) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   for (const p of await findProjects()) {
     const page = await ctx.newPage();
@@ -589,7 +600,7 @@ const phoneGestures = async () => {
 // past the top and bottom of the screen in its canvas's edge colours, and
 // keeps the page background in step with them. No theme-color, so Safari's
 // bars stay see-through instead of solid.
-const edgeToEdge = async () => {
+const edgeToEdge = async (browser) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   {
     // The arcade: its own background runs behind the bars as it scrolls.
@@ -641,7 +652,7 @@ const edgeToEdge = async () => {
       continue;
     }
     await page.waitForTimeout(1500);
-    const r = await page.evaluate(() => {
+    const look = () => {
       const top = document.querySelector('.bleed-top'), bottom = document.querySelector('.bleed-bottom');
       if (!top || !bottom) return null;
       const rgb = (c) => c.getContext('2d').getImageData(c.width >> 1, 0, 1, 1).data.slice(0, 3).join(',');
@@ -656,7 +667,10 @@ const edgeToEdge = async () => {
         root: getComputedStyle(document.documentElement).backgroundImage.includes('gradient'),
         seeThrough: !document.querySelector('meta[name="theme-color"]'),
       };
-    });
+    };
+    // On a busy machine it can take longer than that, so give it until it's right. One that never is still fails below.
+    await page.waitForFunction(`Object.values((${look})() ?? { missing: false }).every(Boolean)`).catch(() => {});
+    const r = await page.evaluate(look);
     check(r && r.outside && r.painted, `${p.slug}: the backdrop carries on past the top and bottom of the screen`, JSON.stringify(r));
     check(r && r.root && r.seeThrough, `${p.slug}: the page colour follows the game's edges, and Safari's bars stay see-through`, JSON.stringify(r));
     await page.close();
@@ -664,8 +678,16 @@ const edgeToEdge = async () => {
   await ctx.close();
 };
 
-// None of these four depends on another, or on how fast the machine is, so they run together.
-await Promise.all([phoneSound(), craterCrane(), phoneGestures(), edgeToEdge()]);
+// None of these four depends on another, or on how fast the machine is, so they run together. Each has its own
+// browser: pages in the same one share a graphics process, and a heavy page in it holds up all the others.
+await Promise.all([phoneSound, craterCrane, phoneGestures, edgeToEdge].map(async (part) => {
+  const own = await launch();
+  try {
+    await part(own);
+  } finally {
+    await own.close();
+  }
+}));
 
 check(errors.length === 0, 'no console errors', errors.join(' | '));
 
