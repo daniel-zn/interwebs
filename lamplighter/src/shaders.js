@@ -428,30 +428,50 @@ out vec4 oC;
 void main() {
   vec3 n = normalize(vN);
   float l = lit(vP, n, .7, .8);
-  vec3 alb = vK.y < .5 ? vec3(.10, .09, .085) : vK.y < 1.5 ? mix(vec3(.16, .001, .003), vec3(.40, .006, .010), vK.x) : vec3(.55, .02, .02);
-  vec3 c = alb * (min(l, 2.2) * (.55 + .45 * n.y) + .07 * uSky.x * (1. - uDark));
+  vec3 alb = vK.y < .5 ? vec3(.115, .10, .075) : vK.y < 1.5 ? mix(vec3(.20, .002, .004), vec3(.42, .008, .012), smoothstep(0., .7, vK.x)) * (.8 + .4 * vK.z) : vK.y < 2.5 ? vec3(.46, .02, .03) : vec3(.30, .11, .06);
+  vec3 c = alb * (min(l, 2.2) + .07 * uSky.x * (1. - uDark));
   // With the light out they are white, and lit from inside.
   if (uDark > 0. && vK.y > .5) c += uDark * vec3(.105, .135, .19) * (.25 + vK.x * vK.x) * (.75 + .25 * sin(uTime * .8 + vP.x * .5 + vP.z * .4));
   oC = vec4(inFog(c, vP), 1.);
 }`;
 
-// Lamps, lanterns, people, your hand.
+// Lamps, lanterns, people, animals, furniture, your hand. For how a corner is laid out see models.js.
 const meshVS = `${HEAD}${FRAME}
-layout(location = 0) in vec3 aP;
-layout(location = 1) in vec3 aN;
-layout(location = 2) in float aM;
+layout(location = 0) in vec4 aP;  // place in the model's box, material
+layout(location = 1) in vec4 aN;  // normal; for hairs, the way they run
+layout(location = 2) in vec4 aK;  // colour (its square root), how open the spot is
 layout(location = 3) in vec4 aI;  // position, yaw
 layout(location = 4) in vec4 aJ;  // dissolve, phase, glow (or pitch, for animals), scale
+layout(location = 5) in vec4 aR;  // how far it goes with what moves
+layout(location = 6) in vec2 aU;  // place on the cloth or the skin
 uniform mat4 uModel;
-uniform int uMotion;              // 0 stands or walks, 1 flaps, 2 swims, 3 turns about its own Z, 4 swims slowly, 5 breathes
-out vec3 vP, vN, vO;
-out vec4 vM;
+uniform int uMotion;              // 0 stands or walks, 1 flaps, 2 swims, 3 turns about its own Z, 4 swims slowly, 5 breathes, 6 turns its head to you
+uniform vec4 uBox;                // middle and half size of the model
+uniform vec4 uJoint;              // walking: heights of hip, knee, ankle and shoulder; a head: where it turns, and how far
+out vec3 vP, vN, vO, vF;
+out vec4 vM, vK, vR;
+out vec2 vU;
+void hinge(inout vec3 q, inout vec3 n, vec2 at, float a) {
+  float c = cos(a), s = sin(a);
+  vec2 d = q.yz - at;
+  q.yz = at + vec2(d.x * c + d.y * s, d.y * c - d.x * s);
+  n.yz = vec2(n.y * c + n.z * s, n.z * c - n.y * s);
+}
 void main() {
-  vec3 q = aP, m = aN;
+  vec3 q = aP.xyz * uBox.w + uBox.xyz, m = aN.xyz, o = q;
+  float what = floor(aP.w * 32767. + .5);
+  float c = cos(aI.w), s = sin(aI.w);
+  mat3 rot = mat3(c, 0., -s, 0., 1., 0., s, 0., c);
+  vec3 ahead = uMotion == 2 || uMotion == 4 ? normalize(vec3(sign(q.x), -.05, .3)) : vec3(0., 0., 1.);
   if (uMotion == 0) {
-    float leg = smoothstep(.95, .1, q.y) * step(1.5, aM) * step(.001, aJ.y);
-    q.z += sin(aJ.y) * sign(q.x) * leg * .24;
-    q.y += max(0., cos(aJ.y) * sign(q.x)) * leg * .05;
+    if (aJ.y != 0. && uJoint.x > 0.) {
+      // Hip, knee and ankle; the arms go the other way.
+      float f = aJ.y + (aR.x < 0. ? 3.14159 : 0.), lift = max(0., cos(f + .2));
+      hinge(q, m, vec2(uJoint.z, 0.), (.16 * sin(f - .4) - .10 * lift) * aR.z);
+      hinge(q, m, vec2(uJoint.y, .01), -(.10 + .86 * lift * lift) * aR.y);
+      hinge(q, m, vec2(uJoint.x, 0.), (.37 * sin(f) + .07) * abs(aR.x));
+      hinge(q, m, vec2(uJoint.w, 0.), sin(aJ.y) * .26 * aR.w);
+    }
   } else if (uMotion == 1) {
     float w = max(abs(q.x) - .05, 0.), a = sin(aJ.y) * .8 + .18 - cos(aJ.y) * w * 1.3;
     q.x = sign(q.x) * (min(abs(q.x), .05) + cos(a) * w);
@@ -468,6 +488,21 @@ void main() {
     q.y += sin(aJ.y * .5 + .6) * 1.1 * smoothstep(2.6, 6.6, abs(q.x)) * step(0., q.z);
   } else if (uMotion == 5) {
     q.y += max(0., q.y - .59) * .13 * sin(aJ.y);
+  } else if (uMotion == 6) {
+    // Towards your eye, as far as a neck goes; and back to the front once you are behind.
+    vec3 l = (uCam - aI.xyz) * rot - uJoint.xyz * aJ.w;
+    float yaw = atan(l.x, l.z), up = atan(l.y, length(l.xz)), k = aJ.y * smoothstep(2.7, 1.9, abs(yaw)) * smoothstep(34., 22., length(l));
+    yaw = clamp(yaw, -uJoint.w, uJoint.w) * k;
+    up = clamp(up, -.5, .45) * k;
+    vec3 e = m;
+    hinge(q, m, uJoint.yz, up * aR.x);
+    hinge(ahead, e, vec2(0.), up);
+    float a = yaw * aR.x, cy = cos(a), sy = sin(a);
+    q.x -= uJoint.x; q.z -= uJoint.z;
+    q.xz = mat2(cy, -sy, sy, cy) * q.xz;
+    q.x += uJoint.x; q.z += uJoint.z;
+    m.xz = mat2(cy, -sy, sy, cy) * m.xz;
+    ahead.xz = mat2(cos(yaw), -sin(yaw), sin(yaw), cos(yaw)) * ahead.xz;
   }
   if (uMotion == 1 || uMotion == 2 || uMotion == 4) {
     float c = cos(aJ.z), s = sin(aJ.z);
@@ -476,76 +511,154 @@ void main() {
   }
   q += vec3(sin(q.y * 7. + uTime * 2.), 2.2 + sin(q.x * 9. + q.z * 5.) * .6, cos(q.y * 5. + uTime)) * aJ.x * aJ.x * .5 * smoothstep(-.2, 1.9, q.y + .4);
   q *= aJ.w;
-  float c = cos(aI.w), s = sin(aI.w);
-  mat3 rot = mat3(c, 0., -s, 0., 1., 0., s, 0., c);
   vec4 p = uModel * vec4(rot * q + aI.xyz, 1.);
-  // Lines of light never get thinner than a pixel.
-  if (abs(aM - 16.) < .5) p.xyz += rot * m * max(0., distance(p.xyz, uCam) * uPixel * .62 - .012);
   vP = p.xyz;
   vN = mat3(uModel) * (rot * m);
-  vO = aP;
-  vM = vec4(aM, aJ.x, uMotion == 4 ? .55 : uMotion == 1 || uMotion == 2 ? 0. : aJ.z, aI.w);
+  // Lines of light, and hairs, never get thinner than a pixel. Hairs lie flat to the eye.
+  if (what == 16.) p.xyz += rot * m * max(0., distance(p.xyz, uCam) * uPixel * .62 - .012);
+  if (what == 22. || what == 23.) {
+    float w = aU.x * .04 * aJ.w;
+    vec3 e = uCam - p.xyz;
+    // Finer than a pixel, some are left out instead, so that far hair is thin and not thick.
+    float least = length(e) * uPixel * .40, seed = fract(dot(aK, vec4(12.9, 78.2, 37.7, 91.3)) * 7.31);
+    if (w != 0.) p.xyz += normalize(cross(vN, e)) * sign(w) * max(abs(w), least * smoothstep(seed * .9, seed * .9 + .1, abs(w) / least));
+    vP = p.xyz;
+  }
+  vO = o;
+  vF = mat3(uModel) * (rot * ahead);
+  vK = vec4(aK.rgb * aK.rgb, aK.a);
+  vR = aR;
+  vU = aU * 4.;
+  vM = vec4(what, aJ.x, uMotion == 4 ? .55 : uMotion == 1 || uMotion == 2 ? 0. : aJ.z, aJ.y);
+  // A leg in mid-stride stays behind the skirts of the coat, however far it swings.
+  if (uMotion == 0 && uJoint.x > 0. && aJ.y != 0.) p.xyz += normalize(p.xyz - uCam) * .15 * step(.008, aR.z) * smoothstep(.34, .44, o.y);
   gl_Position = uVP * p;
 }`;
 
 const meshFS = `${HEAD}${FRAME}${ATMOSPHERE}${LIGHT}
-in vec3 vP, vN, vO;
-in vec4 vM;
+in vec3 vP, vN, vO, vF;
+in vec4 vM, vK, vR;
+in vec2 vU;
 uniform float uHeld; // 1 for the lantern and hand in front of the eye
 uniform float uVeil; // 1 where how much there is of something can be told by its samples
+uniform float uSoul; // 1 for people, who can be only half there
 uniform sampler2D uView; // what the painter paints, or what the mirror sees
+uniform sampler2D uSkin, uStuff; // heights: pores and folds; weaves and grains
 uniform int uShown;      // 0 nothing, 1 the painting, 2 the mirror
 uniform vec4 uPicture;   // where the picture is on the easel
 uniform vec2 uSize;
 out vec4 oC;
 bool is(float k) { return abs(vM.x - k) < .5; }
+// Tips a normal by how a height changes from one pixel to the next.
+vec3 raise(vec3 n, float hx, float hy) {
+  vec3 x = dFdx(vP), y = dFdy(vP), a = cross(y, n), b = cross(n, x);
+  float d = dot(x, a);
+  return normalize(abs(d) * n - sign(d) * (hx * a + hy * b));
+}
+vec3 stuff(vec3 n, vec2 u, vec4 which, float deep) {
+  vec2 x = dFdx(u), y = dFdy(u);
+  float h = dot(texture(uStuff, u), which);
+  return raise(n, (dot(texture(uStuff, u + x), which) - h) * deep, (dot(texture(uStuff, u + y), which) - h) * deep);
+}
+vec3 grainy(vec3 n, vec3 q, float deep) {
+  vec2 u = q.xy + q.z * .37;
+  vec2 x = dFdx(u), y = dFdy(u);
+  float h = texture(uNoise, u).g;
+  return raise(n, (texture(uNoise, u + x).g - h) * deep, (texture(uNoise, u + y).g - h) * deep);
+}
+struct Look {
+  vec3 alb;     // its colour
+  vec3 wrap;    // how far light bleeds round into the dark side, for each colour
+  float gloss, shine;  // how small its highlight is, and how strong
+  float sheen;  // fuzz that catches light at the edges
+  int kind;     // 0 a surface, 1 hair, 2 silk
+};
+// What the lights do to it: diffuse light in x, y, z and the highlight in w.
+vec4 lights(Look k, vec3 n, vec3 v, vec3 t) {
+  vec4 sum = vec4(0);
+  for (int i = 0; i < 3; i++) {
+    if (uL[i].w <= 0.) continue;
+    vec3 d = uL[i].xyz - vP;
+    float r2 = dot(d, d);
+    if (r2 > 2500.) continue;
+    d *= inversesqrt(r2);
+    bool near = uHeld > .5 && i == 0;
+    float a = near ? uL[i].w * .062 / (r2 + .014) * .88 : uL[i].w / (.32 + r2 * .46 + r2 * r2 * .0075) * (1. - r2 / 2500.);
+    float f = dot(n, d);
+    vec3 on = max(vec3(0), (f + k.wrap) / (1. + k.wrap));
+    if (k.kind == 1) on *= sqrt(max(0., 1. - pow(dot(t, d), 2.)));
+    if (a * on.x < .001) continue;
+    if (near) a *= mix(.30, 1., cage(-d));
+    else if (uHeld > .5) a *= .8;
+    else if (i == 0 && uShadeK.x > .5) a *= mix(is(18.) || is(24.) ? .26 : .05, 1., reached(vP + n * .012, grit(gl_FragCoord.xy) * 6.2832, 4)) * mix(.13, 1., cage(vP - uL[0].xyz)) * 1.12;
+    else a *= shadow(vP, uL[i].xyz);
+    vec3 h = normalize(d + v);
+    float s = k.kind == 0 ? pow(max(0., dot(n, h)), k.gloss) : pow(max(0., 1. - pow(dot(t, h), 2.)), k.gloss * .5);
+    sum += a * vec4(on, s * (k.gloss + 8.) * .04 * max(0., f) * (k.shine + (1. - k.shine) * pow(1. - clamp(dot(h, v), 0., 1.), 5.)));
+  }
+  float ring = (distance(vP, uPulse.xyz) - uPulse.w) / (1.6 + uPulse.w * .07);
+  sum.xyz += uPulseK * exp(-ring * ring);
+  return sum;
+}
+// An eye: white, iris, pupil. g is where it looks, n which way this bit of it faces.
+Look eye(inout vec3 n, vec3 v, bool cat) {
+  vec3 f = normalize(vF), g = v, e = n;
+  float a = acos(clamp(dot(g, f), -1., 1.)), lim = cat ? .5 : .55;
+  vec3 side = g - f * dot(g, f);
+  if (a > 1e-3) g = f * cos(min(a, lim)) + normalize(side) * sin(min(a, lim));
+  g = normalize(mix(f, g, clamp(vM.w, 0., 1.)));
+  float r = acos(clamp(dot(e, g), -1., 1.)) / (cat ? 1.02 : .50);
+  vec3 x = normalize(cross(vec3(0, 1, 0), g)), y = cross(g, x);
+  vec2 q = vec2(dot(e, x), dot(e, y));
+  float an = atan(q.y, q.x), rays = texture(uNoise, vec2(an * .637, r * .10)).g, veins = texture(uNoise, vec2(an * .95, r * .35)).b;
+  float pupil = cat ? length(q * vec2(3.9 - 1.6 * uDark, 1.)) * 1.38 : r * (2.55 - 1.1 * uDark);
+  vec3 iris = (cat ? vec3(.050, .235, .60) : vK.rgb) * (.35 + 1.25 * rays) * mix(1.35, .55, smoothstep(.35, .98, r));
+  iris *= smoothstep(.93, 1.10, pupil);
+  vec3 white = vec3(.46, .40, .37) * (1. - .28 * smoothstep(.45, .75, veins) * vec3(.1, 1., 1.)) * mix(1., .55, smoothstep(1.2, 2.6, r));
+  return Look(mix(iris, white, smoothstep(.93, 1.07, r)) * mix(.45, 1., vK.a), vec3(.3, .2, .15), 420., .06, 0., 0);
+}
 void main() {
-  vec3 n = normalize(vN), v = normalize(uCam - vP);
-  if (dot(n, v) < 0. && (is(1.) || vM.x > 3.5)) n = -n;
-  float edge = 0.;
+  vec3 n = normalize(vN), v = normalize(uCam - vP), t = n, face = cross(dFdx(vP), dFdy(vP));
+  if (is(22.) || is(23.)) n = normalize(v - t * dot(v, t) + 1e-4);
+  else if (dot(face, n) * dot(face, v) < 0.) n = -n;
+  float edge = 0., ao = vK.a;
   if (vM.y > 0.) {
     float k = texture(uNoise, vO.xy * vec2(1.6, .9) + vO.z * .8).g * .55 + texture(uNoise, vO.zy * 5.).b * .3 + .12;
     if (k < vM.y * 1.1) discard;
     edge = smoothstep(.10, .0, k - vM.y * 1.1);
   }
   vec3 c;
-  if (vM.x > .5 && vM.x < 1.5) {
+  if (is(1.)) {
     // Glass, lit from inside by the flame.
     float rim = 1. - abs(dot(n, v)), glow = exp(-pow((vO.y + .188) * 24., 2.));
     c = WHITE * vM.z * (.035 + .26 * glow + rim * rim * .22) + mix(vec3(.012, .009, .009), vec3(.010, .013, .018), uDark) + tone(vec3(.10, .003, .004)) * rim * uSky.x;
-  } else if (is(16.)) {
+    c += WHITE * edge * 1.6 * smoothstep(0., .1, vM.y);
+    oC = vec4(inFog(c, vP), 1.);
+    return;
+  }
+  if (is(16.)) {
     // Lines of light, where a house was.
     vec3 w = vP - uCam;
     float d = length(w), flow = texture(uNoise, vec2(vP.x + vP.z, vP.y * 2.) * .05 + uTime * .013).r;
     oC = vec4(mix(night(w / d) + vec3(.60, .70, .86) * vM.z * (.35 + 1.2 * flow * flow), sky(w / d), fogAmount(vP, d)), 1.);
     if (grit(gl_FragCoord.xy + fract(uTime) * 61.) > vM.z * 1.4) discard;
     return;
-  } else if (is(17.)) {
+  }
+  if (is(17.)) {
     // Bones, which have a light of their own by now.
     float rim = 1. - abs(dot(n, v));
-    c = vec3(.46, .56, .70) * (.10 + .55 * (n.y * .5 + .5) + .7 * rim * rim) * (.6 + .6 * texture(uNoise, vO.zy * .13).g) * uDark;
-  } else if (is(2.) && vM.z > 0. && uHeld < .5) {
-    // Somebody who isn't quite there: bright at the edges, gone at the feet, thin all through.
-    float rim = 1. - abs(dot(n, v)), foot = smoothstep(.05, 1.15, vO.y);
-    float drift = texture(uNoise, vec2(vO.x + vO.z, vO.y * .6 - uTime * .05) * .45).g;
-    float there = (.24 + .8 * rim * rim + .3 * drift) * mix(.12, 1., foot) * min(1., vM.z * 1.6);
-    float grain = grit(gl_FragCoord.xy + fract(uTime * 7.) * 61.);
-    if (uVeil > .5) there += (grain - .5) * .24;
-    if ((uVeil > .5 ? .04 : grain) > there) discard;
-    vec3 own = vec3(.52, .62, .78) * vM.z * (.16 + 1.25 * rim * rim + .25 * drift);
-    // Under the hat there is something to see after all.
-    own += vec3(.55, .66, .82) * vM.z * smoothstep(1.55, 1.60, vO.y) * smoothstep(1.70, 1.66, vO.y) * smoothstep(.02, .07, vO.z) * .8;
-    oC = vec4(inFog(own, vP), uVeil > .5 ? there : 1.);
+    n = grainy(n, vO * 1.3, .05);
+    c = vec3(.46, .56, .70) * (.10 + .55 * (n.y * .5 + .5) + .7 * rim * rim) * (.6 + .6 * texture(uNoise, vO.zy * .13).g) * ao * uDark;
+    oC = vec4(inFog(c, vP), 1.);
     return;
-  } else if (is(8.)) {
-    // The only blue there is.
-    c = vec3(.045, .20, .52) * (.10 + 2.6 * vM.z);
-  } else if (is(10.)) {
+  }
+  if (is(10.)) {
     // Through the door: whichever world this is not.
-    float n = texture(uNoise, vO.xy * .23 + vec2(uTime * .012, -uTime * .02)).r;
-    oC = vec4(mix(vec3(1.18, 1.14, 1.10), vec3(.86, .0015, .006), uPale) * (.72 + .5 * n) * vM.z, 1.);
+    float k = texture(uNoise, vO.xy * .23 + vec2(uTime * .012, -uTime * .02)).r;
+    oC = vec4(mix(vec3(1.18, 1.14, 1.10), vec3(.86, .0015, .006), uPale) * (.72 + .5 * k) * vM.z, 1.);
     return;
-  } else if (is(6.)) {
+  }
+  if (is(6.)) {
     vec2 u = (vO.xy - uPicture.xy) / uPicture.zw;
     vec4 dab = texture(uNoise, u * vec2(3.1, 1.7)), fine = texture(uNoise, u * vec2(23., 13.));
     vec3 pic = vec3(.30, .004, .006) * (.5 + u.y);
@@ -557,59 +670,140 @@ void main() {
     float l = lit(vP, normalize(n + (fine.rgb - .5) * .25), .3, 0.);
     oC = vec4(inFog(pic * (.22 + .75 * min(l, 1.3)), vP), 1.);
     return;
-  } else if (is(9.)) {
+  }
+  if (is(9.)) {
     vec3 r = reflect(-v, n);
     vec3 seen = uShown == 2 ? texture(uView, gl_FragCoord.xy / uSize).rgb : sky(r) * .5;
     float old = texture(uNoise, vO.xy * .9).r, spots = smoothstep(.70, .86, texture(uNoise, vO.xy * 2.7 + .2).g);
     seen = seen * vec3(.84, .79, .78) * (1. - .75 * spots * old) + vec3(.004, .003, .003);
     oC = vec4(inFog(seen, vP), 1.);
     return;
-  } else {
-    vec3 alb = vec3(.055);
-    float gloss = 60., shine = .55;
-    if (is(2.)) { alb = vec3(.030, .026, .027); gloss = 6.; shine = .03; }
-    else if (is(3.)) { alb = vec3(.115, .098, .092); gloss = 22.; shine = .10; }
-    else if (is(4.)) { alb = vec3(.46, .425, .395) * (.78 + .4 * texture(uNoise, vO.xz * .8 + vO.y).r); gloss = 14.; shine = .03; }
-    else if (is(5.)) { alb = vec3(.085, .050, .040) * (.55 + .9 * texture(uNoise, vec2(vO.x + vO.z, vO.y * .22 + vO.z * .3) * 2.1).g); gloss = 34.; shine = .12; }
-    else if (is(7.)) { alb = vec3(.085, .076, .078) * (.35 + 1.1 * texture(uNoise, vO.zy * vec2(.05, .16) + vO.x * .02).g) * mix(2.1, .8, smoothstep(-1.9, -.2, vO.y)); gloss = 18.; shine = .20; }
-    else if (is(11.)) { alb = vec3(.36, .003, .009); gloss = 46.; shine = .5; }
-    else if (is(12.) || is(13.)) {
-      // Pale fur, darkening into the points; or feathers.
-      float k = smoothstep(12.1, 12.95, vM.x);
-      alb = mix(vec3(.33, .285, .24) * mix(1.15, .62, smoothstep(.02, -.16, vO.z)), vec3(.015, .013, .0135), k);
-      gloss = 14.; shine = .02 + .06 * k;
-    }
-    else if (is(14.)) { alb = vec3(.20, .185, .175) * (.5 + .9 * texture(uNoise, vO.xy * 1.3 + vO.z).g); gloss = 10.; shine = .02; }
-    else if (is(15.)) { alb = mix(vec3(.50, .47, .45), vec3(.10, .09, .095), smoothstep(-.02, .03, vO.y)); gloss = 30.; shine = .8; }
-    if (uHeld > .5) {
-      vec3 l = uL[0].xyz - vP;
-      float r2 = dot(l, l);
-      l *= inversesqrt(r2);
-      float cloth = vM.x > 1.5 ? texture(uNoise, vO.xy * vec2(9., 6.) + vO.z * 5.).g : .5;
-      float weave = vM.x > 1.5 && vM.x < 2.5 ? .75 + .25 * sin(vO.z * 1400.) * sin((vO.x + vO.y) * 1400.) : 1.;
-      n = normalize(vN + (cloth - .5) * .22);
-      float a = uL[0].w * .062 / (r2 + .014) * (vM.x > 1.5 ? mix(.30, 1., cage(-l)) : 1.), k = dot(n, l);
-      c = WHITE * a * (alb * (max(0., k * .85 + .15)) * (.8 + .4 * cloth) * weave * 1.5 + shine * pow(max(0., dot(n, normalize(l + v))), gloss) * .5);
-      float rim = pow(1. - max(dot(n, v), 0.), 3.);
-      c += alb * ambient(n) * 9. + rim * tone(vec3(.05, .002, .003)) * mix(uSky.x, 1.4, uDark) * (n.y * .4 + .6);
-      oC = vec4(c, 1.);
-      return;
-    }
-    // Under the hat there is nothing to see.
-    if (is(2.) || is(3.)) alb *= .55 * (1. - .85 * smoothstep(1.53, 1.58, vO.y) * smoothstep(1.71, 1.69, vO.y));
-    float l = min(lit(vP, n, .2, 0.), 3.);
-    // Pale things right by the lantern keep their shape.
-    c = WHITE * alb * (vM.x > 3.5 ? 1.05 * l / (1. + l * .75) * 1.35 : 1.7 * l) + alb * ambient(n) * (vM.x > 3.5 ? 3. : 5.);
-    for (int i = 0; i < 2; i++) {
-      vec3 l = uL[i].xyz - vP;
-      float r2 = dot(l, l);
-      c += WHITE * shine * uL[i].w / (.6 + r2 * .3) * pow(max(0., dot(n, normalize(normalize(l) + v))), gloss) * .5;
-    }
-    float rim = pow(1. - max(dot(n, v), 0.), 4.);
-    c += rim * tone(vec3(.035, .001, .002)) * mix(uSky.x, 2.2, uDark);
   }
+
+  Look k = Look(vK.rgb, vec3(.12), 30., .04, 0., 0);
+  float glows = 0.;
+  if (is(18.)) {
+    // Skin: folds and pores, light bleeding through the thin parts, a little oil on top. Nails are smooth.
+    vec2 x = dFdx(vU), y = dFdy(vU);
+    float h = texture(uSkin, vU, -.4).r, deep = .0015 * vR.x;
+    n = raise(n, (texture(uSkin, vU + x, -.4).r - h) * deep, (texture(uSkin, vU + y, -.4).r - h) * deep);
+    float hollow = clamp((.60 - h) * 3.2, 0., 1.);
+    k.alb *= mix(vec3(1), vec3(.62, .46, .42), hollow * vR.x);
+    k.alb = mix(k.alb, vec3(dot(k.alb, vec3(.5, .35, .15))), .18);
+    k.wrap = vec3(.50, .24, .16);
+    k.gloss = mix(mix(20., 9., hollow), 130., vR.y);
+    k.shine = mix(.045, .07, vR.y);
+    k.sheen = .25;
+  } else if (is(24.) || is(8.)) {
+    bool cat = is(8.);
+    k = eye(n, v, cat);
+    if (cat) glows = .9 * vM.z;
+  } else if (is(27.)) { k.gloss = 160.; k.shine = .08; k.wrap = vec3(.5, .2, .15); } // wet
+  else if (is(19.) || is(2.)) {
+    // Wool: a twill under a fuzz, lighter fibres here and there.
+    bool woven = is(19.);
+    vec2 u = woven ? vU * 17. : (vO.xy + vO.z * .7) * 14.;
+    vec4 w = texture(uStuff, u);
+    float worn = texture(uNoise, vU * 3.1 + vO.xy * .7).g, fleck = smoothstep(.72, .95, texture(uStuff, u * .73 + .3).a);
+    n = stuff(n, u, vec4(1, 0, 0, .45), .00030);
+    k.alb *= (.55 + .60 * w.r) * (.86 + .28 * worn) * (1. + .35 * fleck) * (uHeld > .5 ? 1. : .58);
+    k.wrap = vec3(.18); k.gloss = 7.; k.shine = .008; k.sheen = 1.3;
+  } else if (is(4.)) {
+    n = stuff(n, vU * 26. + vO.xz * step(dot(vU, vU), 0.) * 26., vec4(0, 0, 1, .2), .00016);
+    k.alb *= .84 + .3 * texture(uNoise, vO.xz * .8 + vO.y).r;
+    k.wrap = vec3(.38, .34, .32); k.gloss = 12.; k.shine = .02; k.sheen = .3;
+  } else if (is(3.) || is(26.)) {
+    float worn = texture(uNoise, vO.xy * 2.3 + vO.z).g;
+    n = stuff(n, (dot(vU, vU) > 0. ? vU : vO.xy + vO.z) * 21., vec4(0, 1, 0, .1), .00030);
+    k.alb *= .7 + .7 * worn; k.gloss = mix(16., 60., worn); k.shine = .05;
+  } else if (is(5.)) {
+    // Wood: long grain, pores, old varnish that has gone from the edges.
+    vec2 u = dot(vU, vU) > 0. ? vU * vec2(6., .55) : vec2(vO.x + vO.z, vO.y * .22 + vO.z * .3) * 2.1;
+    float g = texture(uNoise, u).g, f = texture(uNoise, u * vec2(9., 2.3)).b, r = texture(uNoise, u * .31 + .4).r;
+    n = raise(n, dFdx(f) * .00035, dFdy(f) * .00035);
+    k.alb *= (.42 + .85 * g) * (.72 + .5 * f) * (.7 + .6 * r);
+    k.gloss = mix(18., 90., r); k.shine = .05;
+  } else if (is(0.)) {
+    // Blacked iron: worn bright on the edges, a bloom of rust in the corners.
+    float r = texture(uNoise, vO.xy * 5.3 + vO.z * 3.7).g, f = texture(uNoise, vO.zy * 21. + vO.x * 9.).b, d = texture(uNoise, vO.xz * 34. + vO.y * 19.).g;
+    float rust = smoothstep(.60, .92, r * .8 + .30 * d + .30 * (1. - ao)) * step(.02, k.alb.r);
+    k.alb = mix(k.alb * (.45 + .6 * f), vec3(.060, .029, .019) * (.5 + d), rust * .75);
+    n = grainy(n, vO * 22., .00016 + .0004 * rust);
+    k.gloss = mix(mix(74., 50., d), 9., rust); k.shine = mix(.10, .03, rust);
+  } else if (is(28.)) { k.gloss = 110. * (.4 + texture(uNoise, vO.xy * 4.1 + vO.z).g); k.shine = .75; }
+  else if (is(25.)) { k.kind = 2; k.gloss = 26.; k.shine = .035; k.sheen = .3; k.alb *= .72 + .3 * texture(uNoise, vec2(atan(vO.x, vO.z) * 2.5, vO.y * 1.2)).g; }
+  else if (is(22.) || is(23.)) { k.kind = 1; k.gloss = is(22.) ? 64. : 24.; k.shine = is(22.) ? .016 + .05 * vK.r : .012; k.wrap = vec3(.35); k.alb *= (.34 + .5 * vU.y) * (.55 + .45 * ao); }
+  else if (is(7.)) {
+    // Scratches, long and pale, from whatever else is down there.
+    for (int i = 0; i < 3; i++) {
+      float a = float(i) * 1.9 + .5;
+      vec2 u = mat2(cos(a), sin(a), -sin(a), cos(a)) * (vO.zy + float(i) * 7.3 + vO.x * .3) * vec2(.09, 1.9);
+      float w = texture(uNoise, u * .21).g + .10 * texture(uNoise, u.yx * .07 + .2).r, d = max(fwidth(w), .0016);
+      k.alb = mix(k.alb, vec3(.26, .26, .27), .42 * (1. - smoothstep(d, d * 2.2, abs(w - .60))) * smoothstep(.52, .60, texture(uNoise, vO.zy * .05 + float(i) * .31).b));
+    }
+    float g = texture(uNoise, vO.zy * vec2(.05, .16) + vO.x * .02).g;
+    n = grainy(n, vO * vec3(.9, .9, .4), .05);
+    k.alb *= (.35 + 1.1 * g); k.gloss = 26.; k.shine = .06;
+  } else if (is(11.)) { k.gloss = 90.; k.shine = .06; k.wrap = vec3(.5, .2, .2); }
+  else if (is(12.)) { k.gloss = 14.; k.shine = .01; k.wrap = vec3(.4); k.sheen = .7; }
+  else if (is(30.)) {
+    // A feather: barbs slanting off the shaft, which part here and there at the edge.
+    float far = max(vR.x, .01) * .32, s = vU.y * far / .0009 - abs(vU.x) * far * 110., w = fwidth(s);
+    float edge = abs(vU.x) + smoothstep(.75, 1., vU.y) * .3, split = texture(uNoise, vec2(s * .021, far * 9.)).b;
+    if (edge > .80 + .45 * split && w < 1.5) discard;
+    float fine = 1. - smoothstep(.35, 1.1, w);
+    k.alb *= 1. + .55 * sin(s * 6.283) * fine;
+    n = normalize(n + (cross(n, normalize(dFdx(vP))) * .16 * cos(s * 6.283)) * fine);
+    k.kind = 0; k.gloss = 30.; k.shine = .055; k.sheen = 1.2; k.wrap = vec3(.15);
+    k.alb += vec3(.001, .0015, .0045) * (1. - abs(dot(n, v)));
+  } else if (is(13.)) { k.gloss = 20.; k.shine = .016; k.sheen = .3; }
+  else if (is(14.)) { float g = texture(uNoise, vO.xy * 1.3 + vO.z).g; n = grainy(n, vO * 3.1, .006); k.alb *= .45 + 1.0 * g; k.gloss = 10.; k.shine = .01; }
+  else if (is(15.)) {
+    // Scales, each lying over the next.
+    k.gloss = 60.; k.shine = .30;
+    if (dot(vU, vU) > 0.) {
+      vec2 u = vU * vec2(135., 150.);
+      u.x += .5 * mod(floor(u.y), 2.);
+      vec2 f = fract(u) - vec2(0., .5);
+      float w = fwidth(u.x), r = length(vec2(f.x, f.y * 1.1)), here = 1. - smoothstep(.25, .8, w);
+      n = normalize(n + normalize(vF * .001 + vec3(1e-5) + dFdx(vP)) * .30 * (r - .55) * here);
+      k.alb *= mix(1., (.62 + .5 * smoothstep(.95, .45, r)) * (.8 + .4 * texture(uNoise, floor(u) * .037).g), here);
+      k.shine *= mix(1., .4 + 1.2 * texture(uNoise, floor(u) * .071).b, here);
+    } else { k.shine = .05; k.wrap = vec3(.5, .2, .2); }
+  }
+  else if (is(20.)) { k.gloss = 120.; k.shine = .05; }
+
+  if (uSoul > .5 && vM.z > 0. && uHeld < .5) {
+    // Somebody who isn't quite there: bright at the edges, gone at the feet, thin all through. The face is clearest.
+    float rim = 1. - abs(dot(n, v)), foot = smoothstep(.05, 1.15, vP.y - uFog.z);
+    float drift = texture(uNoise, vec2(vO.x + vO.z, vO.y * .6 - uTime * .05) * .45).g, skin = is(18.) || is(24.) || is(22.) ? 1. : 0.;
+    float there = (.24 + .8 * rim * rim + .3 * drift + .45 * skin) * mix(.12, 1., foot) * min(1., vM.z * 1.6);
+    float grain = grit(gl_FragCoord.xy + fract(uTime * 7.) * 61.);
+    if (uVeil > .5) there += (grain - .5) * .24;
+    if ((uVeil > .5 ? .04 : grain) > there) discard;
+    vec3 side = normalize(vec3(uMoon.x, .55, uMoon.z) + 1e-4);
+    float shape = (.10 + .9 * pow(clamp(dot(n, side) * .5 + .5, 0., 1.), 2.)) * ao * ao;
+    vec3 own = vec3(.52, .62, .78) * vM.z * (.10 + 1.05 * rim * rim + .2 * drift + shape * (.35 + 1.1 * skin * (.35 + 1.3 * dot(vK.rgb, vec3(.4)))));
+    if (is(24.)) own = vec3(.62, .74, .92) * vM.z * (.12 + 1.5 * dot(k.alb, vec3(.6)) + pow(max(0., dot(n, normalize(v + side))), 200.) * 3.);
+    oC = vec4(inFog(own, vP), uVeil > .5 ? there : 1.);
+    return;
+  }
+  vec3 along = k.kind == 2 ? normalize(cross(n, vec3(.02, 1., .01))) : t;
+  float nv = clamp(dot(n, v), 0., 1.), pale = clamp(dot(k.alb, vec3(.5, .35, .15)) * 3.2, 0., 1.);
+  vec4 l = lights(k, n, v, along) * vec4(vec3(mix(.45, 1., ao)), mix(.2, 1., ao));
+  // Close to a flame the eye takes in less: pale things don't burn out, and black feathers and silk stay black.
+  l.xyz = l.xyz / (1. + l.xyz * mix(.72, 1.05, uHeld) * max(pale, k.kind > 0 || is(13.) || is(30.) ? .55 : .12));
+  if (k.kind > 0) l.w = l.w / (1. + 3. * l.w);
+  k.alb *= 1. + k.sheen * pow(1. - nv, 3.);
+  c = WHITE * (k.alb * l.xyz * mix(1.7, 1.45, pale) + l.w * (is(28.) ? k.alb * 2. : vec3(1)));
+  c += k.alb * ambient(n) * mix(uHeld > .5 ? mix(7., 3.4, uDark) : 5., uHeld > .5 ? mix(3.6, 1.6, uDark) : 3.4, pale) * ao * (.4 + .6 * ao);
+  // What the sky does on smooth things, and round every edge.
+  if (k.gloss > 40. && k.kind == 0) c += sky(reflect(-v, n)) * (k.shine + (1. - k.shine) * pow(1. - nv, 5.)) * (is(28.) ? k.alb * 2. : vec3(.7)) * ao * ao * smoothstep(40., 130., k.gloss);
+  float rim = pow(1. - nv, uHeld > .5 ? 3. : 4.);
+  c += rim * tone(uHeld > .5 ? vec3(.05, .002, .003) : vec3(.035, .001, .002)) * mix(uSky.x, uHeld > .5 ? 1.4 : 2.2, uDark) * (n.y * .4 + .6) * ao;
+  c += k.alb * glows;
   c += WHITE * edge * 1.6 * smoothstep(0., .1, vM.y);
-  oC = vec4(inFog(c, vP), 1.);
+  oC = vec4(uHeld > .5 ? c : inFog(c, vP), 1.);
 }`;
 
 const skyVS = `${HEAD}
@@ -773,7 +967,7 @@ void main() {
 const glowVS = `${HEAD}${FRAME}
 layout(location = 0) in vec2 aQ;
 layout(location = 1) in vec4 aI;  // position, size
-layout(location = 2) in vec4 aJ;  // strength, kind (0 light, 1 flame, 2 waits for the wave, 3 ember, 4 blue, 5 cold), random, -
+layout(location = 2) in vec4 aJ;  // strength, kind (0 light, 1 flame, 2 waits for the wave, 3 ember, 4 blue, 5 cold), random, how much nearer than it is
 uniform vec3 uRayX, uRayY;
 uniform vec4 uWave;               // where the last lamp was lit, how far its light has run
 out vec2 vQ;
@@ -790,6 +984,7 @@ void main() {
   if (aJ.y > .5 && aJ.y < 1.5) size = aI.w;
   vec3 X = normalize(uRayX), Y = aJ.y > .5 && aJ.y < 1.5 ? vec3(0., 1., 0.) : normalize(uRayY);
   vec3 p = aI.xyz + (X * aQ.x + Y * aQ.y) * size - v / d * (aJ.y > .5 && aJ.y < 1.5 ? .07 : min(.12, d * .1) * step(1., d));
+  p = mix(uCam, p, 1. - aJ.w / max(d, .3)); // nearer or further off, but looking the same
   vQ = aQ;
   vA = vec3(k, aJ.yz);
   gl_Position = k > .0005 ? uVP * vec4(p, 1.) : vec4(2., 2., 2., 1.);
@@ -882,7 +1077,7 @@ void main() {
     vec3 n = normalize(vec3(w.x * .34 * calm, 1., w.y * .34 * calm));
     vec3 r = reflect(v, n);
     r.y = abs(r.y);
-    float fres = .10 + .90 * pow(1. - max(dot(-v, n), 0.), 4.);
+    float fres = .10 + .90 * pow(1. - clamp(dot(-v, n), 0., 1.), 4.);
     vec3 seen = sky(r);
     if (uShown == 3) {
       // Long wavering reflections, like anything tall standing in still water.

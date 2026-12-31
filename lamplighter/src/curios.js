@@ -1,6 +1,5 @@
 // The things you come across: what each of them does, and what it does about you.
 import { add, angleDiff, cameraBasis, clamp, damp, dist, dot, ease, lerp, mad, norm, smooth, sub } from './math.js';
-import { FIGURE_HAND } from './meshes.js';
 import { Dark, UNSEEN } from './dark.js';
 import { CANDLES, CLOCK, HANG, PICTURE } from './props.js';
 import { BAY, LAMPS, PATH_END, PIER, SPOTS, curveAt, onPath, pathAt, tideAt } from './world.js';
@@ -31,6 +30,8 @@ export const CURIOS = {
 export const TUNE = [12, null, 15, 19, null, null, 17, 15, 14, 15, null, 12, 10, null, 14, 12, null, null, 7, null, 12, 15, null, 14, 12, 10, 8, 7, null, null, 5, 7, 8, 10, null, 14, 12, null, null, null, null, null];
 
 const TURN = Math.PI * 2;
+/** How high the seat of a chair is. */
+const CHAIR = 0.44;
 // Where the cat waits: s, t, height, and in the dark they are close enough together to follow.
 const PERCHES = [
   [72, 2.75, 0.76], [127, -2.8, 0], [174, 0.9, 0], [243.6, 1.45, 0.78], [268.2, -2.1, 0.8], [299, 1.6, 0], [368, -1.7, 0], [548, 1.9, 0], [609, -1.4, 0], [694, 1.2, 0],
@@ -485,16 +486,16 @@ export class Curios {
       else put('crow', c.p, c.yaw, 0, 0, 0, 1);
     }
     if (within(onPath(SPOTS.below), 120)) {
-      for (const w of this.walkers()) {
+      for (const [i, w] of this.walkers().entries()) {
         const up = Math.atan2(eye[0] - w.p[0], eye[2] - w.p[2]);
-        glows.push([...carry(w.p, w.yaw + angleDiff(up, w.yaw) * this.belowStill, w.phase, 0.8), 3.2, 0.5, 0, 0, 0]);
+        glows.push([...carry(w.p, w.yaw + angleDiff(up, w.yaw) * this.belowStill, w.phase, 0.8, 0, false, objects, glows, 1, i + 1, this.belowStill), 3.2, 0.5, 0, 0, 0]);
       }
     }
 
     const c = this.cat;
     if (c.ash < 1 && within(c.p, 90)) {
       const dark = clamp((0.95 - g.mood.bright) * 2);
-      put('cat', c.p, c.yaw, c.ash, 0, c.eyes * (0.3 + 0.7 * dark), 1.12);
+      put('cat', c.p, c.yaw, c.ash, c.eyes > 0.5 ? 1 : 0.6, c.eyes * (0.3 + 0.7 * dark), 1.12);
       const side = [Math.cos(c.yaw), 0, -Math.sin(c.yaw)], ahead = [Math.sin(c.yaw), 0, Math.cos(c.yaw)];
       if (c.eyes > 0.1) for (const k of [-1, 1]) glows.push([...add(mad(mad(c.p, side, 0.031 * k), ahead, 0.17), [0, 0.441, 0]), 0.06 + 0.16 * dark, c.eyes * (0.08 + 1.5 * dark), 4, 0, 0]);
       if (dark > 0.5 && c.eyes > 0.1) glows.push([...add(mad(c.p, ahead, 0.2), [0, 0.44, 0]), 1.1, c.eyes * dark * 0.22, 4, 0, 0]);
@@ -506,7 +507,7 @@ export class Curios {
       if (within(p, r * wide)) put(name, p, yaw);
       return { p, yaw, near: within(p, r * wide), out: (x, y, z) => add(p, [x * Math.cos(yaw) + z * Math.sin(yaw), y, -x * Math.sin(yaw) + z * Math.cos(yaw)]) };
     };
-    at(SPOTS.stone, 0.2, 'stone');
+    at(SPOTS.stone, Math.PI - 0.5, 'stone');
     const easel = at(SPOTS.easel, Math.PI - 0.5, 'easel');
     if (easel.near) {
       // A brush, held by nobody.
@@ -540,8 +541,8 @@ export class Curios {
         put('chair', seat.p, seat.yaw);
         if (this.guests > 0.02) {
           const turn = angleDiff(Math.atan2(g.pos[0] - seat.p[0], g.pos[2] - seat.p[2]), seat.yaw);
-          (objects.seated ??= []).push([...add(seat.p, [0, -0.17, 0]), seat.yaw + clamp(turn, -1.3, 1.3) * smooth(0.4, 1, this.guests), clamp(1.02 - this.guests - 0.12 * (i % 3) * (1 - this.guests)), 0, 0, 1]);
-        } else if (ghost > 0) (objects.seated ??= []).push([...add(seat.p, [0, -0.17, 0]), seat.yaw + 0.25 * Math.sin(time * 0.4 + i * 2), 0, 0, ghost * 0.62, 1]);
+          (objects.seated ??= []).push([...add(seat.p, [0, CHAIR, 0]), seat.yaw + clamp(turn, -0.35, 0.35) * smooth(0.4, 1, this.guests), clamp(1.02 - this.guests - 0.12 * (i % 3) * (1 - this.guests)), 0, 0, 1, i, this.guests]);
+        } else if (ghost > 0) (objects.seated ??= []).push([...add(seat.p, [0, CHAIR, 0]), seat.yaw + 0.1 * Math.sin(time * 0.4 + i * 2), 0, 0, ghost * 0.62, 1, i, 1]);
       }
       put('chair', this.empty.p, this.empty.yaw);
       for (const z of CANDLES) if (this.candles > 0.02) flame(table.out(0, 1.285, z), this.candles * (0.9 + 0.1 * Math.sin(time * 9 + z)), 0.35);
@@ -624,7 +625,7 @@ export class Curios {
     // Rowers face the way they've been.
     const ghost = clamp(this.game.dark * 2 - 1);
     light *= 1 - this.game.dark;
-    put('seated', out(0, -0.25, -0.05 + 0.07 * Math.sin(stroke)), yaw + Math.PI, 0, 0, ghost * 0.7);
+    put('rower', out(0, 0.38, -0.05 + 0.07 * Math.sin(stroke)), yaw + Math.PI, 0, 0, ghost * 0.7);
     const sweep = 0.5 * Math.sin(stroke), dip = -0.2 + 0.2 * Math.cos(stroke);
     put('oar', out(0.72, 0.62, 0.25), yaw - sweep, 0, dip);
     put('oar', out(-0.72, 0.62, 0.25), yaw + Math.PI + sweep, 0, dip);
@@ -644,17 +645,17 @@ export class Curios {
       return l < r && d[0] * Math.sin(o.yaw) + d[2] * Math.cos(o.yaw) > 0 && (l < 2 || dot(d, ahead) < 0);
     };
     const { objects, glows, lights, shadows, carry } = view;
-    const you = (yaw, walking) => {
+    const you = (yaw, walking, look) => {
       // You, as you look from outside.
       const o = { ...objects, walker: [...objects.walker], lantern: [...objects.lantern], watcher: [...objects.watcher] }, gl = [...glows];
-      const flame = carry(g.pos, yaw, walking, 1, 0, false, o, gl);
+      const flame = carry(g.pos, yaw, walking, 1, 0, false, o, gl, 1, 0, look);
       return { objects: o, glows: gl, lights: [[...flame, 5 * g.flicker], ...lights.slice(1)], shadows: [[...g.pos, 1.45, 0.17], ...shadows.slice(4)] };
     };
     const step = Math.hypot(g.vel[0], g.vel[2]) > 0.3 ? g.stride * Math.PI + 0.001 : 0;
     if (faces(easel, 17)) {
       // The picture on the easel is the one this all began with, and you are in it.
       const c = pathAt(g.s);
-      const own = you(g.yaw, step), pos = add(mad(c.p, c.right, 80), [0, 7.3 + Math.sin(this.age * 0.17) * 0.3, 0]);
+      const own = you(g.yaw, step, 0), pos = add(mad(c.p, c.right, 80), [0, 7.3 + Math.sin(this.age * 0.17) * 0.3, 0]);
       own.glows.push([...own.lights[0].slice(0, 3), 3, 0.5, 0, 0, 0]);
       return {
         kind: 'paint', grass: false, ...own, cam: { pos, yaw: c.yaw + Math.PI / 2, pitch: 0, roll: 0, fov: 29 * Math.PI / 180 },
@@ -663,14 +664,14 @@ export class Curios {
       };
     }
     if (faces(mirror, 15)) {
-      const own = you(g.yaw, step), n = [Math.sin(mirror.yaw), 0, Math.cos(mirror.yaw)];
+      const own = you(g.yaw, step, 1), n = [Math.sin(mirror.yaw), 0, Math.cos(mirror.yaw)];
       // Not on this side of the glass.
       const crowd = Math.max(0, this.mirrorTime - 0.7), c = pathAt(g.s);
       for (let i = 0; i < 14; i++) {
         const here = clamp(crowd * 1.5 - i * 0.8);
         if (here <= 0) break;
         const s = g.s - 2.1 - Math.floor(i / 3) * 1.5 - (i % 3) * 0.35, t = clamp(g.t + ((i % 3) - 1) * 1.25 + 0.3 * Math.sin(i * 5), -3.1, 3.1), p = onPath(s, t);
-        own.objects.watcher.push([...p, Math.atan2(g.pos[0] - p[0], g.pos[2] - p[2]), 1 - here, 0, 0, 1]);
+        own.objects.watcher.push([...p, Math.atan2(g.pos[0] - p[0], g.pos[2] - p[2]), 1 - here, 0, 0, 1, i + 1, 1]);
       }
       return { kind: 'mirror', water: false, ...own, mirror: { p: mirror.p, n }, halo: [0.5, 0.3, 0.3], yaw: c.yaw };
     }

@@ -5,7 +5,7 @@ import { TRACK } from './dark.js';
 import {
   add, angleDiff, basis as basisMatrix, cameraBasis, clamp, cross, damp, dist, dot, ease, lerp, mad, mix3, norm, smooth, sub,
 } from './math.js';
-import { FIGURE_HAND } from './meshes.js';
+import { GRIP } from './people.js';
 import { BAY, COLOSSUS, HALF_WIDTH, LAMPS, PATH_END, PATH_START, PIER, PLACES, TWIN, curveAt, onPath, pathAt, project } from './world.js';
 
 const EYE = 1.66;
@@ -805,11 +805,11 @@ export class Game {
     const light = 1 - this.dark; // every other light goes with yours
 
     const ghost = clamp(this.dark * 2 - 1);
-    const carry = (p, yaw, phase, strength, ash = 0, unlit = false, into = objects, lit = glows, shown = 1) => {
-      into.walker.push([...p, yaw, ash, phase, ghost * 0.62 * shown, 1]);
+    const carry = (p, yaw, phase, strength, ash = 0, unlit = false, into = objects, lit = glows, shown = 1, who = 0, look = 0) => {
+      into.walker.push([...p, yaw, ash, phase, ghost * 0.62 * shown, 1, who, look]);
       strength *= light;
       const c = Math.cos(yaw), s = Math.sin(yaw);
-      const [hx, hy, hz] = FIGURE_HAND;
+      const [hx, hy, hz] = GRIP;
       const hand = [p[0] + c * hx + s * hz, p[1] + hy, p[2] - s * hx + c * hz];
       if (ash < 0.4) into.lantern.push([...hand, yaw, 0, 0, unlit ? 0 : strength * 3, 1]);
       const flame = add(hand, [0, -0.185, 0]);
@@ -828,7 +828,7 @@ export class Game {
       const bobX = Math.sin(this.stride * Math.PI) * 0.012 * this.bob, bobY = -Math.abs(Math.cos(this.stride * Math.PI)) * 0.012 * this.bob;
       const r = this.raise;
       const small = lerp(1.45, 1, smooth(0.55, 1.1, aspect)); // further from the eye on a tall screen
-      const depth = lerp(0.60, 0.68, r) * small;
+      const depth = lerp(0.50, 0.58, r) * small;
       const x = Math.min(0.31, half * depth * 0.56) * lerp(1, 0.72, r) + bobX - this.lag[0] * 0.25;
       const y = lerp(-0.075, 0.085, r) * small + bobY + this.lag[1] * 0.2 + Math.sin(this.time * 1.3) * 0.003 - 0.55 * (1 - this.drawn);
       const hand = mad(mad(mad(cam.pos, b.right, x), b.up, y), b.forward, depth);
@@ -852,7 +852,7 @@ export class Game {
       };
       lights.push([...flame, 3.0 * k]);
       cage = new Float32Array([X[0], Y[0], Z[0], X[1], Y[1], Z[1], X[2], Y[2], Z[2]]);
-      body = [...mad(this.pos, flat.forward, -0.06), cam.yaw, 0, 0, 0, 1];
+      body = [...mad(this.pos, flat.forward, -0.06), cam.yaw, 0, 0, 0, 1, 0, 0];
       const feet = this.pos;
       const back = mad(feet, flat.forward, -0.1);
       shadows.push([back[0], feet[1], back[2], 1.42, 0.2], [back[0], feet[1] + 1.45, back[2], 0.26, 0.1], [back[0], feet[1] + 1.71, back[2], 0.03, 0.17], [back[0], feet[1] + 1.72, back[2], 0.17, 0.1]);
@@ -893,7 +893,7 @@ export class Game {
     if ((this.count >= 6 || this.phase === 'outro') && !this.away) {
       const c = pathAt(PIER.end);
       if (this.phase === 'cross') c.p = mad(mad(c.p, c.right, -1.35 * smooth(0.4, 3.4, this.clock)), c.forward, 0.3); // out of your way
-      const fl = carry(c.p, this.keeper.yaw, 0, this.keeper.lit * 1.2, 0, this.keeper.lit < 0.02);
+      const fl = carry(c.p, this.keeper.yaw, 0, this.keeper.lit * 1.2, 0, this.keeper.lit < 0.02, objects, glows, 1, 2, 1);
       if (this.keeper.lit > 0.02) lampLights.unshift({ d: 0, light: [...fl, 5 * this.keeper.lit] });
       if (dist(c.p, cam.pos) < 25) shadows.push([...c.p, 1.5, 0.17]);
     }
@@ -902,20 +902,22 @@ export class Game {
     const o = this.other;
     if (o.p && o.light > 0.02) {
       const k = o.light * (1.1 + 1.6 * this.raise) * this.flicker;
-      glows.push([...carry(o.p, o.yaw, o.phase + 0.001, k), 7, 0.75 * k * light, 0, 0, 0]);
+      glows.push([...carry(o.p, o.yaw, o.phase + 0.001, k, 0, false, objects, glows, 1, 1, this.raise), 7, 0.75 * k * light, 0, 0, 0]);
     }
 
-    for (const w of this.watchers) {
+    for (const [i, w] of this.watchers.entries()) {
       if (w.shown < 0.02 || w.ash >= 1) continue;
       const d = dist(w.p, cam.pos);
       if (d > 300) continue;
-      objects.watcher.push([...w.p, w.yaw, Math.max(w.ash, w.shown < 0.98 ? 1 - w.shown : 0), 0, ghost * 0.55, 1]);
+      // Those in the nave look at the drop, until they have turned.
+      const look = w.group === 'nave' ? 1 - smooth(0.6, 1.5, Math.abs(angleDiff(Math.atan2(cam.pos[0] - w.p[0], cam.pos[2] - w.p[2]), w.yaw))) : 1;
+      objects.watcher.push([...w.p, w.yaw, Math.max(w.ash, w.shown < 0.98 ? 1 - w.shown : 0), 0, ghost * 0.55, 1, i * 5 + 1, look]);
       if (d < 7) shadows.push([...w.p, 1.5, 0.16]);
     }
     const f = this.follower;
     if (f.on && f.ash < 1 && this.curios.dark.beside.k < 0.05) {
       const c = pathAt(f.s);
-      objects.watcher.push([...c.p, c.yaw, f.ash, 0, ghost * 0.55, 1]);
+      objects.watcher.push([...c.p, c.yaw, f.ash, 0, ghost * 0.55, 1, 4, 1]);
       if (this.s - f.s < 14) shadows.push([...c.p, 1.5, 0.16]);
     }
     if (dist(cam.pos, onPath(PIER.hat, 0.7)) < 60) objects.hat.push([...onPath(PIER.hat, 0.7, 0.2), 0.7, 0, 0, 0, 1]);

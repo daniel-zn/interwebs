@@ -134,6 +134,7 @@ async function phone() {
   await touch('touchStart', [3, ...at]);
   await pass(1.5);
   check((await get('g.raise')) > 0.5, 'phone: holding it raises it');
+  await page.waitForTimeout(400); // a tap and a hold are told apart by the real clock, not by the game's
   await touch('touchEnd');
   check(!(await get('g.out')), 'phone: without putting it out');
   await pass(1.5);

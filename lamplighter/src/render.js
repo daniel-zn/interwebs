@@ -1,8 +1,8 @@
 // Draws one frame from a plain description of the scene (see `frame` in game.js).
 import { buffer, compilePrograms, depthCube, depthTarget, pickFormat, sceneTarget, target, texture, vertexArray } from './gl.js';
-import {
-  bayMesh, figureModel, flowerMesh, furMesh, handModel, hatModel, lampModel, lanternModel, noisePixels, LAMP_HOOK,
-} from './meshes.js';
+import { bayMesh, flowerMesh, furMesh, noisePixels } from './meshes.js';
+import { CORNER, finer, fromFloats, layers, loadPack, stuffPixels } from './models.js';
+import { ROLES, cast } from './people.js';
 import * as props from './props.js';
 import { cameraBasis, clamp, cross, dot, identity, mad, mat4mul, perspective, rng, viewFrom } from './math.js';
 import { SOURCES } from './shaders.js';
@@ -13,6 +13,8 @@ const IDENTITY3 = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 const MAX_OBJECTS = 200;
 const MAX_CASTERS = 700;
 const MAX_GLOWS = 1000;
+/** How a glow is laid out in depth: how much nearer, in sizes, and what share of it. */
+const ONE = [[0, 1]], SHEETS = [[-0.42, 0.06], [-0.28, 0.12], [-0.14, 0.19], [0, 0.26], [0.14, 0.19], [0.28, 0.12], [0.42, 0.06]];
 
 /** Where each level's blades grow in and shrink away; one fades as the next takes over. */
 const FUR_RANGES = [[-2, -1, 44, 54], [38, 56, 140, 175], [120, 175, 420, 620], [-2, -1, 900, 1000]];
@@ -24,9 +26,9 @@ const NO_SHADE = new Set(['lantern', 'hanging', 'whale', 'bones', 'beyond', 'hou
 /** How much to draw. `pixels` caps the render size, in millions; `shade` is the size of the lantern's shadow
     maps, and `beams` how finely its light in the fog is worked out: steps along each ray, and how small a picture. */
 const TIERS = {
-  low: { pixels: 0.35, samples: 0, grass: 0.35, fur: 0.35, dust: 0.5, bloom: 5, flowers: 60, inset: 420, shade: 0, beams: null },
-  medium: { pixels: 1.5, samples: 2, grass: 0.6, fur: 0.6, dust: 0.8, bloom: 5, flowers: 130, inset: 720, shade: 256, blades: 0, beams: [8, 3] },
-  high: { pixels: 3.2, samples: 4, grass: 1, fur: 1, dust: 1, bloom: 6, flowers: 260, inset: 1280, shade: 768, blades: 15000, beams: [14, 2] },
+  low: { coarse: 2.2, pixels: 0.35, samples: 0, grass: 0.35, fur: 0.35, dust: 0.5, bloom: 5, flowers: 60, inset: 420, shade: 0, beams: null },
+  medium: { coarse: 1.4, pixels: 1.5, samples: 2, grass: 0.6, fur: 0.6, dust: 0.8, bloom: 5, flowers: 130, inset: 720, shade: 256, blades: 0, beams: [8, 3] },
+  high: { coarse: 1, pixels: 3.2, samples: 4, grass: 1, fur: 1, dust: 1, bloom: 6, flowers: 260, inset: 1280, shade: 768, blades: 15000, beams: [14, 2] },
 };
 
 export function guessTier(gl) {
@@ -37,8 +39,30 @@ export function guessTier(gl) {
   return 'high';
 }
 
+/** The files that hold the models, and the relief of skin (see tools/models). What makes the difference close to
+    comes in once the walk can begin. */
+/** How each animal moves, and how far off it can lose detail. */
+const ANIMALS = { cat: [6, [2.2, 8]], crow: [0, [1.8, 8]], crowFlying: [1, [2.2, 9]], fish: [2, [1.4, 6]], whale: [4, [24, 80]], bones: [4, [26, 90]] };
+/** The same for everything else that was made and left there. Motion 3 turns, 5 breathes. */
+const THINGS = {
+  lamp: [0, [5, 18]], hanging: [3, [15.8, 26]], stone: [0, [2.4, 9]], stake: [0, [3, 12]], hatted: [0, [2.6, 10]], hat: [0, [2, 8]], coats: [0, [3.2, 11]],
+  easel: [0, [2.6, 10]], brush: [0, [2]], mirror: [0, [3, 11]], clock: [0, [3, 11]], clockHand: [3, [3]], pendulum: [3, [3]], phone: [0, [2.2, 8]], receiver: [3, [2.2]],
+  table: [0, [4.5, 16]], chair: [0, [2.8, 10]], bed: [0, [3.4, 12]], sleeper: [5, [3.4, 12]], frame: [0, [3.5, 12]], leaf: [0, [3, 11]],
+  balloon: [3, [3.5, 14]], boat: [0, [5, 18]], oar: [3, [4, 16]],
+};
+const PACKS = ['hand', 'lantern', 'people', 'animals', 'things'], FINE = ['people', 'animals', 'things'];
+const file = (name) => new URL(`../models/${name}`, import.meta.url).href;
+async function picture(url) {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  return img;
+}
+
 export async function createRenderer(gl, canvas, world, tierName) {
   const building = compilePrograms(gl, SOURCES);
+  const fetching = Promise.all([picture(file('skin.webp')), ...PACKS.map((name) => loadPack(file(`${name}.bin`)))]);
+  fetching.catch(() => {}); // told when it is waited for
   let tier = TIERS[tierName] || TIERS[guessTier(gl)];
   const fmt = pickFormat(gl);
 
@@ -87,12 +111,19 @@ export async function createRenderer(gl, canvas, world, tierName) {
     { count: 20000, length: 128, inner: 17.5, scale: 2.7 },
   ].map((r) => ({ ...r, vao: vertexArray(gl, [{ buffer: buffer(gl, scatter(r.count)), sizes: [4], first: 0, divisor: 1 }]) }));
 
-  const flower = flowerMesh();
+  // Lilies: every petal and stamen for the nearest, a simpler sort further off.
   const flowerBuf = dynamic(TIERS.high.flowers * 4);
-  const flowerVao = vertexArray(gl, [
-    { buffer: buffer(gl, flower.vertices), sizes: [3, 3, 2], first: 0 },
-    { buffer: flowerBuf, sizes: [4], first: 3, divisor: 1 },
-  ]);
+  const [lily, plainLily] = [true, false].map((fine) => {
+    const { vertices, count } = flowerMesh(fine);
+    return { count, vao: vertexArray(gl, [{ buffer: buffer(gl, vertices), sizes: [3, 3, 2], first: 0 }, { buffer: flowerBuf, sizes: [4], first: 3, divisor: 1 }]) };
+  });
+  const drawLilies = (kind, from, n) => {
+    if (n <= 0) return;
+    gl.bindVertexArray(kind.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, flowerBuf);
+    gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, from * 16);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, kind.count, n);
+  };
   // Lilies grow in drifts along both edges, sparse at first and thick near the end.
   const flowers = [];
   for (let s = 20; s < PATH_END - 1; s += 0.5) {
@@ -106,36 +137,46 @@ export async function createRenderer(gl, canvas, world, tierName) {
 
   const models = {};
   const casters = dynamic(MAX_CASTERS * 8);
-  const object = (name, model, motion = 0) => {
-    const inst = dynamic(MAX_OBJECTS * 8), mesh = model.done(), sizes = [3, 3, 1];
-    const vb = buffer(gl, mesh.vertices), ib = buffer(gl, mesh.indices, gl.STATIC_DRAW, gl.ELEMENT_ARRAY_BUFFER);
-    const vao = (from) => vertexArray(gl, [{ buffer: vb, sizes, first: 0 }, { buffer: from, sizes: [4, 4], first: 3, divisor: 1 }], ib);
-    let reach = 0;
-    for (let i = 0; i < mesh.vertices.length; i += 7) reach = Math.max(reach, Math.hypot(mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2]));
-    models[name] = { vao: vao(inst), shade: NO_SHADE.has(name) ? null : vao(casters), reach, count: mesh.indices.length, type: gl.UNSIGNED_INT, inst, motion };
+  /** Takes a model in: all its levels of detail, finest first. `far` is where each gives way to the next. */
+  const object = (name, model, motion = 0, { far = [], soul = 0 } = {}) => {
+    const was = models[name], inst = was?.inst ?? dynamic(MAX_OBJECTS * 8);
+    const layout = [[0, 4, gl.SHORT], [1, 4, gl.INT_2_10_10_10_REV], [2, 4, gl.UNSIGNED_BYTE], [5, 4, gl.BYTE], [6, 2, gl.SHORT]];
+    const levels = layers(model).map((l) => {
+      const vb = buffer(gl, l.data), ib = buffer(gl, l.index, gl.STATIC_DRAW, gl.ELEMENT_ARRAY_BUFFER);
+      const vao = (from) => vertexArray(gl, [{ buffer: vb, parts: layout, stride: CORNER }, { buffer: from, sizes: [4, 4], first: 3, divisor: 1 }], ib);
+      const own = { vao: vao(inst), shade: NO_SHADE.has(name) ? null : vao(casters), count: l.index.length, solid: l.solid ?? l.index.length, type: l.index instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
+      own.free = () => {
+        [own.vao, own.shade].forEach((v) => v && gl.deleteVertexArray(v));
+        [vb, ib].forEach((b) => gl.deleteBuffer(b));
+      };
+      return own;
+    });
+    const { mid, half } = model;
+    was?.levels.forEach((l) => l.free());
+    models[name] = {
+      levels, inst, far, head: model.head, seat: model.seat, redo: (fine) => object(name, finer(model, fine), motion, { far, soul }), reach: Math.hypot(...mid.map((v) => Math.abs(v) + half)),
+      set: { uMotion: motion, uBox: [...mid, half], uJoint: model.joint ?? [0, 0, 0, 0], uSoul: soul },
+    };
   };
-  const lamp = lampModel();
-  object('lamp', lamp.add(lanternModel(false), 1.55, [0, LAMP_HOOK[1], LAMP_HOOK[2]]));
-  object('lantern', lanternModel(true));
-  object('walker', figureModel(true, 0.027));
-  await pause();
-  object('watcher', figureModel(false, 0.032));
-  object('hat', hatModel(0.012));
-  await pause();
-  object('hand', handModel(0.0024));
-  await pause();
-  for (const [name, make, motion] of [
-    ['stone', props.stoneModel], ['easel', props.easelModel], ['brush', props.brushModel], ['coats', props.coatStandModel], ['mirror', props.mirrorModel],
-    ['clock', props.clockModel], ['clockHand', props.clockHandModel, 3], ['pendulum', props.pendulumModel, 3],
-    ['phone', props.phoneModel], ['receiver', props.receiverModel, 3], ['table', props.tableModel], ['chair', props.chairModel], ['seated', props.seatedModel],
-    ['bed', props.bedModel], ['sleeper', props.sleeperModel, 5], ['frame', props.doorFrameModel], ['leaf', props.doorLeafModel], ['beyond', props.beyondModel],
-    ['balloon', props.balloonModel, 3], ['stake', () => props.stakeModel(false)], ['hatted', () => props.stakeModel(true)], ['hanging', props.hangingModel, 3],
-    ['boat', props.boatModel], ['oar', props.oarModel, 3], ['cat', props.catModel], ['crow', props.crowModel], ['crowFlying', props.crowFlyingModel, 1],
-    ['fish', props.fishModel, 2], ['whale', props.whaleModel, 4], ['bones', props.bonesModel, 4], ['house', props.houseModel],
-  ]) {
-    object(name, make(), motion);
+  const made = (name, model, motion) => object(name, fromFloats(model.done()), motion);
+  const [skin, ...packs] = await fetching;
+  const pack = Object.assign({}, ...packs);
+  object('lantern', pack.lantern, 0, { far: [3.5] });
+  for (const [name, m] of Object.entries(pack)) {
+    if (/^head/.test(name)) object(name, m, 6, { far: [2.6, 7, 20], soul: 1 });
+    else if (ANIMALS[name] ?? THINGS[name]) {
+      const [motion, far] = ANIMALS[name] ?? THINGS[name];
+      object(name, m, motion, { far });
+    }
+    else if (Object.values(ROLES).some(([kind]) => name.startsWith(kind))) object(name, m, 0, { far: [3.4, 10, 28], soul: 1 });
+    else continue;
     await pause();
   }
+  object('hand', pack.hand);
+  await pause();
+  made('beyond', props.beyondModel());
+  made('house', props.houseModel());
+  await pause();
   const standing = Object.keys(models).filter((name) => name !== 'hand');
 
   const dustCount = 6000;
@@ -151,11 +192,19 @@ export async function createRenderer(gl, canvas, world, tierName) {
   const noise = texture(gl, 256, 256, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, noisePixels(256, 9), { wrap: gl.REPEAT, mips: true });
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  const sharp = (t) => {
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    return t;
+  };
+  const stuffTex = sharp(texture(gl, 512, 512, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, stuffPixels(512, noisePixels(256, 9)), { wrap: gl.REPEAT, mips: true }));
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); // the picture is one byte to a dot
+  const skinTex = sharp(texture(gl, skin.naturalWidth, skin.naturalHeight, gl.R8, gl.RED, gl.UNSIGNED_BYTE, skin, { mips: true }));
   const emptyVao = gl.createVertexArray();
   const programs = await building.finish();
 
   // ---------------------------------------------------------------- size and quality
-  let scene, resolved, depth, beams, chain = [], width = 0, height = 0, scale = 1, sampled = false;
+  let drawn = 0, scene, resolved, depth, beams, chain = [], width = 0, height = 0, scale = 1, sampled = false;
   function resize(force) {
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const cw = Math.max(1, canvas.clientWidth), ch = Math.max(1, canvas.clientHeight);
@@ -207,19 +256,19 @@ export async function createRenderer(gl, canvas, world, tierName) {
     const cube = cubeOf(tier.shade);
     if (!cube.ok) return null;
     const from = f.lights[0], { near: n, far } = SHADE;
-    const items = Object.entries({ ...f.objects, watcher: [...(f.objects.watcher ?? []), ...(f.body ? [f.body] : [])] });
+    const items = [...Object.entries(f.objects), ...Object.entries(f.body ?? {})];
     const draws = FACES.map(() => []);
     let used = 0;
     FACES.forEach(([d], face) => {
       const axis = d.findIndex((v) => v), side = d[axis];
       for (const [name, list] of items) {
         const m = models[name], first = used;
-        if (!m?.shade) continue;
+        if (!m?.levels[0].shade) continue;
         for (const o of list) {
           if (used >= MAX_CASTERS) break;
           const r = m.reach * o[7], c = [o[0] - from[0], o[1] - from[1], o[2] - from[2]], ahead = c[axis] * side;
           // Ghosts, and people who are mostly ash, cast none.
-          if (o[4] > 0.5 || (o[6] > 0 && m === models.watcher) || Math.hypot(...c) - r > 13 || ahead < -r) continue;
+          if (o[4] > 0.5 || (o[6] > 0 && m.set.uSoul) || Math.hypot(...c) - r > 13 || ahead < -r) continue;
           if (c.some((v, k) => k !== axis && Math.abs(v) - ahead > r * 1.45)) continue;
           casting.set(o, used++ * 8);
         }
@@ -238,20 +287,20 @@ export async function createRenderer(gl, canvas, world, tierName) {
       gl.clear(gl.DEPTH_BUFFER_BIT);
       const vp = mat4mul(lens, viewFrom(from, cross(d, up), up, d.map((v) => -v)));
       if (draws[face].length) {
-        programs.meshShade.use({ uVP: vp, uModel: identity(), uTime: f.time });
+        programs.meshShade.use({ uVP: vp, uModel: identity(), uTime: f.time, uCam: from.slice(0, 3), uPixel: 0 });
         for (const [m, first, count] of draws[face]) {
-          programs.meshShade.set({ uMotion: m.motion });
-          gl.bindVertexArray(m.shade);
+          const l = m.levels[Math.min(1, m.levels.length - 1)];
+          programs.meshShade.set(m.set);
+          gl.bindVertexArray(l.shade);
           gl.bindBuffer(gl.ARRAY_BUFFER, casters);
           gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 32, first * 32);
           gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 32, first * 32 + 16);
-          gl.drawElementsInstanced(gl.TRIANGLES, m.count, m.type, 0, count);
+          gl.drawElementsInstanced(gl.TRIANGLES, l.solid, l.type, 0, count); // hair is too thin to cast a shadow you could see
         }
       }
       if (path && face !== 2) {
         programs.flowerShade.use(path.common, path.sets, { uVP: vp, uBloom: 1 });
-        gl.bindVertexArray(flowerVao);
-        if (path.close) gl.drawArraysInstanced(gl.TRIANGLES, 0, flower.count, path.close);
+        drawLilies(plainLily, 0, path.close);
         if (tier.blades) {
           // Every few blades of grass, broader than they are, lying across the light.
           programs.grassShade.use(path.common, path.sets, { uVP: vp, uCam: from.slice(0, 3), uFoot: f.foot, uSea: f.sea, uRing: [rings[0].length, 0, 2.6, f.eyeS] });
@@ -351,15 +400,32 @@ export async function createRenderer(gl, canvas, world, tierName) {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  function drawObjects(name, items, extra) {
+  function drawObjects(name, items, from, extra) {
     if (!items.length) return;
-    const m = models[name];
-    const n = Math.min(items.length, MAX_OBJECTS);
-    for (let i = 0; i < n; i++) objects.set(items[i], i * 8);
-    upload(m.inst, objects, n * 8);
-    programs.mesh.set({ uMotion: m.motion, ...extra });
-    gl.bindVertexArray(m.vao);
-    gl.drawElementsInstanced(gl.TRIANGLES, m.count, m.type, 0, n);
+    const m = models[name], n = Math.min(items.length, MAX_OBJECTS), last = m.levels.length - 1;
+    // Until the finest level has come, the distances for it say nothing.
+    const far = m.far.slice(Math.max(0, m.far.length - last));
+    // The nearer, the finer; and nothing for what is behind you.
+    const which = (o) => {
+      if (!from) return 0;
+      const v = [o[0] - from.eye[0], o[1] - from.eye[1], o[2] - from.eye[2]], r = m.reach * o[7] + 0.6, ahead = dot(v, from.forward);
+      if (ahead < -r || Math.abs(dot(v, from.right)) > (ahead + r) * from.wide + r * 1.5) return -1;
+      const d = Math.hypot(...v) * tier.coarse * from.zoom;
+      let k = 0;
+      while (k < last && d > (far[k] ?? 1e9)) k++;
+      return k;
+    };
+    const of = items.slice(0, n).map(which);
+    m.levels.forEach((l, k) => {
+      let used = 0;
+      for (let i = 0; i < n; i++) if (of[i] === k) objects.set(items[i].slice(0, 8), used++ * 8);
+      if (!used) return;
+      upload(m.inst, objects, used * 8);
+      programs.mesh.set({ ...m.set, ...extra });
+      gl.bindVertexArray(l.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, l.count, l.type, 0, used);
+      drawn += (l.count / 3) * used;
+    });
   }
 
   /** The bays of the path around you, for what grows on them. */
@@ -379,6 +445,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
     some.sort((a, b) => Math.abs(a[0] - f.eyeS) - Math.abs(b[0] - f.eyeS)).forEach((o, i) => flowerList.set(o, i * 4));
     if (some.length) upload(flowerBuf, flowerList, some.length * 4);
     lilies.close = some.filter((o) => Math.abs(o[0] - f.eyeS) < 6).length;
+    lilies.near = some.filter((o) => Math.abs(o[0] - f.eyeS) < (tier.samples ? 3.5 : 0)).length;
     return some.length;
   }
 
@@ -420,7 +487,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
       uVP: vp, uCam: eye, uTime: f.time, uL: lights, uPale: f.pale, uSea: f.sea,
       uFog: [f.fog.dist, f.fog.power, f.fog.y, f.fog.low], uSky: [f.sky.bright, f.sky.from, f.sky.to, f.sky.beacon], uBeacon: f.sky.dir,
       uPulse: [...f.pulse.p, f.pulse.r], uPulseK: f.pulse.k, uHalo: cube && beams && f.held ? [0, f.halo[1], f.halo[2]] : f.halo, uOcc: occ, uOccR: occR,
-      uPixel: (2 * tanY) / height, uNoise: 0,
+      uPixel: (2 * tanY) / height, uNoise: 0, uSkin: 4, uStuff: 5,
       uDark: f.dark, uMoon: f.moon, uLids: f.lids,
       uShade: 3, uShadeK: [cube ? 1 : 0, SHADE.near, SHADE.far, cube ? 2 / cube.size : 0], uCage: f.cage ?? IDENTITY3,
       uLegA: f.legsA, uLegB: f.legsB,
@@ -438,6 +505,10 @@ export async function createRenderer(gl, canvas, world, tierName) {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, (cube ?? bare).tex);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, skinTex);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, stuffTex);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, noise);
 
@@ -480,8 +551,9 @@ export async function createRenderer(gl, canvas, world, tierName) {
       const n = lilies(f);
       if (n) {
         programs.flower.use(common, path, { uBloom: 1 });
-        gl.bindVertexArray(flowerVao);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, flower.count, n);
+        const near = Math.min(n, lilies.near);
+        drawLilies(lily, 0, near);
+        drawLilies(plainLily, near, n - near);
       }
     }
 
@@ -493,8 +565,8 @@ export async function createRenderer(gl, canvas, world, tierName) {
     const veil = f.dark > 0 && sampled;
     if (veil) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     programs.mesh.use(common, { uView: 2, uShown: shown, uPicture: props.PICTURE, uSize: [width, height], uVeil: veil ? 1 : 0 });
-    const still = { uModel: identity(), uHeld: 0 };
-    for (const name of standing) drawObjects(name, f.objects[name] ?? [], still);
+    const still = { uModel: identity(), uHeld: 0 }, from = { eye, forward: basis.forward, right: basis.right, wide: tanY * aspect, zoom: Math.max(0.05, Math.min(1.4, zoom)) };
+    for (const name of standing) drawObjects(name, f.objects[name] ?? [], from, still);
     if (veil) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
 
     if (!mirror) sky();
@@ -524,9 +596,21 @@ export async function createRenderer(gl, canvas, world, tierName) {
     }
     gl.blendFunc(gl.ONE, gl.ONE);
     const glow = (items) => {
-      const n = Math.min(items.length, MAX_GLOWS);
+      let n = 0;
+      for (const g of items) {
+        const near = Math.hypot(g[0] - f.cam.pos[0], g[1] - f.cam.pos[1], g[2] - f.cam.pos[2]);
+        // A wide glow is a ball of lit fog. As one flat sheet it would be cut off sharply by whatever stands in it, so
+        // close to it is laid out in depth.
+        const sheets = g[3] > 0.8 && g[5] < 0.5 && near < 40 ? SHEETS : ONE;
+        for (const [off, part] of sheets) {
+          if (n >= MAX_GLOWS) break;
+          glows.set(g, n * 8);
+          glows[n * 8 + 4] = g[4] * part;
+          glows[n * 8 + 7] = Math.min(off * g[3], near * 0.8);
+          n++;
+        }
+      }
       if (!n) return;
-      for (let i = 0; i < n; i++) glows.set(items[i], i * 8);
       upload(glowBuf, glows, n * 8);
       programs.glow.use(common, { uWave: f.wave });
       gl.bindVertexArray(glowVao);
@@ -561,8 +645,8 @@ export async function createRenderer(gl, canvas, world, tierName) {
       gl.disable(gl.BLEND);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       programs.mesh.use(common);
-      drawObjects('hand', [[0, 0, 0, 0, 0, 0, 0, 1]], { uModel: f.held.hand, uHeld: 1 });
-      drawObjects('lantern', [[0, 0, 0, 0, 0, 0, f.held.glow, 1]], { uModel: f.held.lantern, uHeld: 1 });
+      drawObjects('hand', [[0, 0, 0, 0, 0, 0, 0, 1]], null, { uModel: f.held.hand, uHeld: 1 });
+      drawObjects('lantern', [[0, 0, 0, 0, 0, 0, f.held.glow, 1]], null, { uModel: f.held.lantern, uHeld: 1 });
       gl.enable(gl.BLEND);
       gl.depthMask(false);
       glow(f.held.glows);
@@ -580,6 +664,8 @@ export async function createRenderer(gl, canvas, world, tierName) {
 
   function render(f) {
     resize();
+    f = { ...f, objects: cast(f.objects, models), body: f.body && cast({ watcher: [f.body] }, models) };
+    if (f.inset?.objects) f.inset = { ...f.inset, objects: cast(f.inset.objects, models) };
     if (f.inset) {
       const { kind, mirror } = f.inset, k = Math.min(1, tier.inset / width);
       const [w, h] = mirror ? [Math.round(width * k), Math.round(height * k)] : [Math.min(768, tier.inset), Math.min(768, tier.inset) * 9 / 16];
@@ -630,8 +716,21 @@ export async function createRenderer(gl, canvas, world, tierName) {
     });
   }
 
+  /** Fetches the finest detail, and puts it in place a little at a time. */
+  const detail = (async () => {
+    if (tier === TIERS.low) return;
+    for (const name of FINE) {
+      const more = await loadPack(file(`${name}-fine.bin`));
+      for (const [k, fine] of Object.entries(more)) {
+        models[k].redo(fine);
+        await new Promise((ok) => setTimeout(ok, 30));
+      }
+    }
+  })();
+  detail.catch((e) => console.warn('The finest detail did not come:', e)); // the walk goes on without it
+
   return {
-    render, adapt,
+    render, adapt, detail,
     get size() { return [width, height]; },
     get stats() { return { width, height, scale, tier: Object.keys(TIERS).find((k) => TIERS[k] === tier), bays: [...counts], furry: [...furry] }; },
   };
