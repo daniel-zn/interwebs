@@ -106,16 +106,16 @@ function show(it) {
 // ------------------------------------------------------------------ people
 const crowd = [], who = new Float32Array(PEOPLE * 8);
 const rnd = (a, b) => a + Math.random() * (b - a);
-/** As many as there's room for on each ledge: some going by, some stopped to look up. */
+/** As many as there's room for on each ledge (z is how far out on it): some going by, some stopped to look up. */
 function gather() {
   if (crowd.across === vw) return;
   crowd.length = 0;
   crowd.across = vw;
   for (const it of places) {
-    const walking = clamp(Math.round(vw / 230), 3, 8), still = clamp(Math.round(vw / 330), 1, 5), far = deep[1] - 6;
-    for (let k = 0; k < walking; k++) crowd.push({ it, x: ((k + Math.random() * 0.8) / walking) * vw, z: far * mix(0.03, 0.9, Math.random() ** 1.7), way: Math.random() < 0.5 ? -1 : 1, pace: rnd(0.85, 1.2), step: Math.random(), row: k % WALKS, h: rnd(0.93, 1.06) });
+    const walking = clamp(Math.round(vw / 230), 3, 8), still = clamp(Math.round(vw / 330), 1, 5);
+    for (let k = 0; k < walking; k++) crowd.push({ it, x: ((k + Math.random() * 0.8) / walking) * vw, z: mix(0.03, 0.9, Math.random() ** 1.7), way: Math.random() < 0.5 ? -1 : 1, pace: rnd(0.85, 1.2), step: Math.random(), row: k % WALKS, h: rnd(0.93, 1.06) });
     const first = Math.floor(Math.random() * FRAMES);
-    for (let k = 0; k < still; k++) crowd.push({ it, x: mix(it.box[0], it.box[2], (k + rnd(0.2, 0.8)) / still), z: far * rnd(0.05, 0.42), way: 1, row: STILL, frame: (first + k * 3) % FRAMES, h: rnd(0.95, 1.05) });
+    for (let k = 0; k < still; k++) crowd.push({ it, x: mix(it.box[0], it.box[2], (k + rnd(0.2, 0.8)) / still), z: rnd(0.05, 0.42), way: 1, row: STILL, frame: (first + k * 3) % FRAMES, h: rnd(0.95, 1.05) });
   }
 }
 function walk(dt) {
@@ -130,8 +130,9 @@ function walk(dt) {
 /** Lay out who's in view, furthest first. */
 function line(shown) {
   let n = 0;
+  const far = deep[1] - 6;
   for (const p of crowd.filter((q) => shown.includes(q.it)).sort((a, b) => a.z - b.z).slice(0, PEOPLE)) {
-    who.set([p.x, p.z, tall * p.h, p.way, p.row, p.frame ?? Math.floor(p.step * FRAMES), shown.indexOf(p.it), 0], n++ * 8);
+    who.set([p.x, p.z * far, tall * p.h, p.way, p.row, p.frame ?? Math.floor(p.step * FRAMES), shown.indexOf(p.it), 0], n++ * 8);
   }
   return n;
 }
@@ -165,7 +166,7 @@ for (const it of places) {
 addEventListener('pageshow', () => {
   launching = null;
   document.body.classList.remove('launching');
-  dirty = true;
+  rebuild(); // the window may have changed shape since
 });
 addEventListener('pointermove', (e) => {
   if (e.pointerType !== 'mouse' || reduced.matches) return;
@@ -209,10 +210,11 @@ function burn(dt) {
   }
   return busy;
 }
-const sky = { t: 9, power: 0, next: 24000, last: -9 };
+const sky = { t: 9, power: 0, next: 24000, last: -Infinity };
 function lightning(power) {
-  if (time - sky.last < 4) return; // never strobing
-  [sky.t, sky.power, sky.last] = [0, power, time];
+  const now = performance.now();
+  if (now - sky.last < 4000) return; // never strobing
+  [sky.t, sky.power, sky.last] = [0, power, now];
   root.dataset.struck = 'sky';
   thunder();
   awake = dirty = true;
@@ -282,7 +284,7 @@ function changeChannel(at, dt) {
     const k = (reel.k + 1) % reel.list.length, img = Object.assign(new Image(), { src: reel.list[k] });
     reel.loading = true;
     img.decode().then(() => {
-      if (!night) return;
+      if (!night) return void (reel.next = 0); // it can try again when there's something to draw on
       night.cover(reel.spare, img, it.ratio, k ? 0.28 : 1);
       [reel.k, reel.shown, reel.t, dirty] = [k, k ? img : null, 0, true];
       reel.names.forEach((el, i) => el.classList.toggle('on', i === k - 1));
@@ -303,7 +305,7 @@ function changeChannel(at, dt) {
 /** Pick the place after this one, or before it. */
 function move(step) {
   if (!places.length) return false;
-  const here = places.findIndex((t) => t.el === document.activeElement), middle = (t) => { const b = t.el.getBoundingClientRect(); return Math.abs(b.top + b.height / 2 - vh / 2); };
+  const here = places.findIndex((t) => t.el === document.activeElement), middle = (t) => { const b = t.el.getBoundingClientRect(); return Math.abs(b.top + b.height / 2 - innerHeight / 2); };
   const it = here < 0 ? places.reduce((a, b) => (middle(b) < middle(a) ? b : a)) : places[here + step];
   if (!it) return false;
   it.el.focus({ preventScroll: true });
@@ -477,6 +479,7 @@ start();
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
   night = null;
+  if (launching && !launching.gone) location.href = launching.it.el.href; // nothing to fly into: just go
   starting++;
   root.classList.remove('drawn');
 });

@@ -3,6 +3,8 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const ROOT = join(import.meta.dirname, '..');
+/** The arcade's words on the landing page name every game, up to this many; past it, one fewer than this and how many more. */
+export const NAMED = 12;
 export const COVER_NAMES = ['cover.png', 'cover.webp', 'cover.jpg', 'cover.gif', 'cover.svg'];
 
 export async function exists(path) {

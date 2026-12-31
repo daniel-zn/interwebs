@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
-import { ROOT, findMounts, findProjects } from './lib.mjs';
+import { NAMED, ROOT, findMounts, findProjects } from './lib.mjs';
 import { serveDist } from './serve.mjs';
 import worker from '../worker.js';
 
@@ -140,8 +140,8 @@ const colourAt = async (page, x, y, size = 1) => {
   check(places.every((d) => d.name && d.line) && places.some((d) => d.name === 'Check & Loose' && d.line === 'An experience.'), 'landing: every place has its name and what it is on show, without pointing at it', places.map((d) => `${d.name}: ${d.line}`).join(' | '));
   const menu = await page.$$eval('.place-list a', (els) => els.map((a) => a.getAttribute('href')));
   check(menu.join() === places.map((d) => d.href).join(), 'landing: and they’re all listed at the top');
-  const names = await Promise.all(listed.filter((p) => p.kind === 'Game').map((p) => p.title));
-  check(names.every((n) => places[0].line.includes(n)), 'landing: the arcade’s words name its games');
+  const names = [...listed.filter((p) => p.kind === 'Game').map((p) => p.title), 'Check Placeholder'], told = names.filter((n) => places[0].line.includes(n)).length;
+  check(names.length > NAMED ? told === NAMED - 1 && places[0].line.includes(`and ${names.length - told} more`) : told === names.length, 'landing: the arcade’s words name its games', `${told} of ${names.length}`);
   check((await page.getAttribute('h1', 'aria-label')) === 'interwebs', 'landing: says where you are');
   check(await page.waitForFunction(() => [...document.querySelectorAll('.place')].every((a) => a.dataset.on), null, { timeout: 8000 }).then(() => true, () => false), 'landing: every place has its picture');
   if (SHOTS) {
@@ -279,6 +279,115 @@ const landingFlat = async (browser) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/landing-flat.png` });
   await Promise.all([page.waitForURL('**/arcade/'), page.click('.place[data-id="arcade"]')]);
   check(true, 'landing: and its links work');
+  await page.goto(base + '/');
+  await page.evaluate(() => document.querySelectorAll('.place')[1].scrollIntoView({ block: 'end', behavior: 'instant' }));
+  await page.keyboard.press('ArrowRight');
+  check(await page.evaluate(() => document.activeElement === document.querySelectorAll('.place')[1]), 'landing: and the arrow keys pick the place on screen');
+  await page.close();
+};
+/** What it sounds like: silence until each sound's moment, and none from a tab that's out of sight. */
+const landingSound = async (browser) => {
+  const page = await browser.newPage({ viewport: { width: 820, height: 540 } });
+  watch(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' } });
+    window.volumes = [];
+    const real = AudioContext.prototype.createGain;
+    AudioContext.prototype.createGain = function () { const gain = real.call(this); window.heard = this; window.volumes.push(gain.gain); return gain; };
+  });
+  await page.goto(base + '/');
+  await drawn(page);
+  await page.click('#sound');
+  check(await page.evaluate(() => navigator.audioSession.type) === 'playback', 'landing: sounds on an iPhone with its silent switch on');
+  await page.waitForFunction(() => window.heard.state === 'running');
+  const loud = await page.evaluate(async () => {
+    const before = window.volumes.length, at = window.heard.currentTime, heard = [0, 0];
+    const wall = { bubbles: true, clientX: 12, clientY: 500, pointerType: 'mouse', button: 0 };
+    document.querySelector('.stage').dispatchEvent(new PointerEvent('pointerdown', wall));
+    while (window.heard.currentTime < at + 1.4) {
+      await new Promise((ok) => setTimeout(ok, 20));
+      const t = window.heard.currentTime - at, v = window.volumes[before]?.value ?? 0;
+      if (t < 0.6) heard[0] = Math.max(heard[0], v);
+      else heard[1] = Math.max(heard[1], v);
+    }
+    return heard;
+  });
+  check(loud[0] === 0 && loud[1] > 0.3, 'landing: thunder comes a moment after the lightning', loud.map((v) => v.toFixed(2)).join(' then '));
+  const hide = (hidden) => page.evaluate((h) => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
+  const becomes = (state) => page.waitForFunction((s) => window.heard.state === s, state, { timeout: 5000 }).then(() => true, () => false);
+  await hide(true);
+  check(await becomes('suspended'), 'landing: a hidden tab is silent');
+  await hide(false);
+  check(await becomes('running'), 'landing: and sounds again when it’s back');
+  await page.close();
+};
+/** The graphics card can go away at any moment, and the window can change shape. */
+const landingUpset = async (browser) => {
+  const page = await browser.newPage({ viewport: { width: 820, height: 540 } });
+  watch(page);
+  await page.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (...args) { const gl = real.apply(this, args); if (this.id === 'night') window.card = gl.getExtension('WEBGL_lose_context') ?? window.card; return gl; };
+  });
+  // The arcade's next picture is still on its way when the card goes.
+  let asked, send;
+  const wanted = new Promise((ok) => (asked = ok)), held = new Promise((ok) => (send = ok));
+  let first = true;
+  await page.route(/\/(_covers\/|[\w-]+\/cover\.)/, async (route) => {
+    if (first && await page.evaluate(() => document.querySelector('.place').dataset.on === '1')) { first = false; asked(); await held; }
+    await route.continue();
+  });
+  await page.goto(base + '/');
+  await drawn(page);
+  await wanted;
+  await page.evaluate(() => window.card.loseContext());
+  await page.waitForSelector('html:not(.drawn)', { state: 'attached' });
+  send();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.card.restoreContext());
+  check(await drawn(page), 'landing: drawn again when the graphics card comes back');
+  check(await page.waitForFunction(() => document.querySelector('.place').dataset.showing > 0, null, { timeout: 20000 }).then(() => true, () => false), 'landing: and the arcade goes on changing its picture');
+  // Turned round on the way in to a place, then Back from the browser's cache.
+  await page.route('**/arcade/', (route) => route.fulfill({ status: 204 })); // which leaves the page where it is
+  await page.click('.place[data-id="arcade"]');
+  await page.setViewportSize({ width: 540, height: 820 });
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await page.waitForTimeout(600);
+  const wide = await page.evaluate(() => [document.querySelector('#night').getBoundingClientRect().width, document.documentElement.clientWidth]);
+  check(wide[0] === wide[1], 'landing: Back after turning the phone fits the page to it', wide.join(' / '));
+  // Going to a place when there's nothing left to draw the way in with.
+  await page.unroute('**/arcade/');
+  await page.goto(base + '/');
+  await drawn(page);
+  await page.click('.place[data-id="arcade"]');
+  await page.evaluate(() => window.card.loseContext());
+  check(await page.waitForURL('**/arcade/', { timeout: 5000 }).then(() => true, () => false), 'landing: a place opens even if the graphics card goes on the way');
+  await page.close();
+};
+/** On a machine so slow that the page only draws when touched, the sky still answers every time. */
+const landingSlow = async (browser) => {
+  const page = await browser.newPage({ viewport: { width: 480, height: 480 } });
+  watch(page);
+  await page.addInitScript(() => {
+    window.drawings = 0;
+    window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 70);
+    const real = WebGL2RenderingContext.prototype.drawArrays;
+    WebGL2RenderingContext.prototype.drawArrays = function (...args) { window.drawings++; return real.apply(this, args); };
+  });
+  await page.goto(base + '/');
+  await drawn(page);
+  const still = () => page.waitForFunction(async () => { const n = window.drawings; await new Promise((ok) => setTimeout(ok, 1000)); return window.drawings === n; }, null, { timeout: 30000 }).then(() => true, () => false);
+  const strike = async () => {
+    await page.evaluate(() => { delete document.documentElement.dataset.struck; });
+    await page.mouse.click(6, 300);
+    return page.evaluate(() => document.documentElement.dataset.struck);
+  };
+  check(await still(), 'landing: on a slow machine it all comes to rest');
+  await strike();
+  await still();
+  await page.waitForTimeout(4000);
+  check(await strike() === 'sky', 'landing: and lightning still comes whenever the wall is tapped');
   await page.close();
 };
 
@@ -428,7 +537,7 @@ const arcadeStill = async (browser) => {
 };
 
 // None of those is much work, so they run together.
-await Promise.all([arcadeBack(), together(landingStill, landingFlat, arcadePhone, arcadeStill)]);
+await Promise.all([arcadeBack(), together(landingStill, landingFlat, landingSound, landingUpset, landingSlow, arcadePhone, arcadeStill)]);
 
 // ------------------------------------------------------------------ sound on phones
 // Headless Chromium lets audio start anytime, which hides a classic phone bug:

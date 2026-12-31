@@ -22,7 +22,7 @@
 
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join, relative, sep } from 'node:path';
-import { findMounts, findProjects, ROOT, sortProjects } from './scripts/lib.mjs';
+import { findMounts, findProjects, NAMED, ROOT, sortProjects } from './scripts/lib.mjs';
 import { iconIco, iconPng, iconSvgDataUri } from './scripts/icons.mjs';
 import { pixelText } from './scripts/pixelfont.mjs';
 import { cast } from './_site/web/letters.js';
@@ -262,7 +262,7 @@ function whatItIs({ kind, description }) {
   if (line.toLowerCase().includes(kind.toLowerCase())) return line;
   return `${/^[aeiou]/i.test(kind) ? 'An' : 'A'} ${kind.toLowerCase()}. ${line}`.trim();
 }
-const some = games.length > 12 ? [...games.slice(0, 11).map((p) => p.title), `${games.length - 11} more`] : games.map((p) => p.title);
+const some = games.length > NAMED ? [...games.slice(0, NAMED - 1).map((p) => p.title), `${games.length - NAMED + 1} more`] : games.map((p) => p.title);
 const places = [
   {
     slug: ARCADE, title: 'The arcade', image: `/${ARCADE}/sign.jpg`, more: games.map((p) => p.image),

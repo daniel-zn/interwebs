@@ -13,6 +13,7 @@ function through(type, frequency, q, loop) {
   from.buffer = hiss;
   from.loop = loop;
   [filter.type, filter.frequency.value, filter.Q.value] = [type, frequency, q];
+  loud.gain.value = 0; // silent until it's told otherwise
   from.connect(filter).connect(loud).connect(out);
   from.start(0, Math.random() * 2);
   return { from, filter, loud: loud.gain };
@@ -21,6 +22,7 @@ function through(type, frequency, q, loop) {
 export function sound(want) {
   on = want;
   if (on && !audio) {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback'; // iPhones: even with the silent switch on
     audio = new AudioContext();
     out = audio.createGain();
     out.gain.value = 0;
@@ -43,12 +45,15 @@ export function sound(want) {
   out.gain.setTargetAtTime(on ? 1 : 0, at, on ? 0.5 : 0.08);
   if (!on) setTimeout(() => on || audio.suspend(), 600);
 }
+// Rain in a tab nobody's looking at is only a noise from nowhere.
+document.addEventListener('visibilitychange', () => {
+  if (on) document.hidden ? audio.suspend() : audio.resume();
+});
 
 /** A tube cutting out and catching again, over this many seconds. */
 export function crackle(seconds) {
   if (!on || !audio) return;
   const { from, loud } = through('bandpass', 3100, 1.4, false), at = audio.currentTime;
-  loud.setValueAtTime(0, at);
   for (let t = 0; t < seconds; t += 0.03 + Math.random() * 0.06) {
     loud.setValueAtTime(0.10 + Math.random() * 0.16, at + t);
     loud.setTargetAtTime(0, at + t + 0.008, 0.012);
