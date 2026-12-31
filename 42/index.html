@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Your first day at the yard where worlds are built. The one on Slip 42 launches tonight, and it isn’t finished.">
+  <meta name="interwebs:kind" content="Walk">
+  <meta name="interwebs:accent" content="#ffb35c">
+  <title>Slip 42</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23143b34'/%3E%3Ccircle cx='8' cy='7' r='4.5' fill='%239a3a26'/%3E%3Cpath d='M4 5.5l3 1 2-2 3 2M5 10l3-2 3 1.5' stroke='%23ffb35c' fill='none'/%3E%3Cpath d='M1 12.5h14M3 15l1.5-2.5M13 15l-1.5-2.5' stroke='%23e2a624' stroke-width='1.3' fill='none'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/hammersmith.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="loading">
+  <main class="app">
+    <canvas id="game" tabindex="0" aria-describedby="about"
+      aria-label="Slip 42: a half-built world the size of the Earth, hanging in an enormous hall, seen from a gallery"></canvas>
+    <i id="scope" aria-hidden="true"></i>
+    <p id="about" class="sr-only">
+      Walk with W A S D and look with the mouse or the left and right arrow keys. The same keys fly the car, the way
+      you're looking: slowly near the ground, and faster the higher you go. E or a click does whatever the words at
+      the bottom of the screen say. Shift hurries, Tab shows your job card, G opens the
+      Companion, a book that talks about whatever you're looking at, L goes to a later age once you're out on a
+      finished world, M turns the sound off and on, and Escape pauses.
+      On a touch screen, drag on the left to walk or fly, on the right to look, and use the button at the bottom right.
+    </p>
+
+    <section id="title" class="title">
+      <p class="firm">Oke &amp; Niece, Worldwrights</p>
+      <h1>Slip 42</h1>
+      <p class="blurb">It goes out tonight. It isn’t finished.</p>
+      <p id="wait">Unlocking the yard…</p>
+      <div class="row">
+        <button id="go" type="button" hidden>Go and see it</button>
+        <button id="begin" type="button">Clock on</button>
+      </div>
+      <div id="shelf" hidden>
+        <p>Yours, still going round:</p>
+        <div id="worlds"></div>
+      </div>
+    </section>
+
+    <div id="place-wrap" aria-live="polite"><p id="place"></p><p id="place-sub"></p></div>
+
+    <button id="next" type="button" aria-label="Job card" hidden><span id="next-text"></span><span id="next-way"></span></button>
+
+    <div id="note" role="status"><h2 id="note-title"></h2><p id="note-text"></p></div>
+    <div id="caption" role="status" aria-live="polite"><p id="who"></p><p id="said"></p></div>
+    <p id="dial" aria-hidden="true"></p>
+    <p id="help" aria-hidden="true"></p>
+    <p id="prompt" aria-hidden="true"><kbd id="prompt-key"></kbd><span id="prompt-text"></span></p>
+    <div id="tools" hidden role="toolbar" aria-label="The long arm">
+      <p id="tool-note"></p>
+      <div class="row">
+        <button type="button" data-tool="0" data-note="Mountains. Hold on until it’s enough."><kbd>1</kbd>Pull</button>
+        <button type="button" data-tool="1" data-note="Seas, bays, lakes. They fill themselves."><kbd>2</kbd>Push</button>
+        <button type="button" data-tool="2" data-note="Low, dry, level ground. Good for picnics."><kbd>3</kbd>Smooth</button>
+        <button type="button" data-tool="3" data-note="One rock, from a height. No refunds."><kbd>4</kbd>Rock</button>
+      </div>
+      <div class="row">
+        <span class="width"><button type="button" data-do="wide" data-by="-0.12" aria-label="Narrower">−</button><i aria-hidden="true"></i><button type="button" data-do="wide" data-by="0.12" aria-label="Wider">+</button><span id="tool-size"></span></span>
+        <button type="button" class="quiet" id="tool-undo" data-do="undo">Rub out</button>
+        <button type="button" class="quiet" id="tool-done" data-do="done">That’ll do</button>
+      </div>
+    </div>
+    <div id="maker" hidden role="group" aria-label="The wheels on the counter">
+      <ol id="wheels"></ol>
+      <div class="row">
+        <button type="button" data-make="done"><kbd>E</kbd>That’s the one</button>
+        <button type="button" class="quiet" data-make="any"><kbd>R</kbd>Surprise me</button>
+      </div>
+    </div>
+    <button id="use" type="button">Use</button>
+    <button id="book" type="button" aria-label="The Companion"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5h16v15H4zM7 7.5h10v7H7zM8 17h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
+    <button id="sun" type="button">Hurry the sun</button>
+    <button id="later" type="button">Later</button>
+    <i id="dot" aria-hidden="true"></i>
+
+    <aside id="card" aria-label="Job card">
+      <header><b>Oke &amp; Niece</b><span>Job card</span></header>
+      <dl>
+        <div><dt>Slip</dt><dd>42</dd></div>
+        <div><dt>Client</dt><dd>(left blank)</dd></div>
+        <div><dt>Wants</dt><dd>“Surprise us.”</dd></div>
+        <div><dt>Due</dt><dd>Tonight</dd></div>
+      </dl>
+      <ol id="jobs"></ol>
+    </aside>
+
+    <form id="naming" class="sheet" hidden aria-labelledby="naming-title">
+      <h2 id="naming-title">It wants a name</h2>
+      <input id="name" type="text" maxlength="24" autocomplete="off" autocapitalize="words" spellcheck="false" aria-label="Name of the world">
+      <div class="row">
+        <button type="submit">Paint it on</button>
+        <button id="another" type="button" class="quiet">Suggest another</button>
+      </div>
+    </form>
+
+    <section id="pause" class="sheet" hidden aria-labelledby="pause-title">
+      <h2 id="pause-title">Tea break</h2>
+      <dl class="keys">
+        <div class="fine"><dt>W A S D</dt><dd>walk, or fly the car the way you’re looking</dd></div>
+        <div class="fine"><dt>Mouse</dt><dd>look</dd></div>
+        <div class="fine"><dt>E or click</dt><dd>use, talk, move things along</dd></div>
+        <div class="fine"><dt>Shift</dt><dd>hurry</dd></div>
+        <div class="fine"><dt>G</dt><dd>look it up in the Companion</dd></div>
+        <div class="fine in"><dt>Tab</dt><dd>job card</dd></div>
+        <div class="fine out"><dt>Hold T</dt><dd>hurry the sun along</dd></div>
+        <div class="fine out"><dt>L</dt><dd>go away, and come back a good deal later</dd></div>
+        <div class="fine out"><dt>F, in the car</dt><dd>the little arm, for moving mountains</dd></div>
+        <div class="coarse"><dt>Drag on the left</dt><dd>walk, or fly the car; pull further to hurry</dd></div>
+        <div class="coarse"><dt>Drag on the right</dt><dd>look</dd></div>
+        <div class="coarse"><dt>The button</dt><dd>use, talk, move things along</dd></div>
+        <div class="coarse"><dt>The book</dt><dd>look it up in the Companion</dd></div>
+      </dl>
+      <div class="row">
+        <button id="resume" type="button">Back to work</button>
+        <button id="mute" class="quiet" type="button" aria-pressed="false">Sound on</button>
+        <button id="aloud" class="quiet" type="button" aria-pressed="false">The Companion mumbles</button>
+        <button id="link-out" class="quiet out" type="button">Copy a link to here</button>
+        <button id="restart" class="quiet" type="button">Start a new shift</button>
+      </div>
+      <p id="seen" class="seen"></p>
+    </section>
+
+    <section id="ending" class="sheet certificate" hidden aria-labelledby="cert-name">
+      <canvas id="portrait" width="720" height="720" aria-label="The world you built"></canvas>
+      <div>
+        <p class="firm" id="cert-kind">Oke &amp; Niece, Worldwrights</p>
+        <h2 id="cert-name"></h2>
+        <dl id="cert"></dl>
+        <p id="cert-seen" class="seen"></p>
+        <div class="row">
+          <button id="visit" type="button">Go and see it</button>
+          <button id="again" class="quiet" type="button">Build another</button>
+          <button id="link" class="quiet" type="button">Copy a link to it</button>
+          <button id="save" class="quiet" type="button">Keep the picture</button>
+        </div>
+      </div>
+    </section>
+
+    <button id="menu" class="menu" type="button" aria-label="Pause" hidden>
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2v8M8.5 2v8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+    </button>
+    <p id="sorry" class="sorry" hidden></p>
+  </main>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

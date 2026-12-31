@@ -87,6 +87,14 @@
         "lamplighter/**"
       ],
       "timeout": 15
+    },
+    {
+      "name": "npm-test-42",
+      "run": "cd 42 && npm test",
+      "inputs": [
+        "42/**"
+      ],
+      "timeout": 15
     }
   ],
   "release": {
