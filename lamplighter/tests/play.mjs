@@ -57,16 +57,23 @@ async function desktop() {
   await pass(1);
   check(Math.abs((await get('g.s')) - s2) < 0.05, 'desktop: and letting go stops');
   const yaw = await get('g.yaw');
-  await page.mouse.move(400, 200);
-  await page.mouse.down();
-  for (let i = 1; i <= 6; i++) await page.mouse.move(400 + i * 20, 200);
-  await page.mouse.up();
+  check(await get('L.input.locked'), 'desktop: the mouse belongs to the game');
+  // A locked mouse in headless Chromium jumps back after every move, so its moves are made here.
+  await page.evaluate(() => {
+    for (let i = 0; i < 6; i++) document.getElementById('game').dispatchEvent(new MouseEvent('mousemove', { bubbles: true, movementX: 20 }));
+  });
   await pass(0.5);
   check(Math.abs((await get('g.yaw')) - yaw) > 0.05, 'desktop: the mouse looks around');
   await page.keyboard.down('Space');
   await pass(1.5);
   check((await get('g.raise')) > 0.5, 'desktop: Space raises the lantern');
   await page.keyboard.up('Space');
+  await page.keyboard.press('KeyF');
+  await pass(4);
+  check((await get('g.out')) && (await get('g.dark')) > 0.9, 'desktop: F puts the lantern out');
+  await page.mouse.click(300, 200, { button: 'right' });
+  await pass(4);
+  check(!(await get('g.out')) && (await get('g.flame')) > 0.9, 'desktop: a right click lights it again');
   await page.keyboard.press('KeyP');
   check(await page.isVisible('#pause'), 'desktop: P pauses');
   await page.click('#mute');
@@ -85,7 +92,7 @@ async function ending() {
   await pass(24, `g.skipTo(${PIER.end - 2.8}); g.count = 7; g.curios.seen.add('cat')`);
   check((await get('g.phase')) === 'outro', 'ending: the end comes');
   check((await get('g.closing')) && await page.isVisible('#again'), 'ending: and offers another walk');
-  check(/1 of 18/.test(await page.textContent('#ending .count')), 'ending: and says what you noticed');
+  check(/1 of 28/.test(await page.textContent('#ending .count')), 'ending: and says what you noticed');
   await page.waitForFunction(() => !document.pointerLockElement, null, { timeout: 3000 }).then(() => true, () => false)
     .then((free) => check(free, 'ending: the mouse is let go'));
   await page.waitForFunction(() => !document.getElementById('ending').classList.contains('faint'));
@@ -128,6 +135,11 @@ async function phone() {
   await pass(1.5);
   check((await get('g.raise')) > 0.5, 'phone: holding it raises it');
   await touch('touchEnd');
+  check(!(await get('g.out')), 'phone: without putting it out');
+  await pass(1.5);
+  await page.touchscreen.tap(...(await get('[L.input.lantern[0] * innerWidth, L.input.lantern[1] * innerHeight]')));
+  await pass(3);
+  check(await get('g.out'), 'phone: a tap puts it out');
   await page.tap('#menu');
   check(await page.isVisible('#pause'), 'phone: the pause button works');
   await done();
@@ -163,6 +175,42 @@ async function sights() {
   await pass(3, 'g.skipTo(585)');
   await pass(2, 'g.skipTo(770)');
   await pass(2, 'g.skipTo(1000)');
+  await done();
+}
+
+/** The same bridge with the lantern out, to where that leads. */
+async function dark() {
+  const { page, get, pass, done } = await open('dark', { viewport: { width: 400, height: 225 } });
+  const colour = (from, to) => page.evaluate(([from, to]) => {
+    lamplighter.draw();
+    const c = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true }), game = document.getElementById('game');
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(game, 0, game.height * from, game.width, game.height * (to - from), 0, 0, 1, 1);
+    return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  }, [from, to]);
+  await page.click('#begin');
+  await pass(4, 'g.skipTo(101); g.douse()');
+  const sky = await colour(0, 0.3);
+  check(Math.max(...sky) < 90 && sky[0] <= sky[2] + 4, 'dark: there is no red left in the sky', sky);
+  await pass(4, 'g.skipTo(206)');
+  check((await get('g.frame(16 / 9).objects.house?.length')) === 1, 'dark: the house is there');
+  await pass(4, 'g.skipTo(318)');
+  check((await get('g.frame(16 / 9).objects.frame?.length')) > 20, 'dark: and the other doors');
+  await pass(5, 'g.skipTo(505)');
+  check((await get('g.frame(16 / 9).objects.bones?.length')) === 1, 'dark: and the bones');
+  await pass(5, 'g.skipTo(640)');
+  check((await get('g.frame(16 / 9).objects.watcher.length')) > 40, 'dark: and the singers');
+  await pass(2, 'g.skipTo(1000)');
+  await pass(5, `g.skipTo(${PIER.end - 2.8}); g.count = 7`);
+  check((await get('g.phase')) === 'cross', 'dark: with the lantern out, you walk on');
+  await pass(9);
+  const eye = await colour(0.1, 0.5);
+  check(eye[2] > eye[0] + 12, 'dark: into something blue', eye);
+  await pass(28);
+  check((await get('g.phase')) === 'outro' && (await get('g.away')) && !(await get('g.out')), 'dark: and the lantern stays behind, burning');
+  await pass(4);
+  check((await page.textContent('#last')) === 'You left it burning.' && await page.isVisible('#again'), 'dark: which is the other ending');
+  check((await get('JSON.parse(localStorage.getItem("lamplighter.walk"))?.length')) > 300, 'dark: the way you went is kept for next time');
   await done();
 }
 
@@ -218,7 +266,7 @@ async function clock() {
 }
 
 await Promise.all([desktop(), ending(), phone(), sound()]);
-await Promise.all([sights(), clock()]);
+await Promise.all([sights(), dark(), clock()]);
 await browser.close();
 server.close();
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll play checks passed');

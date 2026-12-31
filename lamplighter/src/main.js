@@ -45,7 +45,7 @@ async function start() {
     lock();
   };
   const setPaused = (on, resumeLock = true) => {
-    if (on === paused || (on && !['walk', 'fall', 'dive'].includes(game.phase))) return;
+    if (on === paused || (on && !['walk', 'fall', 'dive', 'cross'].includes(game.phase))) return;
     paused = on;
     $('pause').hidden = !on;
     document.body.classList.toggle('playing', !on);
@@ -66,8 +66,11 @@ async function start() {
   };
   let muted = false;
   function act(kind, e) {
-    if (kind === 'key') {
+    if (kind === 'douse') {
+      if (!paused) game.douse();
+    } else if (kind === 'key') {
       if (e.code === 'KeyM') setMuted((muted = !muted));
+      else if (['KeyF', 'KeyE'].includes(e.code) && !paused) game.douse();
       else if (e.code === 'Escape' || e.code === 'KeyP') setPaused(!paused);
       else if (game.phase === 'title' && ['Enter', 'Space', 'KeyW', 'ArrowUp'].includes(e.code) && e.target.tagName !== 'BUTTON') begin();
       else if (game.closing && ['Enter', 'Space'].includes(e.code) && e.target.tagName !== 'BUTTON') game.again();
@@ -119,7 +122,7 @@ async function start() {
   }
   function loop(now) {
     requestAnimationFrame(loop);
-    const ms = now - last;
+    const ms = Math.max(0, now - last); // the first frame can be stamped before the page got here
     last = now;
     if (paused || document.hidden || manual) return;
     renderer.adapt(ms);

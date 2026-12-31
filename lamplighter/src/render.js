@@ -1,25 +1,32 @@
 // Draws one frame from a plain description of the scene (see `frame` in game.js).
-import { buffer, compilePrograms, pickFormat, sceneTarget, target, texture, vertexArray } from './gl.js';
+import { buffer, compilePrograms, depthCube, depthTarget, pickFormat, sceneTarget, target, texture, vertexArray } from './gl.js';
 import {
   bayMesh, figureModel, flowerMesh, furMesh, handModel, hatModel, lampModel, lanternModel, noisePixels, LAMP_HOOK,
 } from './meshes.js';
 import * as props from './props.js';
-import { cameraBasis, clamp, dot, identity, mad, mat4mul, perspective, rng, viewFrom } from './math.js';
+import { cameraBasis, clamp, cross, dot, identity, mad, mat4mul, perspective, rng, viewFrom } from './math.js';
 import { SOURCES } from './shaders.js';
 import { BAY, BAY_FLOATS, COLOSSUS, PATH_BAYS, PATH_END, PATH_START } from './world.js';
 
 const MAX_BAYS = 1700;
-const MAX_OBJECTS = 160;
+const IDENTITY3 = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+const MAX_OBJECTS = 200;
+const MAX_CASTERS = 700;
 const MAX_GLOWS = 1000;
 
 /** Where each level's blades grow in and shrink away; one fades as the next takes over. */
 const FUR_RANGES = [[-2, -1, 44, 54], [38, 56, 140, 175], [120, 175, 420, 620], [-2, -1, 900, 1000]];
 
-/** How much to draw. `pixels` caps the render size, in millions. */
+/** How far the lantern's shadows reach, and what never casts one. */
+const SHADE = { near: 0.07, far: 26 };
+const NO_SHADE = new Set(['lantern', 'hanging', 'whale', 'bones', 'beyond', 'house', 'clockHand', 'balloon']);
+
+/** How much to draw. `pixels` caps the render size, in millions; `shade` is the size of the lantern's shadow
+    maps, and `beams` how finely its light in the fog is worked out: steps along each ray, and how small a picture. */
 const TIERS = {
-  low: { pixels: 0.35, samples: 0, grass: 0.35, fur: 0.35, dust: 0.5, bloom: 5, flowers: 60, inset: 420 },
-  medium: { pixels: 1.5, samples: 2, grass: 0.6, fur: 0.6, dust: 0.8, bloom: 5, flowers: 130, inset: 720 },
-  high: { pixels: 3.2, samples: 4, grass: 1, fur: 1, dust: 1, bloom: 6, flowers: 260, inset: 1280 },
+  low: { pixels: 0.35, samples: 0, grass: 0.35, fur: 0.35, dust: 0.5, bloom: 5, flowers: 60, inset: 420, shade: 0, beams: null },
+  medium: { pixels: 1.5, samples: 2, grass: 0.6, fur: 0.6, dust: 0.8, bloom: 5, flowers: 130, inset: 720, shade: 256, blades: 0, beams: [8, 3] },
+  high: { pixels: 3.2, samples: 4, grass: 1, fur: 1, dust: 1, bloom: 6, flowers: 260, inset: 1280, shade: 768, blades: 15000, beams: [14, 2] },
 };
 
 export function guessTier(gl) {
@@ -98,9 +105,14 @@ export async function createRenderer(gl, canvas, world, tierName) {
   }
 
   const models = {};
+  const casters = dynamic(MAX_CASTERS * 8);
   const object = (name, model, motion = 0) => {
-    const inst = dynamic(MAX_OBJECTS * 8);
-    models[name] = { ...indexed(model.done(), [3, 3, 1], [{ buffer: inst, sizes: [4, 4], first: 3, divisor: 1 }]), inst, motion };
+    const inst = dynamic(MAX_OBJECTS * 8), mesh = model.done(), sizes = [3, 3, 1];
+    const vb = buffer(gl, mesh.vertices), ib = buffer(gl, mesh.indices, gl.STATIC_DRAW, gl.ELEMENT_ARRAY_BUFFER);
+    const vao = (from) => vertexArray(gl, [{ buffer: vb, sizes, first: 0 }, { buffer: from, sizes: [4, 4], first: 3, divisor: 1 }], ib);
+    let reach = 0;
+    for (let i = 0; i < mesh.vertices.length; i += 7) reach = Math.max(reach, Math.hypot(mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2]));
+    models[name] = { vao: vao(inst), shade: NO_SHADE.has(name) ? null : vao(casters), reach, count: mesh.indices.length, type: gl.UNSIGNED_INT, inst, motion };
   };
   const lamp = lampModel();
   object('lamp', lamp.add(lanternModel(false), 1.55, [0, LAMP_HOOK[1], LAMP_HOOK[2]]));
@@ -110,7 +122,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
   object('watcher', figureModel(false, 0.032));
   object('hat', hatModel(0.012));
   await pause();
-  object('hand', handModel(0.0052));
+  object('hand', handModel(0.0024));
   await pause();
   for (const [name, make, motion] of [
     ['stone', props.stoneModel], ['easel', props.easelModel], ['brush', props.brushModel], ['coats', props.coatStandModel], ['mirror', props.mirrorModel],
@@ -119,7 +131,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
     ['bed', props.bedModel], ['sleeper', props.sleeperModel, 5], ['frame', props.doorFrameModel], ['leaf', props.doorLeafModel], ['beyond', props.beyondModel],
     ['balloon', props.balloonModel, 3], ['stake', () => props.stakeModel(false)], ['hatted', () => props.stakeModel(true)], ['hanging', props.hangingModel, 3],
     ['boat', props.boatModel], ['oar', props.oarModel, 3], ['cat', props.catModel], ['crow', props.crowModel], ['crowFlying', props.crowFlyingModel, 1],
-    ['fish', props.fishModel, 2], ['whale', props.whaleModel, 4],
+    ['fish', props.fishModel, 2], ['whale', props.whaleModel, 4], ['bones', props.bonesModel, 4], ['house', props.houseModel],
   ]) {
     object(name, make(), motion);
     await pause();
@@ -143,7 +155,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
   const programs = await building.finish();
 
   // ---------------------------------------------------------------- size and quality
-  let scene, resolved, chain = [], width = 0, height = 0, scale = 1;
+  let scene, resolved, depth, beams, chain = [], width = 0, height = 0, scale = 1, sampled = false;
   function resize(force) {
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const cw = Math.max(1, canvas.clientWidth), ch = Math.max(1, canvas.clientHeight);
@@ -160,8 +172,17 @@ export async function createRenderer(gl, canvas, world, tierName) {
     if (!scene.ok && samples) {
       scene.free();
       scene = sceneTarget(gl, w, h, fmt, 0);
+      samples = 0;
     }
+    sampled = samples > 1;
     resolved = target(gl, w, h, fmt);
+    depth?.free();
+    beams?.free();
+    depth = beams = null;
+    if (tier.beams) {
+      depth = depthTarget(gl, w, h);
+      beams = target(gl, Math.max(2, Math.ceil(w / tier.beams[1])), Math.max(2, Math.ceil(h / tier.beams[1])), fmt);
+    }
     chain = [];
     for (let i = 0, a = w, b = h; i < tier.bloom; i++) {
       a = Math.max(2, a >> 1);
@@ -170,6 +191,77 @@ export async function createRenderer(gl, canvas, world, tierName) {
     }
   }
   resize(true);
+
+  // ---------------------------------------------------------------- the lantern's shadows
+  const cubes = new Map();
+  const bare = depthCube(gl, 4); // for when there are none
+  const cubeOf = (size) => {
+    if (!cubes.has(size)) cubes.set(size, depthCube(gl, size));
+    return cubes.get(size);
+  };
+  const FACES = [[[1, 0, 0], [0, -1, 0]], [[-1, 0, 0], [0, -1, 0]], [[0, 1, 0], [0, 0, 1]], [[0, -1, 0], [0, 0, -1]], [[0, 0, 1], [0, -1, 0]], [[0, 0, -1], [0, -1, 0]]];
+  const casting = new Float32Array(MAX_CASTERS * 8);
+  /** Draws what is near the flame into the six maps around it. Says whether there are any. */
+  function shade(f, path) {
+    if (!tier.shade || !f.cage || f.lights[0][3] < 0.02) return null;
+    const cube = cubeOf(tier.shade);
+    if (!cube.ok) return null;
+    const from = f.lights[0], { near: n, far } = SHADE;
+    const items = Object.entries({ ...f.objects, watcher: [...(f.objects.watcher ?? []), ...(f.body ? [f.body] : [])] });
+    const draws = FACES.map(() => []);
+    let used = 0;
+    FACES.forEach(([d], face) => {
+      const axis = d.findIndex((v) => v), side = d[axis];
+      for (const [name, list] of items) {
+        const m = models[name], first = used;
+        if (!m?.shade) continue;
+        for (const o of list) {
+          if (used >= MAX_CASTERS) break;
+          const r = m.reach * o[7], c = [o[0] - from[0], o[1] - from[1], o[2] - from[2]], ahead = c[axis] * side;
+          // Ghosts, and people who are mostly ash, cast none.
+          if (o[4] > 0.5 || (o[6] > 0 && m === models.watcher) || Math.hypot(...c) - r > 13 || ahead < -r) continue;
+          if (c.some((v, k) => k !== axis && Math.abs(v) - ahead > r * 1.45)) continue;
+          casting.set(o, used++ * 8);
+        }
+        if (used > first) draws[face].push([m, first, used - first]);
+      }
+    });
+    if (used) upload(casters, casting, used * 8);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.viewport(0, 0, cube.size, cube.size);
+    const lens = perspective(Math.PI / 2, 1, n, far);
+    FACES.forEach(([d, up], face) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, cube.faces[face]);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      const vp = mat4mul(lens, viewFrom(from, cross(d, up), up, d.map((v) => -v)));
+      if (draws[face].length) {
+        programs.meshShade.use({ uVP: vp, uModel: identity(), uTime: f.time });
+        for (const [m, first, count] of draws[face]) {
+          programs.meshShade.set({ uMotion: m.motion });
+          gl.bindVertexArray(m.shade);
+          gl.bindBuffer(gl.ARRAY_BUFFER, casters);
+          gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 32, first * 32);
+          gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 32, first * 32 + 16);
+          gl.drawElementsInstanced(gl.TRIANGLES, m.count, m.type, 0, count);
+        }
+      }
+      if (path && face !== 2) {
+        programs.flowerShade.use(path.common, path.sets, { uVP: vp, uBloom: 1 });
+        gl.bindVertexArray(flowerVao);
+        if (path.close) gl.drawArraysInstanced(gl.TRIANGLES, 0, flower.count, path.close);
+        if (tier.blades) {
+          // Every few blades of grass, broader than they are, lying across the light.
+          programs.grassShade.use(path.common, path.sets, { uVP: vp, uCam: from.slice(0, 3), uFoot: f.foot, uSea: f.sea, uRing: [rings[0].length, 0, 2.6, f.eyeS] });
+          gl.bindVertexArray(rings[0].vao);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 7, tier.blades);
+        }
+      }
+    });
+    return cube;
+  }
 
   // The second picture: what the painter or the mirror sees.
   let view = null, viewKind = '', viewAge = 0;
@@ -223,7 +315,7 @@ export async function createRenderer(gl, canvas, world, tierName) {
 
   function sortBays(f, eye, basis, aspect, tanY) {
     counts.fill(0);
-    const bare = []; // too far for blades to show
+    const smooth = []; // too far for blades to show
     const zoom = tanY / 0.6; // a long lens brings things closer
     const tanX = tanY * aspect, len = Math.hypot(1, tanX);
     const [fx, fy, fz] = basis.forward, [rx, ry, rz] = basis.right;
@@ -244,12 +336,12 @@ export async function createRenderer(gl, canvas, world, tierName) {
         if (ahead < -r || across > ahead * tanX * spread + r * len * spread) continue;
       }
       const e = (d * zoom) / Math.sqrt(bay.scale);
-      if (e - (r * zoom) / Math.sqrt(bay.scale) > FUR_RANGES[2][3]) bare.push(bay);
+      if (e - (r * zoom) / Math.sqrt(bay.scale) > FUR_RANGES[2][3]) smooth.push(bay);
       else put(bay, e < 52 ? 0 : e < 170 ? 1 : 2);
     }
     for (const bay of f.colossus) put(bay, 3);
     furry.set(counts);
-    for (const bay of bare) put(bay, 2);
+    for (const bay of smooth) put(bay, 2);
     for (let i = 0; i < 4; i++) if (counts[i]) upload(lodBuffers[i], lists[i], counts[i] * BAY_FLOATS);
     return zoom;
   }
@@ -270,8 +362,28 @@ export async function createRenderer(gl, canvas, world, tierName) {
     gl.drawElementsInstanced(gl.TRIANGLES, m.count, m.type, 0, n);
   }
 
+  /** The bays of the path around you, for what grows on them. */
+  function around(f) {
+    const first = clamp(Math.floor((f.eyeS - PATH_START) / BAY.length) - 3, 0, PATH_BAYS - 8);
+    for (let i = 0; i < 8; i++) {
+      const d = world.bays[first + i].data;
+      near.set([d[0], d[1], d[2], 0, d[4], d[5], d[6], 0, d[8], d[9], d[10], 0, d[12], d[13], d[14], 0], i * 16);
+    }
+    return { uBay: near, uBay0: [PATH_START + first * BAY.length, PATH_END] };
+  }
+
+  /** Puts the lilies around you in order, nearest first, and says how many there are, and how many are close. */
+  function lilies(f) {
+    const shown = flowers.filter((o) => Math.abs(o[0] - f.eyeS) < 32), skip = Math.max(1, shown.length / tier.flowers), some = [];
+    for (let i = 0; i < shown.length && some.length < tier.flowers; i += skip) some.push(shown[Math.floor(i)]);
+    some.sort((a, b) => Math.abs(a[0] - f.eyeS) - Math.abs(b[0] - f.eyeS)).forEach((o, i) => flowerList.set(o, i * 4));
+    if (some.length) upload(flowerBuf, flowerList, some.length * 4);
+    lilies.close = some.filter((o) => Math.abs(o[0] - f.eyeS) < 6).length;
+    return some.length;
+  }
+
   /** One picture of the world into a framebuffer. With a mirror ({ p, n }), as seen in it from the same eye. */
-  function draw(f, fb, width, height, mirror) {
+  function draw(f, fb, width, height, mirror, cube = null) {
     const { cam } = f;
     const aspect = width / height;
     const tanY = Math.tan(cam.fov / 2);
@@ -307,8 +419,10 @@ export async function createRenderer(gl, canvas, world, tierName) {
     const common = {
       uVP: vp, uCam: eye, uTime: f.time, uL: lights, uPale: f.pale, uSea: f.sea,
       uFog: [f.fog.dist, f.fog.power, f.fog.y, f.fog.low], uSky: [f.sky.bright, f.sky.from, f.sky.to, f.sky.beacon], uBeacon: f.sky.dir,
-      uPulse: [...f.pulse.p, f.pulse.r], uPulseK: f.pulse.k, uHalo: f.halo, uOcc: occ, uOccR: occR,
+      uPulse: [...f.pulse.p, f.pulse.r], uPulseK: f.pulse.k, uHalo: cube && beams && f.held ? [0, f.halo[1], f.halo[2]] : f.halo, uOcc: occ, uOccR: occR,
       uPixel: (2 * tanY) / height, uNoise: 0,
+      uDark: f.dark, uMoon: f.moon, uLids: f.lids,
+      uShade: 3, uShadeK: [cube ? 1 : 0, SHADE.near, SHADE.far, cube ? 2 / cube.size : 0], uCage: f.cage ?? IDENTITY3,
       uLegA: f.legsA, uLegB: f.legsB,
       uRayX: basis.right.map((v) => v * tanY * aspect), uRayY: basis.up.map((v) => v * tanY), uRayZ: basis.forward,
     };
@@ -322,6 +436,8 @@ export async function createRenderer(gl, canvas, world, tierName) {
     gl.disable(gl.CULL_FACE);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, (cube ?? bare).tex);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, noise);
 
@@ -354,24 +470,15 @@ export async function createRenderer(gl, canvas, world, tierName) {
 
     // Grass on the path, around the eye.
     if (f.grass) {
-      const first = clamp(Math.floor((f.eyeS - PATH_START) / BAY.length) - 3, 0, PATH_BAYS - 8);
-      for (let i = 0; i < 8; i++) {
-        const d = world.bays[first + i].data;
-        near.set([d[0], d[1], d[2], 0, d[4], d[5], d[6], 0, d[8], d[9], d[10], 0, d[12], d[13], d[14], 0], i * 16);
-      }
-      const path = { uBay: near, uBay0: [PATH_START + first * BAY.length, PATH_END] };
+      const path = around(f);
       programs.grass.use(common, path, { uFoot: f.foot });
       for (const r of rings) {
         programs.grass.set({ uRing: [r.length, r.inner, r.scale, f.eyeS] });
         gl.bindVertexArray(r.vao);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 7, Math.floor(r.count * tier.grass));
       }
-      let n = 0;
-      const shown = flowers.filter((o) => Math.abs(o[0] - f.eyeS) < 32);
-      const skip = Math.max(1, shown.length / tier.flowers);
-      for (let i = 0; i < shown.length && n < tier.flowers; i += skip) flowerList.set(shown[Math.floor(i)], n++ * 4);
+      const n = lilies(f);
       if (n) {
-        upload(flowerBuf, flowerList, n * 4);
         programs.flower.use(common, path, { uBloom: 1 });
         gl.bindVertexArray(flowerVao);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, flower.count, n);
@@ -382,9 +489,13 @@ export async function createRenderer(gl, canvas, world, tierName) {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, shown ? view.out.tex : blank.tex);
     gl.activeTexture(gl.TEXTURE0);
-    programs.mesh.use(common, { uView: 2, uShown: shown, uPicture: props.PICTURE, uSize: [width, height] });
+    // Those who are only half there cover some of each pixel's samples, where there are any.
+    const veil = f.dark > 0 && sampled;
+    if (veil) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    programs.mesh.use(common, { uView: 2, uShown: shown, uPicture: props.PICTURE, uSize: [width, height], uVeil: veil ? 1 : 0 });
     const still = { uModel: identity(), uHeld: 0 };
     for (const name of standing) drawObjects(name, f.objects[name] ?? [], still);
+    if (veil) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
 
     if (!mirror) sky();
 
@@ -424,6 +535,28 @@ export async function createRenderer(gl, canvas, world, tierName) {
     glow(f.glows);
 
     if (f.held) {
+      if (cube && beams) {
+        // Light in the fog: worked out small, from a copy of the depths so far, and laid over what is there.
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, depth.fb);
+        gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, beams.fb);
+        gl.viewport(0, 0, beams.w, beams.h);
+        gl.disable(gl.BLEND);
+        gl.disable(gl.DEPTH_TEST);
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, depth.tex);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindVertexArray(emptyVao);
+        fullscreen(programs.beam, { ...common, uDepth: 2, uLens: [0.06, 2600, f.beam], uSize: [beams.w, beams.h], uSteps: tier.beams[0] });
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.viewport(0, 0, width, height);
+        gl.bindTexture(gl.TEXTURE_2D, beams.tex);
+        gl.enable(gl.BLEND);
+        fullscreen(programs.up, { uTex: 0, uTexel: [1 / beams.w, 1 / beams.h], uGain: 1 });
+        gl.bindTexture(gl.TEXTURE_2D, noise);
+        gl.enable(gl.DEPTH_TEST);
+      }
       gl.depthMask(true);
       gl.disable(gl.BLEND);
       gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -459,7 +592,11 @@ export async function createRenderer(gl, canvas, world, tierName) {
         viewAge = 0;
       }
     } else viewKind = '';
-    draw(f, scene.fb, width, height);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, noise);
+    const n = tier.shade && f.grass ? lilies(f) && lilies.close : 0;
+    const cube = shade(f, tier.shade && f.grass ? { close: n, sets: around(f), common: { uCam: f.cam.pos, uTime: f.time, uL: new Float32Array([...f.lights[0], 0, 0, 0, 0, 0, 0, 0, 0]), uNoise: 0, uPixel: 0 } } : null);
+    draw(f, scene.fb, width, height, null, cube);
 
     // ---------------------------------------------------------------- post
     settle(scene, resolved, width, height);

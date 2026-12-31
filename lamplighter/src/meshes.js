@@ -300,6 +300,11 @@ export function lanternModel(fine = true) {
     }), 0.0026, fine ? 6 : 3, 0);
   }
   if (fine) {
+    // Burner and wick, and the little wheel that turns it.
+    m.lathe([[0, -0.2035], [0.0035, -0.204], [0.0075, -0.209], [0.012, -0.2115], [0.0135, -0.22], [0.022, -0.232]], 16, 0);
+    m.tube([[0.03, -0.226, 0.03], [0.047, -0.226, 0.047]], 0.0016, 5, 0).lathe([[0, 0.0065], [0.0062, 0.005], [0.0062, -0.005], [0, -0.0065]], 10, 0, [0.0475, -0.226, 0.0475]);
+    m.lathe([[0.013, -0.09], [0.0205, -0.0935], [0.0205, -0.097], [0.016, -0.0985]], seg, 0);
+    m.lathe([[0.0605, -0.246], [0.0618, -0.2475], [0.0618, -0.2505], [0.0605, -0.252]], seg, 0);
     m.tube(arc(28, (t) => [Math.cos(t * 6.2832) * 0.0565, -0.18, Math.sin(t * 6.2832) * 0.0565]), 0.0022, 6, 0);
     // Knobs where the handle meets the cap.
     for (const s of [-1, 1]) m.lathe([[0, 0.007], [0.006, 0.004], [0.0075, 0], [0.006, -0.004], [0, -0.007]], 10, 0, [s * 0.051, -0.113, 0]);
@@ -447,36 +452,68 @@ export function hatModel(cell) {
   return surfaceNets(hatField, [-0.24, -0.06, -0.24], [0.24, 0.22, 0.24], cell, () => 2);
 }
 
-/** Your right hand, closed round the lantern's handle at the origin, looking along -Z, with a coat sleeve. */
+/** Your right hand in a leather glove, closed round the lantern's handle at the origin, looking along -Z. A shirt
+    cuff shows between it and the coat sleeve, which runs back past the eye. */
 export function handModel(cell) {
-  const fingers = [-0.031, -0.0105, 0.0105, 0.031];
-  const skin = (x, y, z) => {
-    // Back of the hand.
-    const bx = Math.max(Math.abs(x - 0.001) - 0.03, 0), by = Math.max(Math.abs(y - 0.021 + (z - 0.03) * 0.08) - 0.004, 0), bz = Math.max(Math.abs(z - 0.032) - 0.036, 0);
-    let d = Math.hypot(bx, by, bz) - 0.0135;
+  const fingers = [-0.0315, -0.0108, 0.0100, 0.0298], reach = [0.95, 1.05, 1.0, 0.86], thick = [1.03, 1.05, 1.0, 0.9];
+  const glove = (x, y, z) => {
+    // The back of the hand: broad at the knuckles, arched, narrow at the wrist.
+    const k = clamp((z + 0.004) / 0.095), w = lerp(0.0385, 0.0225, k ** 0.8), mid = lerp(0.0165, 0.0125, k) - 7 * x * x * (1 - k);
+    const q = [Math.max(Math.abs(x) - w + 0.012, 0), Math.max(Math.abs(y - mid) - 0.002, 0), Math.max(Math.abs(z - 0.041) - 0.036, 0)];
+    let d = Math.hypot(...q) - 0.0118;
+    let hold = 9;
     for (let i = 0; i < 4; i++) {
-      const fx = fingers[i], k = i === 0 || i === 3 ? 0.9 : 1, r = 0.0104 * (i === 3 ? 0.9 : 1);
-      let f = cone(x, y, z, [fx, 0.022, -0.008], [fx * 1.02, 0.004, -0.0235 * k], r * 1.12, r * 1.02);
-      f = smin(f, cone(x, y, z, [fx * 1.02, 0.004, -0.0235 * k], [fx, -0.0165, -0.011], r * 1.02, r), 0.004);
-      f = smin(f, cone(x, y, z, [fx, -0.0165, -0.011], [fx * 0.98, -0.0155, 0.011], r, r * 0.92), 0.004);
-      d = smin(d, f, 0.005);
+      const fx = fingers[i], l = reach[i], r = 0.0101 * thick[i], up = 0.0205 - (i === 3 ? 0.0035 : i === 0 ? 0.0015 : 0);
+      // Knuckle, three bones, and the leather pulled tight over the joints.
+      const a = [fx * 0.97, up, -0.002], b = [fx * 1.03, up - 0.0125, -0.002 - 0.0335 * l], c = [fx * 1.02, -0.0145, -0.0265 * l], e = [fx * 0.98, -0.0165, -0.002];
+      let f = cone(x, y, z, a, b, r * 1.10, r * 0.99);
+      f = smin(f, cone(x, y, z, b, c, r * 0.99, r * 0.93), 0.0025);
+      f = smin(f, cone(x, y, z, c, e, r * 0.93, r * 0.88), 0.0025);
+      f = smin(f, Math.hypot(x - a[0], y - a[1] - 0.0012, z - a[2] - 0.002) - r * 1.12, 0.006);
+      f = Math.min(f, Math.hypot(x - b[0], (y - b[1]) * 0.92, z - b[2]) - r * 1.04);
+      hold = i ? smin(hold, f, 0.0016) : f;
     }
-    let thumb = cone(x, y, z, [-0.026, 0.012, 0.06], [-0.045, -0.002, 0.03], 0.017, 0.0135);
-    thumb = smin(thumb, cone(x, y, z, [-0.045, -0.002, 0.03], [-0.033, -0.017, -0.002], 0.0135, 0.0115), 0.006);
-    thumb = smin(thumb, cone(x, y, z, [-0.033, -0.017, -0.002], [-0.012, -0.0285, -0.006], 0.0115, 0.0095), 0.005);
-    d = smin(d, thumb, 0.008);
-    return smin(d, cone(x, y, z, [0, 0.014, 0.075], [0.004, 0.006, 0.15], 0.024, 0.027), 0.018);
+    d = smin(d, hold, 0.0075);
+    const t = [[-0.022, 0.008, 0.072], [-0.0435, -0.003, 0.041], [-0.0440, -0.0165, 0.0125], [-0.0225, -0.0275, -0.008]];
+    let thumb = cone(x, y, z, t[0], t[1], 0.0165, 0.0135);
+    thumb = smin(thumb, cone(x, y, z, t[1], t[2], 0.0132, 0.0112), 0.004);
+    thumb = smin(thumb, cone(x, y, z, t[2], t[3], 0.0114, 0.0092), 0.003);
+    d = smin(d, thumb, 0.007);
+    d = smin(d, cone(x, y, z, [0, 0.012, 0.076], [0.001, 0.008, 0.112], 0.0245, 0.0262), 0.014);
+    // The hem of the glove.
+    const ring = Math.hypot(x - 0.001, (y - 0.0085) * 1.06) - 0.0282;
+    return Math.min(d + 0.0004 * Math.sin(z * 520 + Math.sin(x * 190) * 1.4) * clamp((z - 0.045) / 0.03), Math.hypot(Math.max(Math.abs(ring) - 0.0008, 0), Math.max(Math.abs(z - 0.106) - 0.0035, 0)) - 0.0016);
   };
-  const sleeve = (x, y, z) => {
-    const h = clamp((z - 0.118) / 0.42);
-    const cx = 0.004 + 0.05 * h, cy = 0.006 - 0.05 * h;
-    const a = Math.atan2(y - cy, x - cx);
-    const r = 0.037 + 0.021 * h + 0.0028 * Math.sin(z * 95 + Math.sin(a * 2) * 2) * h ** 0.5 + 0.0015 * Math.sin(a * 5 + z * 40);
-    let d = Math.max(Math.abs(Math.hypot(x - cx, (y - cy) * 1.06) - r) - 0.004, 0.118 - z);
-    d = Math.min(d, Math.max(Math.abs(Math.hypot(x - cx, (y - cy) * 1.06) - 0.0425) - 0.0045, 0.116 - z, z - 0.165));
-    return d;
+  const m = surfaceNets(glove, [-0.064, -0.045, -0.054], [0.052, 0.046, 0.116], cell, () => 3);
+  // The arm bends away down to the right.
+  const axis = (z) => {
+    const h = Math.max(0, z - 0.1);
+    return [0.002 + 0.16 * h * h + 0.045 * h, 0.0085 - 0.13 * h - 0.05 * h * h];
   };
-  return surfaceNets((x, y, z) => Math.min(skin(x, y, z), sleeve(x, y, z)), [-0.085, -0.14, -0.045], [0.14, 0.08, 0.56], cell, (p) => (sleeve(...p) < skin(...p) ? 2 : 3));
+  const around = (z0, z1, nu, nv, radius, mat) => m.sheet(nu, nv, (u, v) => {
+    const a = u * Math.PI * 2, z = lerp(z0, z1, v), [cx, cy] = axis(z), r = radius(a, z, v);
+    return [cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.95, z];
+  }, mat);
+  around(0.1, 0.17, 30, 3, (a, z) => 0.0312 + 0.0006 * Math.sin(a * 3 + z * 60), 4);
+  // Creases gather at the bend of the arm and slacken towards the cuff; the cloth hangs heavier below.
+  const sleeve = (a, z) => {
+    const h = clamp((z - 0.15) / 0.4), under = Math.max(0, -Math.sin(a));
+    const crease = Math.sin(z * 74 + 2.3 * Math.sin(a * 2 + 0.7) + Math.sin(a - 1) * 2) * 0.0030 * h ** 0.7 + Math.sin(z * 41 - a * 3 + 1.3) * 0.0022 * h ** 0.5;
+    return 0.0420 + 0.026 * h + crease + 0.011 * under ** 2 * (0.4 + h) + 0.0012 * Math.sin(a * 4 + z * 17);
+  };
+  around(0.158, 0.66, 44, 92, sleeve, 2);
+  // The cuff, turned back, with its edge rolled over, and two buttons.
+  const cuff = (a, z, v) => 0.0455 + 0.0022 * Math.sin(v * Math.PI) + 0.0016 * Math.sin(a * 2 + 1) + 0.0018 * Math.max(0, -Math.sin(a)) - 0.0045 * clamp(1 - v * 14) - 0.003 * clamp((v - 0.94) * 16);
+  around(0.118, 0.196, 44, 26, cuff, 2);
+  around(0.1185, 0.13, 44, 2, (a, z, v) => 0.0412 - 0.004 * v, 2);
+  for (const z of [0.14, 0.168]) {
+    const a = 1.02, [cx, cy] = axis(z), r = 0.0484, n = [Math.cos(a), Math.sin(a), 0], X = [-n[1], n[0], 0];
+    m.sheet(14, 5, (u, v) => {
+      const b = u * Math.PI * 2, w = Math.sin(v * Math.PI * 0.5) * 0.0062, up = Math.cos(v * Math.PI * 0.5) * 0.0026;
+      return [0, 1, 2].map((k) => [cx, cy, z][k] + n[k] * (r + up) + X[k] * Math.cos(b) * w + (k === 2 ? Math.sin(b) * w : 0));
+    }, 0);
+  }
+  return m;
 }
 
 // ---------------------------------------------------------------- flowers
