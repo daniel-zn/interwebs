@@ -14,6 +14,7 @@ export const STAFF = {
   siskin: { name: 'Siskin', job: 'Apprentice', pitch: 285 },
   niece: { name: 'The Niece', job: 'Proprietor', pitch: 175 },
   tannoy: { name: 'Tannoy', job: '', pitch: 200, tannoy: true },
+  lift: { name: 'Lift', job: '', pitch: 215, tannoy: true, ding: true },
 };
 
 // [speaker, line]
@@ -234,6 +235,20 @@ export const TALK = {
 };
 
 /** What you're told if you try a machine before its turn. */
+/** What the lift says, and how many seconds after the button. It was recorded some time ago, by somebody who's since taken the stairs. */
+export const LIFT = [
+  [2.6, 'Going down. Please stand clear of the sky.'],
+  [7.2, 'First lower. Topsoil, damp, and other people’s roots.'],
+  [12.8, 'Ninth lower. Coal, candles, and somewhere quiet to put them out.'],
+  [19.4, 'Lower Nothing. Change here for all trains. There are no trains.'],
+  [27.4, 'Limestone. Limestone. More limestone. Limestone.'],
+  [33.4, 'Extinct animals, large sizes. Please don’t lean on the past.'],
+  [42.2, 'Mountains, undersides. Customers are asked not to pull.'],
+  [51.2, 'Continents, spare. Trade only.'],
+  [57.6, 'Next floor, the ceiling.'],
+];
+export const LIFT_LAST = 'Slip Forty-two. Worlds, weather, and lost property.';
+
 export const EARLY = 'It’s chalked: NOT YET. There’s an order to these things.';
 export const LATE = 'Stamped and done. Best leave it.';
 
@@ -258,6 +273,11 @@ export const TANNOY = [
 
 /** Things to stop and look at: what you see when you do. */
 export const NOTES = {
+  timetable: ['Route 9', 'Buses to Nothing: one, at 1652. That was yours. Buses from Nothing are marked with a little cross, and at the bottom it says what the cross means. It means no.'],
+  nothing: ['The sign', 'OFFICIALLY THERE IS NOTHING HERE. It’s been here so long that it’s in the guidebook, under Views.'],
+  gauge: ['A rain gauge', 'Full. There’s a card tied to it that says EMPTY DAILY, and under that, in pencil: into what?'],
+  moor: ['The moor', 'It’s all like this. You’ve seen the best of it from the bus.'],
+  stairs: ['The stairs', 'One flight, 67,218,430 steps. Nine are loose. You’re late now, but you’ve got lovely calves.'],
   board: ['Noticeboard', '“FOUND: one Tuesday, slightly used.” “Works choir: basses wanted, also trebles, also a choir.” “Whoever is feeding the volcano, STOP.”'],
   peg: ['A hat on a peg', 'The peg says OKE. The hat has been dusted every morning for four hundred years. It’s still damp.'],
   returns: ['Returned worlds', '“Too loud.” “Client had pictured it flatter.” “Smells of goats; no goats fitted.” “Inhabited.” “Inhabited.” “Client says inhabited is fine now, please send it back.”'],

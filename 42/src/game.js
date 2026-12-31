@@ -10,6 +10,7 @@ import { Gallery } from './gallery.js';
 import { AIR } from './glsl.js';
 import { DOWN, END, HANG, LANDING, POST, PULPIT, PY, RI, RO, U, Ground, PLACES, into, out, place, polar, toPolar } from './layout.js';
 import { CEILING, Car, FLOOR, far, fast } from './car.js';
+import { Down } from './down.js';
 import { Frame } from './frame.js';
 import { Hand, TOOLS } from './hand.js';
 import { Line } from './line.js';
@@ -127,6 +128,7 @@ export class Game {
     this.birds = new Birds(this.planet, tier);
     scene.add(this.herds.g, this.birds.g);
     this.extras = new Extras(this.hall, this.ground, tier.name ?? 'medium');
+    this.way = new Down(this);
     this.companion = new Companion(this);
     this.reset();
   }
@@ -134,6 +136,7 @@ export class Game {
   /** Back to the start of a shift, on a new world. */
   reset(world = null) {
     this.out.end();
+    this.way.end();
     this.companion.reset();
     const s = (this.shift = new Shift());
     if (world) s.world = world;
@@ -230,14 +233,7 @@ export class Game {
     this.walked = 0;
     this.photo = null;
     this.waits = [];
-    const c = place('clock');
-    [this.x, this.z] = out(c.th, 0.9, 9.6);
-    this.y = 0;
-    this.yaw = c.th - 0.12;
-    this.pitch = 0;
-    this.vx = this.vz = 0;
-    this.idle = 9;
-    this.bob = 0;
+    this.stand();
     this.spot = null;
     this.places();
     this.light(0, true);
@@ -298,7 +294,7 @@ export class Game {
     }
     const who = STAFF[next.who], dur = Math.max(1.9, 1.15 + next.text.length * 0.056);
     this.line = { ...next, t: 0, dur };
-    if (who.tannoy) this.sound.chime();
+    if (who.tannoy) who.ding ? this.sound.ding() : this.sound.chime();
     this.ui.caption(who.name, next.text);
     this.sound.speak(who, Math.min(dur - 0.9, next.text.length * 0.042), next.text);
     this.crew[next.who]?.says?.(next.text, Math.min(dur - 0.9, next.text.length * 0.042));
@@ -475,6 +471,7 @@ export class Game {
 
   use() {
     if (this.phase === 'title' || this.phase === 'end') return;
+    if (this.phase === 'down') return this.way.use();
     if (this.companion.up) {
       this.companion.go();
       return;
@@ -527,16 +524,32 @@ export class Game {
 
   // ------------------------------------------------------------ the jobs
 
-  begin() {
+  /** Off to work: by the lift, the first time, or straight there. */
+  begin(there = true) {
     if (this.phase !== 'title') return false;
     this.phase = 'entering';
     this.fadeTo = 0;
-    this.wait(1, () => {
-      this.phase = 'shift';
-      this.fadeTo = 1;
-      this.ui.jobs(this.shift);
-    });
+    this.wait(1, () => (there || this.way.been ? this.clockRoom() : this.way.go()));
     return true;
+  }
+
+  /** Where every shift starts, however you got there. */
+  clockRoom() {
+    this.phase = 'shift';
+    this.fadeTo = 1;
+    this.stand();
+    this.ui.jobs(this.shift);
+  }
+
+  stand() {
+    const c = place('clock');
+    [this.x, this.z] = out(c.th, 0.9, 9.6);
+    this.y = 0;
+    this.yaw = c.th - 0.12;
+    this.pitch = 0;
+    this.vx = this.vz = 0;
+    this.idle = 9;
+    this.bob = 0;
   }
 
   clockOn() {
@@ -549,7 +562,11 @@ export class Game {
       this.sound.level(this.sound.motor, 0.10, 0.5);
       this.wait(5.3, () => this.sound.level(this.sound.motor, 0, 0.3));
     });
-    this.wait(1.5, () => this.sound.tune('reveal'));
+    this.wait(1.5, () => {
+      if (this.way.sung) this.sound.horn(38); // you've just had the tune, in the lift
+      else this.sound.tune('reveal');
+      this.way.sung = false;
+    });
     this.wait(4.6, () => this.ui.title('Slip 42', 'Worlds made here. Mind your head.'));
     this.wait(9.5, () => this.say('hello', () => {
       this.stroll('dunnock', 'middles', 3.5, -11.7);
@@ -1654,6 +1671,7 @@ export class Game {
     const due = this.waits.filter((w) => w.t <= 0);
     if (due.length) this.waits = this.waits.filter((w) => w.t > 0);
     for (const w of due) w.fn();
+    if (this.phase === 'down') return this.way.update(dt, input);
 
     this.move = input.move;
     const playing = ['shift', 'top', 'ride'].includes(this.phase);
@@ -1753,7 +1771,7 @@ export class Game {
 
   /** Whether what shines in things is a picture of the place, or just a sky. */
   get roofed() {
-    return !this.out.on && this.phase !== 'top';
+    return !this.out.on && this.phase !== 'top' && this.phase !== 'down';
   }
 
   get home() {
@@ -1761,6 +1779,10 @@ export class Game {
   }
 
   layers() {
+    return this.phase === 'down' && this.way.on ? this.way.layers() : this.behind();
+  }
+
+  behind() {
     const u = this.planet.u, map = this.sun.shadow.map, on = this.phase === 'top' || (this.phase === 'ride' && (this.car.high ?? 1e9) < 80);
     return [
       this.out.on ? this.out.layer(this.yardCam) : { scene: this.yard.scene, camera: this.yardCam, before: () => (AIR.uHzD.value = this.haze) },

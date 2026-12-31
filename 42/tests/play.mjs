@@ -86,6 +86,111 @@ async function open(name, options, query = '&manual') {
   return { page, get, pass, done };
 }
 
+/** Off to work, and straight past the scenery. */
+async function toWork(page, pass, get, press) {
+  await page.waitForFunction(() => slip42.game.way.built || slip42.game.way.been, null, { timeout: 90000 });
+  await press('#begin');
+  await pass(1.6);
+  if ((await get('g.phase')) !== 'down') return;
+  await pass(8);
+  await press('#stairs');
+  await pass(1.8);
+}
+
+/** The long way to work: a moor, a hut, a hole, and then all of it. */
+async function down() {
+  const { page, get, pass, done } = await open('down', { viewport: { width: 640, height: 360 } });
+  const text = (id) => page.evaluate((i) => document.getElementById(i).textContent, id);
+  /** Follow these with the forward key held. */
+  const along = async (points) => {
+    await page.keyboard.down('KeyW');
+    const said = await page.evaluate((list) => {
+      const L = slip42, g = L.game;
+      for (const [x, z] of list) {
+        let t = 0;
+        while (Math.hypot(g.x - x, g.z - z) > 0.3 && t < 12) {
+          g.yaw = Math.atan2(g.x - x, g.z - z);
+          L.step(1 / 30);
+          t += 1 / 30;
+        }
+        if (t >= 12) return `stuck at ${g.x.toFixed(1)}, ${g.z.toFixed(1)}`;
+      }
+      return 'there';
+    }, points);
+    await page.keyboard.up('KeyW');
+    await pass(0.4);
+    return said;
+  };
+  await page.waitForFunction(() => slip42.game.way.built, null, { timeout: 90000 });
+  check((await get('g.phase')) === 'title', 'down: it’s all dug while the title’s up');
+  await page.click('#begin');
+  await pass(2.4);
+  check((await get('g.phase')) === 'down' && (await get('g.way.stage')) === 'moor', 'you turn up on the moor');
+  check(!(await page.isVisible('#stairs')), 'and nobody mentions the stairs yet');
+  await page.keyboard.press('KeyG');
+  await pass(0.3);
+  check(!(await get('g.companion.up')) && !(await get('g.companion.g.visible')), 'there’s no book out here');
+  check((await along([[2.6, 24.2]])) === 'there' && (await get('G.face({ x: 3.35, y: 1.42, z: 23.35 })')) === 'Look: the timetable', 'there’s a timetable');
+  await page.keyboard.press('KeyE');
+  await pass(0.3);
+  check(/1652/.test(await text('note-text')), 'with a bus on it', await text('note-text'));
+  const got = await along([[-1.5, 18.9], [-1.9, 16.2], [-1.2, 13.2], [0.5, 10.4], [0.9, 7.6], [0.1, 4.4], [0, 3.4]]);
+  check(got === 'there', 'there’s a way over the bog', got);
+  check(await page.isVisible('#stairs'), 'and by now there are stairs');
+  check((await get('G.face({ x: 0, y: 1.2, z: 2.6 })')) === 'Open the staff door', 'the hut has a door', await text('prompt-text'));
+  await page.keyboard.press('KeyE');
+  await pass(1.5);
+  check((await along([[0, 1.8], [0, 0.1]])) === 'there', 'which opens');
+  check((await get('G.face({ x: 0.84, y: 1.4, z: -0.8 })')) === 'Press the button', 'the lift has a button', await text('prompt-text'));
+  await page.keyboard.press('KeyE');
+  await pass(3);
+  check((await get('g.way.stage')) === 'lift' && /sky/.test(await text('caption')), 'which works', await text('caption'));
+  await page.keyboard.press('KeyG');
+  await pass(0.3);
+  check(!(await get('g.companion.up')), 'nor in the lift');
+  const made = await get('L.renderer.info.memory.geometries'), seen = [];
+  for (const t of [14, 22, 35, 45, 55]) {
+    await pass(t - (await get('g.way.t')));
+    await get('L.draw()');
+    seen.push(await get('g.way.layers().length'));
+  }
+  check(seen.join() === '1,1,2,2,2', 'things go by', seen.join());
+  check(/km down/.test(await text('dial')), 'a long way down', await text('dial'));
+  await pass(66 - (await get('g.way.t')));
+  await get('L.draw()');
+  check((await get('g.way.stage')) === 'roof' && (await get('g.way.high')) > 3e6, 'you come out through the roof', await text('dial'));
+  const took = await get('(() => { let t = 0; while (g.phase === "down" && t < 60) { L.step(0.1); t += 0.1; } return t; })()');
+  check(took > 18 && took < 32, 'and all the way down to the gallery', `${took.toFixed(1)} s`);
+  const at = await get('[g.phase, g.x, g.y, g.z, g.shift.job, g.gallery.shutter.up]');
+  check(at[0] === 'shift' && Math.hypot(at[1] + 289.4, at[2], at[3] - 399.9) < 0.3 && at[4] === 0 && at[5] === 0, 'where it always starts', at.map((v) => v?.toFixed?.(1) ?? v).join(' '));
+  await get('L.draw()');
+  await page.waitForTimeout(1600);
+  await pass(0.1);
+  check((await get('g.way.scene')) == null && !(await page.$('#stairs')) && (await get('L.renderer.info.memory.geometries')) < made, 'and the way down’s been taken away', `${made} to ${await get('L.renderer.info.memory.geometries')}`);
+  await page.keyboard.press('KeyP');
+  await page.click('#restart');
+  await pass(2.5);
+  check((await get('g.phase')) === 'shift', 'a new shift starts at the clock');
+  await done();
+
+  // Regulars.
+  const two = await open('down', { viewport: { width: 640, height: 360 } });
+  await two.page.waitForFunction(() => slip42.game.way.built, null, { timeout: 90000 });
+  await two.get('g.worlds.push({ name: "Elsewhere" })');
+  await two.page.click('#begin');
+  await two.pass(2.4);
+  check(await two.page.isVisible('#stairs'), 'regulars are told about the stairs at once');
+  await two.page.keyboard.press('KeyX');
+  await two.pass(2.6);
+  check((await two.get('g.phase')) === 'shift' && /flight/.test(await two.page.textContent('#note-text')), 'and take them', await two.page.textContent('#note-text'));
+  await two.done();
+
+  const three = await open('down', { viewport: { width: 640, height: 360 } }, '&manual&job=seas');
+  await three.pass(1);
+  check((await three.get('g.phase')) === 'shift' && !(await three.get('g.way.job')), 'if you’re sent somewhere there’s no moor on the way');
+  await three.done();
+}
+
 async function shift() {
   const { page, get, pass, done } = await open('shift', { viewport: { width: 640, height: 360 } });
   const job = () => get('g.shift.now?.id ?? "all done"');
@@ -108,8 +213,8 @@ async function shift() {
     await pass(0.1);
   };
 
-  await page.click('#begin');
-  await pass(2.5);
+  await toWork(page, pass, get, (id) => (id === '#stairs' ? page.keyboard.press('KeyX') : page.click(id))); // (the mouse is busy looking round)
+  await pass(0.5);
   check((await get('g.phase')) === 'shift', 'the button starts the shift');
   await use('sp.clock', 'Clock on');
   await stamped('clock', 'clocking on opens the card');
@@ -286,7 +391,8 @@ async function shift() {
   await pass(10);
   await stamped('launch', 'the last job is stamped');
   check(/^(Dotterel|The Niece)$/.test(await page.textContent('#who')), 'Dotterel’s found something out', await page.textContent('#said'));
-  await pass(36);
+  await get('G.hush()'); // they've a good deal to say about it
+  await pass(2);
   check(await page.isVisible('#ending'), 'there’s a certificate');
   check((await page.textContent('#cert-name')) === 'Mum’s World 2', 'with its name on');
   const cert = await page.textContent('#cert');
@@ -315,8 +421,8 @@ async function shift() {
   await page.click('#restart');
   await pass(1.5);
   check((await get('g.phase')) === 'title' && (await page.isVisible('#worlds button')) && !page.url().includes('#'), 'and back to the yard, where it’s on the front page');
-  await page.click('#begin');
-  await pass(3);
+  await toWork(page, pass, get, (id) => (id === '#stairs' ? page.keyboard.press('KeyX') : page.click(id))); // (the mouse is busy looking round)
+  await pass(1);
   check((await get('g.shift.job')) === 0 && (await get('g.phase')) === 'shift', 'another shift starts from the beginning');
   check((await get('g.away_[2]')) === 0 && (await get('g.yard.open')) === 0 && (await get('g.planet.u.uWet.value')) === 0, 'on a bare world, with the doors shut');
   await page.waitForTimeout(300);
@@ -512,8 +618,8 @@ async function book() {
     await page.keyboard.press('KeyG');
     await pass(1);
   };
-  await page.click('#begin');
-  await pass(2.5);
+  await toWork(page, pass, get, (id) => (id === '#stairs' ? page.keyboard.press('KeyX') : page.click(id))); // (the mouse is busy looking round)
+  await pass(0.5);
   await key();
   check(!(await get(`${c}.up`)), 'there’s no book until you’ve clocked on');
   await get("g.skipTo('heights')");
@@ -600,8 +706,8 @@ async function phone() {
   const box = async (sel) => page.locator(sel).boundingBox();
   const inside = (b, w, h) => b && b.x >= 0 && b.y >= 0 && b.x + b.width <= w + 0.5 && b.y + b.height <= h + 0.5;
   check(inside(await box('#begin'), 390, 844), 'phone: the title fits');
-  await page.tap('#begin');
-  await pass(2.5);
+  await toWork(page, pass, get, (id) => page.tap(id));
+  await pass(0.5);
   const cdp = await page.context().newCDPSession(page);
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })) });
   const was = await get('[g.x, g.z, g.yaw]');
@@ -649,7 +755,7 @@ async function phone() {
 }
 
 try {
-  const all = { shift, reachable, restarts, flight, book, phone }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
+  const all = { down, shift, reachable, restarts, flight, book, phone }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
   await Promise.all(only.map((k) => all[k]().catch((e) => check(false, 'a test fell over', e.stack?.slice(0, 600)))));
 } finally {
   await browser.close();

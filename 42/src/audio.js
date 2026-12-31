@@ -174,7 +174,7 @@ export class Sound {
     send.gain.value = 0.25;
     g.connect(send).connect(this.space);
     s.start(c.currentTime, Math.random() * 2);
-    return { g, f };
+    return { g, f, s };
   }
 
   level(node, v, time = 0.4) {
@@ -330,6 +330,14 @@ export class Sound {
       this.tone({ f: hz(n), d: 0.9, g: 0.05, at: i * 0.26, wet: 1.2, type: 'triangle' });
       this.tone({ f: hz(n + 12), d: 0.5, g: 0.02, at: i * 0.26, wet: 1.2 });
     });
+  }
+
+  /** A lift, saying where it is. */
+  ding() {
+    for (const [n, at] of [[79, 0], [75, 0.42]]) {
+      this.tone({ f: hz(n), d: 1.5, g: 0.075, at, wet: 0.5, type: 'triangle' });
+      this.tone({ f: hz(n) * 2.76, d: 0.5, g: 0.02, at, wet: 0.5 });
+    }
   }
 
   /** A small thing that isn't a voice. */

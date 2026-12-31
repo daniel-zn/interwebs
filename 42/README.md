@@ -76,6 +76,7 @@ standing, one side at a time, and used for the reflections.
 | `src/meadow.js`, `src/trees.js` | Whatever's growing where you are. Every square of the world always grows the same thing |
 | `src/frame.js` | Keeping track of where you are to the millimetre, on something that size |
 | `src/car.js` | The car, its gearing, and how it drives itself |
+| `src/down.js` | The way in: the moor, the hut, the lift, what the lift goes past, and the drop from the roof to the clock room. Built while the title's up, thrown away after. |
 | `src/yard.js`, `src/points.js` | The hall, the doors, the cradle, the cranes, and the worlds next door |
 | `src/gallery.js` | The deck, the shops, their machines, and the curiosities |
 | `src/top.js` | The landing place, and what the fitters left there |

@@ -31,7 +31,7 @@ export const ENTRIES = {
     'Point it at whatever’s bothering you. It’ll tell you what it is, what it was supposed to be, and which department says it was the other one.',
     'The motto on the cover is the result of a nine-year inquiry, and it’s never once been accepted in evidence.',
   ] },
-  here: { name: 'Where you are', art: 'here', see: ['yard', 'ends'], say: [
+  here: { name: 'Where you are', art: 'here', see: ['yard', 'ends', 'moor'], say: [
     'This is you. You’re the upright one.',
     'This is the gallery you’re standing on. It’s about six hundred metres long, and it took a weekend, if you count the rest of the week.',
     'This is the world it’s for. The gallery’s still in the picture. It’s about as big as the full stop on the invoice.',
@@ -262,7 +262,7 @@ export const ENTRIES = {
     'The yellow line goes round the departments in order. It was painted in one go, by somebody who then found they’d nowhere to stand.',
     'They were very good about it. They’re in Accounts now.',
   ] },
-  yard: { name: 'The yard', art: 'yard', see: ['here', 'holes'], say: [
+  yard: { name: 'The yard', art: 'yard', see: ['here', 'holes', 'lift'], say: [
     'The yard was dug from the inside, which saved having to go and find a hole.',
     'It’s so big that the far end has its own accent.',
     'There’s a bulb gone in the roof. Somebody’s been sent up with a ladder. They set out in the spring.',
@@ -414,9 +414,21 @@ export const ENTRIES = {
     'Tea’s a leaf that’s been shown some hot water. It isn’t clear why this helps.',
     'The kettle on Level Two’s been boiling since the yard was opened. It turned out to be one of the smaller stars, and it seemed rude to say.',
   ] },
-  holes: { name: 'Holes', art: 'hole', more: 1, see: ['yard', 'lost'], say: [
+  holes: { name: 'Holes', art: 'hole', more: 1, see: ['yard', 'lost', 'moor'], say: [
     'A hole’s the only thing you can put in a bucket to make it lighter.',
     'The yard gets through a great many. They come on a lorry, and if it hits a bump, they’ve to go back for the road.',
+  ] },
+  moor: { name: 'The moor', art: 'moor', more: 1, see: ['lift', 'here'], say: [
+    'The moor’s what the yard’s kept under. It’s four hundred miles of wet, with a slightly drier bit for visitors.',
+    'It was looked over for mines, for farms and for holidays, and turned down for all three. That’s how the yard knew it had found the place.',
+    'Officially there’s nothing there. Somebody goes out on the first of the month to make sure, and signs for it.',
+    'There’s one bus a day to it, and none back. The company’s got a lot of buses up there by now, and is trying to remember why.',
+  ] },
+  lift: { name: 'The lift', art: 'lift', more: 1, see: ['moor', 'falling'], say: [
+    'The lift gets you from the moor to the yard in a minute and a half. The stairs take nineteen years, and there’s nowhere to put your bag.',
+    'On the way it goes past coal, a station, something very old and the undersides of some mountains. It doesn’t stop. It’d only encourage them.',
+    'There are nine buttons in it, and one of them’s connected. The rest are for people who like to be asked.',
+    'The voice belongs to somebody who came to read the meter. They said one or two things on the way down, and it was felt they couldn’t be improved.',
   ] },
   purpose: { name: 'What it’s all for', art: 'purpose', more: 1, see: ['buns', 'fortytwo'], say: [
     'This entry was taken out for being too long, and then put back for being too short.',

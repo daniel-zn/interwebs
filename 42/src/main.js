@@ -107,9 +107,9 @@ async function start() {
       canvas.requestPointerLock?.()?.catch?.(() => {});
     } catch { /* drag to look instead */ }
   };
-  const playing = () => ['shift', 'top', 'ride'].includes(game.phase);
-  const begin = () => {
-    if (!game.begin()) return;
+  const playing = () => ['shift', 'top', 'ride', 'down'].includes(game.phase);
+  const begin = (there = false) => {
+    if (!game.begin(there === true)) return;
     $('title').classList.add('gone');
     document.body.classList.add('playing');
     $('menu').hidden = false;
@@ -157,6 +157,7 @@ async function start() {
       if (!paused && !game.make('turn', Math.sign(e))) game.tool('wide', e * 0.07);
       return;
     }
+    if (!paused && game.phase === 'down' && (kind === 'pad' ? e === 1 : e?.code === 'KeyX')) return game.way.stairs();
     if (kind === 'pad' && !paused && MAKEPAD[e] && game.make(...MAKEPAD[e])) return;
     if (kind === 'pad' && !paused && TOOLPAD[e] && game.tool(...TOOLPAD[e])) return;
     if (kind === 'pad') {
@@ -245,7 +246,7 @@ async function start() {
     $('ending').hidden = true;
     fresh();
     game.phase = 'title';
-    begin();
+    begin(true);
   };
   $('restart').addEventListener('click', () => {
     const out = game.out.on;
@@ -285,6 +286,7 @@ async function start() {
     $('menu').hidden = $('next').hidden = true;
     sent = null;
     front();
+    if (!game.way.been) game.way.make();
     $('title').classList.remove('gone');
   };
   const front = () => {
@@ -498,7 +500,7 @@ async function start() {
     if (game.roofed) game.surround.update(game, frameT, first);
     first = false;
     picture.dt = manual ? 99 : frameT;
-    o.used.value = game.home ? 0.5 : 0;
+    o.used.value = game.phase === 'down' ? game.way.used : game.home ? 0.5 : 0;
     picture.render(game.layers());
     paintEdges();
   }
@@ -567,6 +569,8 @@ async function start() {
   await Promise.race([Promise.all([game.crew.dunnock.ready, scansIn()]), new Promise((ok) => setTimeout(ok, 9000))]);
   Person.warm(renderer, scene, camera).catch((e) => console.warn(e));
   document.body.classList.remove('loading');
+  // There's a moor to put up, and a hole to dig in it, while you're reading that.
+  if (game.phase === 'title') setTimeout(() => game.phase === 'title' && game.way.make(), 400);
   requestAnimationFrame(loop);
 }
 
