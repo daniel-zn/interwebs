@@ -287,6 +287,7 @@ export class Game {
       if (L.t < L.dur) return;
       if (c) c.talk = 0;
       this.line = null;
+      this.sound.quiet();
       this.ui.caption('', '');
     }
     const next = this.lines.shift();

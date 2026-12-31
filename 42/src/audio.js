@@ -387,11 +387,24 @@ export class Sound {
     for (const [m, l] of [[1, 1], [1.004, 0.8], [1.5, 0.5]]) this.tone({ f: hz(n) * m, a: 0.35, d: 3.4, g: g * l, type: 'sawtooth', cut: 420, wet: 1.4, at, pan });
   }
 
+  /** Whoever's talking stops. */
+  quiet() {
+    this.mouth?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
+    this.mouth = null;
+  }
+
   /** Somebody talking: a run of vowels at their own pitch. */
   speak(who, seconds, text = '') {
     const c = this.ctx;
     if (!c) return;
-    const n = Math.max(1, Math.round(seconds * 5.6));
+    this.quiet();
+    const n = Math.max(1, Math.round(seconds * 5.6)), mouth = (this.mouth = c.createGain());
+    if (who.tannoy) {
+      const h = c.createBiquadFilter();
+      h.type = 'highpass';
+      h.frequency.value = 700;
+      this.out(mouth.connect(h), 1.6, 0);
+    } else this.out(mouth, 0.12, 0);
     for (let i = 0; i < n; i++) {
       const code = text.charCodeAt((i * 7 + 3) % Math.max(1, text.length)) || 97;
       if (code === 32 && i % 3 === 0) continue;
@@ -421,12 +434,7 @@ export class Sound {
         a.gain.value = l;
         src.connect(b).connect(a).connect(e);
       }
-      if (who.tannoy) {
-        const h = c.createBiquadFilter();
-        h.type = 'highpass';
-        h.frequency.value = 700;
-        this.out(e.connect(h), 1.6, 0);
-      } else this.out(e, 0.12, 0);
+      e.connect(mouth);
       src.start(t);
       src.stop(t + d + 0.2);
     }

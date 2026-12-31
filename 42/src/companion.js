@@ -372,7 +372,8 @@ export class Companion {
   }
 
   hush() {
-    this.saying = null;
+    if (this.saying != null && !this.game.line) this.game.sound.quiet();
+    this.saying = this.utter = null;
     try {
       if (this.aloud) speechSynthesis.cancel();
     } catch { /* it never could talk */ }
@@ -383,6 +384,7 @@ export class Companion {
     if (!ENTRIES[id]) return;
     this.hush();
     this.id = id;
+    this.whim = null;
     this.text = words(id, this.game);
     this.t = 0;
     this.step = 0;
@@ -452,7 +454,7 @@ export class Companion {
 
   aside() {
     const l = ASIDES.filter((k) => !this.last.includes(k)), fresh = l.filter((k) => !this.read.has(k)), from = fresh.length ? fresh : l;
-    return from[Math.floor(Math.random() * from.length)];
+    return (this.whim ??= from[Math.floor(Math.random() * from.length)]);
   }
 
   /** What it'd do if you pressed the button. */
@@ -604,7 +606,7 @@ export class Companion {
         this.over = true;
         g.ui.caption('', '');
       }
-    } else if (this.held) this.saying = null;
+    } else if (this.held && this.saying != null) this.hush();
     this.next_ = null;
     this.place(dt);
     this.lamp.emissiveIntensity = this.up ? (this.over ? 0.8 : 2.4 + 1.2 * Math.sin(this.t * 11)) / Math.max(0.3, g.eyes) : 0;
@@ -624,12 +626,12 @@ export class Companion {
       g.sound.speak(VOICE, Math.min(dur - 0.9, text.length * 0.043), text);
       return;
     }
-    const u = new SpeechSynthesisUtterance(text), step = this.step, id = this.id;
+    const u = (this.utter = new SpeechSynthesisUtterance(text));
     u.lang = 'en-GB';
     u.rate = 1.02;
     u.voice = speechSynthesis.getVoices().find((v) => v.lang === 'en-GB') ?? null;
     u.onend = u.onerror = () => {
-      if (this.step === step && this.id === id) this.spoken = true;
+      if (this.utter === u) this.spoken = true;
     };
     speechSynthesis.speak(u);
   }
