@@ -626,6 +626,24 @@ export class Gallery {
       k.ball(0.018, x, y + ph / 500, d - 0.19, C.red, { rough: 0.3, seg: 8 });
     }
     this.spot('board', p, -2.4, 1.7, d - 0.3);
+    // The lift you came down in, folded shut and gone back up for somebody else.
+    k.at(1.2, 0, d - 0.06, Math.PI, () => {
+      k.box(2.36, 2.62, 0.06, 0, 0, 0.0, 0x11100f, { mat: 'tiles', uv: 0.9, rough: 0.9, bevel: 0 });
+      k.box(0.5, 0.02, 0.05, 0.2, 2.42, 0.05, C.cream, { glow: 1.4, bevel: 0 });
+      for (const s of [-1, 1]) k.box(0.2, 2.8, 0.2, s * 1.26, 0, 0.08, C.dkmint, { rough: 0.45, metal: 0.3 });
+      k.box(2.76, 0.24, 0.24, 0, 2.6, 0.09, C.dkmint, { rough: 0.45, metal: 0.3 });
+      k.box(2.32, 0.05, 0.2, 0, 0, 0.1, C.brass, { metal: 0.9, rough: 0.35 });
+      const n = 12, w1 = 2.28 / n;
+      for (let i = 0; i <= n; i++) k.bar([-1.14 + i * w1, 0.06, 0.1], [-1.14 + i * w1, 2.58, 0.1], 0.014, C.brass, { metal: 0.55, rough: 0.4 });
+      for (let i = 0; i < n; i++) for (let j = 0; j < 6; j++) {
+        const x = -1.14 + i * w1, y = 0.08 + j * 0.415, up = (i + j) % 2;
+        k.bar([x, y + (up ? 0 : 0.415), 0.125], [x + w1, y + (up ? 0.415 : 0), 0.125], 0.011, C.brass, { metal: 0.55, rough: 0.4 });
+      }
+      k.box(0.05, 0.34, 0.07, -0.98, 1.0, 0.16, C.brass, { metal: 0.95, rough: 0.2 });
+      k.panel(1.9, 0.5, 0, 3.16, 0.08, 0xffffff, { mat: 'sign', uvs: S.enamel('LIFT', 380, 100, { sub: 'TO THE SKY. ALLOW A MINUTE' }), rough: 0.3 });
+      k.box(0.16, 0.3, 0.05, -1.62, 1.05, 0.06, C.brass, { metal: 0.95, rough: 0.3 });
+      k.ball(0.036, -1.62, 1.2, 0.09, C.cream, { rough: 0.25, seg: 12, glow: 0.5 });
+    });
     // The time clock, by the shutter.
     k.box(0.75, 1.3, 0.3, w / 2 - 1.5, 0.95, 0.6, C.dkwood, { rough: 0.45 });
     k.cyl(0.29, 0.06, w / 2 - 1.5, 1.9, 0.77, C.brass, { lie: 'z', metal: 0.95, rough: 0.25, seg: 32 });
