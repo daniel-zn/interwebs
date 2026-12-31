@@ -185,7 +185,9 @@ await Promise.all([[390, 664], [375, 553], [820, 1180], [1280, 640]].map(async (
     await page.screenshot({ path: `${SHOTS}/web-${w}x${h}.png` });
   }
   if (w === 390) {
-    await Promise.all([page.waitForURL('**/arcade/'), page.tap('.lamp[data-id="arcade"]')]);
+    // A finger taps where the lamp is. page.tap() scrolls the page to retry, and can land mid-scroll on another lamp.
+    const lamp = await page.locator('.lamp[data-id="arcade"]').boundingBox();
+    await Promise.all([page.waitForURL('**/arcade/'), page.touchscreen.tap(lamp.x + lamp.width / 2, lamp.y + lamp.height / 2)]);
     check(true, `${at}: tapping a lamp opens it`);
   }
   await ctx.close();
