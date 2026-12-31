@@ -22,13 +22,22 @@ function table(lengths) {
 /** The bytes in a gzip file. Throws when there is something wrong with it. */
 export function gunzipSlowly(src) {
   if (src[0] !== 0x1f || src[1] !== 0x8b || src[2] !== 8) throw new Error('That is not gzip.');
+  if (src.length < 18) throw new Error('The file ends too soon.');
   const flags = src[3], end = src.length - 8, size = new DataView(src.buffer, src.byteOffset).getUint32(src.length - 4, true);
   let at = 10;
   if (flags & 4) at += 2 + src[at] + src[at + 1] * 256;
-  for (const f of [8, 16]) if (flags & f) while (src[at++]);
+  for (const f of [8, 16]) if (flags & f) while (at < end && src[at++]);
   if (flags & 2) at += 2;
-  const out = new Uint8Array(size);
-  let n = 0, hold = 0, held = 0;
+  if (at > end) throw new Error('The file ends too soon.');
+  // The size is the file's last word, which means nothing in one that was cut short: room is made as it is needed.
+  let out = new Uint8Array(Math.min(size, src.length * 8)), n = 0, hold = 0, held = 0;
+  const room = (length) => {
+    if (n + length > size) throw new Error('The file is damaged.');
+    if (n + length <= out.length) return;
+    const more = new Uint8Array(Math.min(size, Math.max(n + length, out.length * 2)));
+    more.set(out);
+    out = more;
+  };
   const need = (bits) => {
     while (held < bits) {
       if (at > end + 4) throw new Error('The file ends too soon.');
@@ -59,9 +68,11 @@ export function gunzipSlowly(src) {
     if (kind === 0) {
       at -= held >> 3; // whole bytes that were read ahead go back
       hold = held = 0;
-      const length = src[at] | (src[at + 1] << 8);
+      const length = src[at] | (src[at + 1] << 8), check = src[at + 2] | (src[at + 3] << 8);
       at += 4;
-      if (n + length > size) throw new Error('The file is damaged.');
+      if (at + length > end) throw new Error('The file ends too soon.');
+      if ((length ^ check) !== 0xffff) throw new Error('The file is damaged.');
+      room(length);
       out.set(src.subarray(at, at + length), n);
       at += length;
       n += length;
@@ -90,12 +101,16 @@ export function gunzipSlowly(src) {
       const s = symbol(codes);
       if (s === 256) break;
       if (s < 256) {
-        if (n >= size) throw new Error('The file is damaged.');
+        if (n === out.length) room(1);
         out[n++] = s;
         continue;
       }
-      const length = LENGTH[s - 257] + take(LENGTH_BITS[s - 257]), d = symbol(backs), back = BACK[d] + take(d < 2 ? 0 : (d >> 1) - 1);
-      if (back > n || n + length > size) throw new Error('The file is damaged.');
+      if (s > 285) throw new Error('The file is damaged.');
+      const length = LENGTH[s - 257] + take(LENGTH_BITS[s - 257]), d = symbol(backs);
+      if (d > 29) throw new Error('The file is damaged.');
+      const back = BACK[d] + take(d < 2 ? 0 : (d >> 1) - 1);
+      if (back > n) throw new Error('The file is damaged.');
+      room(length);
       for (let i = 0; i < length; i++, n++) out[n] = out[n - back];
     }
   }

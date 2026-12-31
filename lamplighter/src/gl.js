@@ -71,6 +71,8 @@ export function compilePrograms(gl, sources) {
     async finish() {
       if (parallel) {
         while (building.some((b) => !gl.getProgramParameter(b.p, parallel.COMPLETION_STATUS_KHR))) {
+          // (what a lost context was building never gets done, not even once the context is back)
+          if (!gl.isProgram(building[0].p)) throw new Error('The graphics card let go of the shaders.');
           await new Promise((ok) => setTimeout(ok, 12));
         }
       }
