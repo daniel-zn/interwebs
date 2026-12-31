@@ -1122,7 +1122,11 @@ async function numbers() {
 
 try {
   const all = { down, shift, reachable, restarts, odds, later, flight, book, phone, edges, numbers }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
-  await Promise.all(only.map((k) => all[k]().catch((e) => check(false, 'a test fell over', e.stack?.slice(0, 600)))));
+  // Drawing without a graphics chip takes about 40 seconds of processor time a page just to load, so only a few are open at once.
+  const left = [...only], next = async () => {
+    for (let k; (k = left.shift()); ) await all[k]().catch((e) => check(false, `${k}: a test fell over`, e.stack?.slice(0, 600)));
+  };
+  await Promise.all([next(), next(), next(), next()]);
 } finally {
   await browser.close();
   server.close();
