@@ -134,7 +134,9 @@ would otherwise watch as site files).
   field, which `letters.js` makes from their outlines. The page scrolls natively; the canvas
   only follows, and nothing's uploaded or worked out again on the way (`npm run check` makes
   sure). Phones get fewer pixels and fewer reflections, and 30 frames a second while nobody's
-  scrolling. `figures.js` draws the people's silhouettes, and
+  scrolling. Opening a place goes down its hallway and through the screen, and its lamps
+  stream by, over the colour the next page starts with (`ground` in `build.mjs`), until that
+  page is there. `figures.js` draws the people's silhouettes, and
   `sound.js` is the rain and thunder, off until asked for. No libraries; reduced motion
   gets one still picture, and with nobody about for 90 seconds (or on a machine that can't
   keep up) it all stops. The type is Chakra Petch (`fonts/LICENSE.txt`).

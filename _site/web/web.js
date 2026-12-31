@@ -16,9 +16,10 @@ const fine = !matchMedia('(pointer: coarse)').matches; // not a phone or a table
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const mix = (a, b, t) => a + (b - a) * t;
 const smooth = (t) => t * t * (3 - 2 * t);
-const PLAIN = getComputedStyle(root).getPropertyValue('--night').trim().match(/\w\w/g).map((c) => parseInt(c, 16) / 255);
+const rgb = (hex) => hex.trim().match(/\w\w/g).map((c) => parseInt(c, 16) / 255);
+const PLAIN = rgb(getComputedStyle(root).getPropertyValue('--night'));
 
-const places = $$('.place').map((el, i) => ({ i, el, screen: $('.screen', el), glow: 0, ready: false, box: [0, 0, 0, 0] }));
+const places = $$('.place').map((el, i) => ({ i, el, screen: $('.screen', el), ground: el.dataset.ground ? rgb(el.dataset.ground) : PLAIN, glow: 0, ready: false, box: [0, 0, 0, 0] }));
 const letters = [], lit = new Float32Array(LETTERS);
 let night = null, vw = 0, vh = 0, big = 0, pageH = 0, over = 0, focal = 1000, scale = 1, signAt = null, tall = 40;
 let hot = null, launching = null, dirty = true, awake = false, time = 40;
@@ -179,14 +180,19 @@ for (const it of places) {
     if (!night || reduced.matches || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     if (launching) return;
-    launching = { it, t: 0 };
+    launching = { it, t: 0, far: 0 };
     document.body.classList.add('launching');
     dirty = true;
   });
 }
-addEventListener('pageshow', () => {
+/** Back to the wall. */
+function land() {
   launching = null;
+  dirty = true;
   document.body.classList.remove('launching');
+}
+addEventListener('pageshow', () => {
+  land();
   rebuild(); // the window may have changed shape since
 });
 addEventListener('pointermove', (e) => {
@@ -361,6 +367,10 @@ function gamepad(at) {
 
 // ------------------------------------------------------------------ frames
 let pace = 16, lookAt = 2500, trial = null, capped = false, slow = 0, calm = false;
+// Into a place, in seconds: when we're through its screen; when the light has nearly gone, and its page can come; and when
+// to stop waiting for that. The page is asked for sooner than it can come by about as long as this one took to answer.
+const [came] = performance.getEntriesByType('navigation');
+const THROUGH = 0.8, READY = 0.95, ENOUGH = 20, LEAVE = READY - clamp((came?.responseStart - came?.requestStart) / 1000 * 0.7 || 0, 0, 0.45);
 let last = 0, seen = -1, beat = 0, rested = false, fallen = 0, lead = 0;
 const box = new Float32Array(Math.max(1, places.length) * 4), shows = new Float32Array(box.length);
 function frame(at) {
@@ -419,25 +429,35 @@ function frame(at) {
     shows.set([on ? reel.now : it.i, on ? reel.spare : it.i, on && reel.t > 0 ? smooth(Math.min(1, reel.t)) : 0, it.ratio ? it.glow : 0], it.i * 4);
   }
 
+  const go = [0, 0, 1, 0];
   const mid = [vw / 2, seen + vh / 2], eye = [mid[0] + lens[0], mid[1] + lens[1], focal];
   canvas.style.transform = `translateY(${top}px)`;
   if (launching) {
     // Down the hallway and into the screen, till its lamps are all there is.
     const { it } = launching, [x0, y0, x1, y1] = it.box;
-    launching.t = Math.min(1, launching.t + dt / 0.9);
+    launching.t += dt;
     dirty = true;
-    const t = launching.t, across = smooth(Math.min(1, t * 1.25)), away = focal + deep[0], room = Math.min(x1 - x0, y1 - y0) * 0.34;
+    const t = Math.min(1, launching.t / THROUGH), since = launching.t - THROUGH, across = smooth(Math.min(1, t * 1.25)), away = focal + deep[0], room = Math.min(x1 - x0, y1 - y0) * 0.34;
     eye[0] = mix(eye[0], (x0 + x1) / 2, across);
     eye[1] = mix(eye[1], mix(y0, y1, 0.5), across);
     eye[2] = -deep[0] + away * (Math.max(0.02, room / Math.hypot(vw, vh)) ) ** (t * t * (2 - t));
-    if (t === 1 && !launching.gone) {
+    // Then through it, into its light; and that clears to its lamps going by, till the page is there.
+    go[1] = mix(0.35, 2.4, Math.exp(-Math.max(0, since) * 1.7));
+    if (since > 0) launching.far += dt * go[1];
+    go[0] = launching.far % 1;
+    go[2] = Math.hypot(vw, big) / 2;
+    go[3] = since < 0 ? clamp((t - 0.62) / 0.38, 0, 1) ** 2 : Math.exp(-since / 0.12);
+    if (go[3] < 0.004) go[3] = 0;
+    if (launching.t >= LEAVE && !launching.gone) {
       launching.gone = true;
       location.href = it.el.href;
     }
+    if (launching.t > ENOUGH) land();
   }
   night.draw({
     eye, mid, lens, focal, time, plain: PLAIN, shown: shown.map((it) => it.i), box, show: shows, deep, lit, flash: reduced.matches ? 0 : flash(), beam,
     craft: craft.at, craftZ: craft.z, crowd: who, people: line(shown, eye[2]),
+    into: launching?.it.i ?? 0, go, through: launching?.t > THROUGH ? launching.it.ground : null,
     wide: vw, page: pageH, top, tall: tallest, fallen, drops: Math.round(clamp((vw * tallest) / 1700, 220, 900)),
   });
   if (!root.classList.contains('drawn')) root.classList.add('drawn');

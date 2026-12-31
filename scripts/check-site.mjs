@@ -306,6 +306,44 @@ const landingScroll = async (browser) => {
   check(r.snap === 'none' && r.size <= 390 * 1.5, 'landing on a phone: no more pixels than it needs', `${r.size} across`);
   await ctx.close();
 };
+/** The way in to a place: it goes on till the page is there, however long that takes. */
+const landingThrough = async (browser) => {
+  const page = await browser.newPage({ viewport: { width: 480, height: 480 } });
+  watch(page);
+  // A page can't be asked anything while the next one's on its way, so it keeps a note of what it draws, for later: when,
+  // and the colour near a corner.
+  await page.addInitScript(() => {
+    const real = WebGL2RenderingContext.prototype.drawArraysInstanced, notes = [];
+    WebGL2RenderingContext.prototype.drawArraysInstanced = function (...args) {
+      real.apply(this, args);
+      if (!document.body.classList.contains('launching')) return;
+      const some = new Uint8Array(4 * 400);
+      this.readPixels(10, 10, 20, 20, this.RGBA, this.UNSIGNED_BYTE, some);
+      notes.push([Math.round(performance.now()), ...[0, 1, 2].map((k) => Math.round(some.reduce((sum, v, i) => sum + (i % 4 === k ? v : 0), 0) / 400))]);
+      sessionStorage.setItem('notes', JSON.stringify(notes));
+    };
+  });
+  await page.route('**/arcade/', async (route) => { await new Promise((ok) => setTimeout(ok, 2500)); await route.continue(); });
+  await page.goto(base + '/');
+  await drawn(page);
+  const ground = await page.evaluate(() => { const hex = document.querySelector('.place').dataset.ground; return [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)); });
+  await page.click('.place[data-id="arcade"]');
+  await page.waitForURL('**/arcade/');
+  const [notes, starts] = await page.evaluate(() => [JSON.parse(sessionStorage.getItem('notes')), getComputedStyle(document.body).backgroundColor]);
+  const late = notes.filter(([at]) => at > notes.at(-1)[0] - 1000), seen = late.at(-1).slice(1);
+  check(late.length > 4, 'landing: the way in to a place keeps moving while its page loads', `${late.length} frames in the last second`);
+  check(seen.every((c, k) => c >= ground[k] - 4 && c < ground[k] + 60), 'landing: over the colour that page starts with', `${seen.join()} on ${ground.join()}`);
+  check(starts === `rgb(${ground.join(', ')})`, 'landing: which is still the one it starts with', starts);
+  // And if there's no page, we come back. (With the clock hurried along.)
+  await page.unroute('**/arcade/');
+  await page.route('**/arcade/', (route) => route.fulfill({ status: 204 })); // which leaves the page where it is
+  await page.addInitScript(() => { let now = 0; window.requestAnimationFrame = (f) => setTimeout(() => f((now += 50)), 0); });
+  await page.goto(base + '/');
+  await drawn(page);
+  await page.click('.place[data-id="arcade"]');
+  check(await page.waitForFunction(() => !document.body.classList.contains('launching'), null, { timeout: 40000 }).then(() => true, () => false), 'landing: and it comes back to the wall if the page never does');
+  await page.close();
+};
 const landingStill = async (browser) => {
   const ctx = await browser.newContext({ viewport: { width: 1024, height: 700 }, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
@@ -613,7 +651,7 @@ const arcadeStill = async (browser) => {
 };
 
 // None of those is much work, so they run together.
-await Promise.all([arcadeBack(), together(landingStill, landingScroll, landingFlat, landingSound, landingUpset, landingEarly, landingSlow, arcadePhone, arcadeStill)]);
+await Promise.all([arcadeBack(), together(landingStill, landingScroll, landingThrough, landingFlat, landingSound, landingUpset, landingEarly, landingSlow, arcadePhone, arcadeStill)]);
 
 // ------------------------------------------------------------------ sound on phones
 // Headless Chromium lets audio start anytime, which hides a classic phone bug:

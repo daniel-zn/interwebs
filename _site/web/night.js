@@ -95,12 +95,18 @@ uniform vec3 uFrom, uAlong, uUp;
 out vec3 vAt;
 void main() { vAt = uFrom + uAlong * (aAt.x * 0.5 + 0.5) + uUp * (aAt.y * 0.5 + 0.5); gl_Position = place_(vAt); }`;
 // The same, in a hallway. Round it every so often is a slot with a light in it, the colour of what's on.
-const ROOM = PIECE.replace('void main() {', `uniform int uI; flat out vec3 vLamp;
+const LAMP = `
+uniform int uI;
+vec3 lampOf() {
+  vec3 c = vec3(0.0);
+  for (int k = 0; k < 8; k++) c += small(uI, vec2(0.15 + 0.233 * float(k % 4), k < 4 ? 0.3 : 0.7)) * 0.125;
+  float most = max(c.r, max(c.g, c.b));
+  return mix(vec3(most), c, 1.25) / max(most, 0.02) * smoothstep(0.0, 0.05, most);
+}
+`;
+const ROOM = PIECE.replace('void main() {', `${LAMP}flat out vec3 vLamp;
 void main() {
-  vLamp = vec3(0.0);
-  for (int k = 0; k < 8; k++) vLamp += small(uI, vec2(0.15 + 0.233 * float(k % 4), k < 4 ? 0.3 : 0.7)) * 0.125;
-  float most = max(vLamp.r, max(vLamp.g, vLamp.b));
-  vLamp = mix(vec3(most), vLamp, 1.25) / max(most, 0.02) * smoothstep(0.0, 0.05, most);`);
+  vLamp = lampOf();`);
 const SLOTS = `
 flat in vec3 vLamp;
 /** How far apart the joints down a hallway are. There's a light in every other one. */
@@ -568,6 +574,43 @@ void main() {
   oColor = vec4(pow(vColor, vec3(0.72)) * a, 0.0);
 }`],
 
+  // ---------------------------------------------------------------- through a screen: its light, swelling from where
+  // we're headed till there's nothing else; and then, for as long as the next page takes, its lamps going by
+  light: [`${HEAD}${LAMP}
+in vec2 aAt; flat out vec3 vLamp;
+void main() { vLamp = lampOf(); gl_Position = vec4(aAt, 0, 1); }`, `${HEAD}
+flat in vec3 vLamp; out vec4 oColor;
+uniform vec4 uGo;                 // how far we've gone, how fast; from the middle of the window to a corner; how much light
+void main() {
+  float r = length(HERE - uMid) / uGo.z, a = smoothstep(0.0, 1.0, uGo.w * 1.9 - r * 0.9);
+  // White in the middle, and the picture's own colour round that and as it goes.
+  vec3 c = mix(vec3(1.0), 0.25 + 0.75 * clamp(vLamp, 0.0, 1.0), clamp(r * 1.1 + 0.55 - uGo.w, 0.0, 0.9));
+  oColor = vec4(c * a, a * a);
+}`],
+  lamps: [`${HEAD}${PICTURE}
+in vec2 aAt;
+uniform int uI;
+uniform vec4 uGo;
+out vec4 vAt; out vec3 vColor;    // where on it: across, along; and half how wide and how long it is
+void main() {
+  vec3 h = hash3(vec2(float(gl_InstanceID) * 0.731 + 3.0, 7.0));
+  float turn = h.x * 6.2832, away = uGo.z * mix(0.10, 0.85, h.y), z = 0.05 + fract(h.z - uGo.x), long_ = 0.004 + uGo.y * 0.055;
+  vec2 way = vec2(cos(turn), sin(turn)), from = way * away / (z + long_), to = way * away / z;
+  // Round when it's slow, and drawn out when it isn't. Each has the colour it had in the picture.
+  float wide = uGo.z * 0.0034 * mix(0.55, 1.35, fract(h.x * 57.0)) / max(z, 0.22), tall = length(to - from) * 0.5 + wide;
+  vec2 at = uMid - vec2(0.0, uView.x) + (from + to) * 0.5 + vec2(-way.y, way.x) * aAt.x * wide + way * aAt.y * tall;
+  vAt = vec4(aAt.x * wide, aAt.y * tall, wide, tall);
+  vec3 c = picture(0.5 + way * mix(0.08, 0.48, h.y), 4.5);
+  float most = max(c.r, max(c.g, c.b));
+  vColor = mix(c, c / max(most, 0.03) * 0.75, 0.7) * smoothstep(1.05, 0.55, z) * smoothstep(0.05, 0.12, z);
+  gl_Position = vec4(at.x / uView.y * 2.0 - 1.0, 1.0 - at.y / uView.z * 2.0, 0.0, 1.0);
+}`, `${HEAD}
+in vec4 vAt; in vec3 vColor; out vec4 oColor;
+void main() {
+  float d = length(vec2(vAt.x, max(0.0, abs(vAt.y) - vAt.w + vAt.z))) / vAt.z, tail = 0.35 + 0.65 * smoothstep(-vAt.w, vAt.w, vAt.y);
+  oColor = vec4(sqrt(vColor) * smoothstep(1.0, 0.35, d) * tail, 0.0);
+}`],
+
   // ---------------------------------------------------------------- something flying past, and its lights in the rain
   craft: [`${HEAD}
 in vec2 aAt;
@@ -819,6 +862,28 @@ export async function createNight(canvas, figures, { REACH, ASPECT, UNDER, place
       gl.clear(gl.COLOR_BUFFER_BIT);
 
       let at;
+      const light = () => {
+        at = use('light', view);
+        showing(at, view, view.into);
+        gl.uniform4fv(at.uGo, view.go);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        draw();
+      };
+      if (view.through) {
+        // There's no more wall, only the colour the next page starts with.
+        gl.clearColor(...view.through, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.clearColor(0, 0, 0, 0);
+        at = use('lamps', view);
+        showing(at, view, view.into);
+        gl.uniform4fv(at.uGo, view.go);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, fine ? 520 : 260);
+        if (view.go[3] > 0) light();
+        return;
+      }
       const piece = (from, along, up) => {
         gl.uniform3fv(at.uFrom, from);
         gl.uniform3fv(at.uAlong, along);
@@ -922,6 +987,7 @@ export async function createNight(canvas, figures, { REACH, ASPECT, UNDER, place
         gl.uniform4f(at.uFall, view.fallen, Math.round(view.drops * 0.3), view.shown[0] ?? 0, (view.shown.at(-1) ?? -1) + 1);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, view.drops);
       }
+      if (view.go[3] > 0) light();
     },
   };
 }

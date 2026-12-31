@@ -267,12 +267,12 @@ function whatItIs({ kind, description }) {
 const some = games.length > NAMED ? [...games.slice(0, NAMED - 1).map((p) => p.title), `${games.length - NAMED + 1} more`] : games.map((p) => p.title);
 const places = [
   {
-    slug: ARCADE, title: 'The arcade', image: `/${ARCADE}/sign.jpg`, more: games.map((p) => p.image),
+    slug: ARCADE, title: 'The arcade', ground: '#141341', image: `/${ARCADE}/sign.jpg`, more: games.map((p) => p.image),
     line: `${number(games.length)} small ${games.length === 1 ? 'game' : 'games'}: ${listOf(some.map((name) => `<i>${escapeHtml(name)}</i>`))}.`,
   },
   ...loose.map((p) => ({ ...p, line: escapeHtml(whatItIs(p)) })),
 ];
-const place = (p, i) => `    <a class="place" href="/${p.slug}/" data-id="${p.slug}"${p.more ? ` data-more="${escapeHtml(JSON.stringify(p.more))}"` : ''}>
+const place = (p, i) => `    <a class="place" href="/${p.slug}/" data-id="${p.slug}"${p.ground ? ` data-ground="${p.ground}"` : ''}${p.more ? ` data-more="${escapeHtml(JSON.stringify(p.more))}"` : ''}>
       <div class="words">
         <h2>${escapeHtml(p.title)}</h2>
         <p>${p.line}</p>
