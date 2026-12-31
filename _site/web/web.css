@@ -84,6 +84,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   .top { grid-template-columns: minmax(0, 1fr) auto; }
   h1 { grid-column: 1 / -1; }
   .about { margin-top: 15px; font-size: 14px; }
+  /* Small enough that a dozen games' names leave the first screen its height. */
+  .words p { font-size: 14px; line-height: 1.32; }
   .about p { max-width: none; }
   #sound { margin-top: 2px; }
   /* The next place's name shows under the first one's ledge, so there's no need to list them. */
