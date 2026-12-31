@@ -138,13 +138,14 @@ test('no hair runs from one end of its model to the other', () => {
 
 /** The weave and the grain are drawn from these, and only reach so far: past the end they'd smear, and going round they'd bunch up. */
 test('cloth and wood lie flat on what they cover', () => {
+  const LINEN = 4;
   for (const name of ['chair', 'table']) {
-    for (const l of [...fine.things[name].levels, packs.things[name].levels[0]]) {
-      const s = new Int16Array(l.data.buffer ?? l.data), v = (i) => (s[i * (CORNER / 2) + 11] / 32767) * 4;
+    for (const l of [...fine.things[name].levels, ...packs.things[name].levels]) {
+      const s = new Int16Array(l.data.buffer ?? l.data), v = (i) => (s[i * (CORNER / 2) + 11] / 32767) * 4, at = corners(packs.things[name], l);
       for (let i = 0; i < l.corners; i++) assert.ok(Math.abs(v(i)) < 3.99, `${name}: past the end`);
-      if (name === 'table') for (let i = 0; i < l.index.length; i += 3) {
-        const [a, b, c] = [0, 1, 2].map((k) => v(l.index[i + k]));
-        assert.ok(Math.max(a, b, c) - Math.min(a, b, c) < 1.2, `${name}: a whole width of cloth in one triangle`);
+      for (let i = 0; i < l.index.length; i++) {
+        const a = l.index[i], b = l.index[i % 3 === 2 ? i - 2 : i + 1];
+        if (at[a][3] === LINEN) assert.ok(Math.abs(v(a) - v(b)) < Math.hypot(...[0, 1, 2].map((k) => at[a][k] - at[b][k])) + 0.06, `${name}: more weave than cloth`);
       }
     }
   }

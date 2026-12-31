@@ -92,7 +92,7 @@ Every model comes in up to four levels of detail. About 4 MB loads before the
 walk begins, and another 9 MB, the finest level and most of the hair, comes in
 afterwards. The lowest detail level, which phones get, never asks for that part.
 
-To make them again you need Blender 4.0 on the path for the cloth, a checkout of
+To make them again you need Blender (4.0 or 5.2) on the path for the cloth, a checkout of
 MakeHuman, and Python with `tools/models/requirements.txt`. From this folder:
 
 ```sh
