@@ -268,14 +268,17 @@ const landingScroll = async (browser) => {
   touch.cdp = ctx.newCDPSession(page);
   const strays = [];
   for (const by of [-420, -430, 350]) {
-    const from = by < 0 ? 600 : 100;
+    const from = by < 0 ? 600 : 100, to = (await page.evaluate(() => scrollY)) - by;
     await touch('touchStart', from);
     for (let k = 1; k <= 12; k++) await touch('touchMove', from + (by * k) / 12);
-    await page.waitForTimeout(120); // held still, then let go of: it isn't a flick
+    // Held still, then let go of: it isn't a flick. The last step comes to the page about a tenth of a second late, so wait
+    // till it's as far as the finger went, less the few pixels before a touch counts as a drag.
+    const there = await page.waitForFunction((y) => Math.abs(scrollY - y) < 20, to, { timeout: 10000 }).then(() => true, () => false);
+    await page.waitForTimeout(120);
     const was = await page.evaluate(() => scrollY);
     await touch('touchEnd');
     await page.waitForTimeout(900);
-    strays.push(was > 0 ? Math.abs(await page.evaluate(() => scrollY) - was) : NaN);
+    strays.push(there && was > 0 ? Math.abs(await page.evaluate(() => scrollY) - was) : NaN);
   }
   check(strays.every((d) => d < 2), 'landing on a phone: the page stays where it’s let go of', strays.join(', '));
   const r = await page.evaluate(async () => {
