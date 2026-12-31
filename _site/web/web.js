@@ -171,8 +171,8 @@ addEventListener('pageshow', () => {
 addEventListener('pointermove', (e) => {
   if (e.pointerType !== 'mouse' || reduced.matches) return;
   // We lean to look round things, a little, and there's a torch on the wall where you point.
-  aim[0] = (e.clientX / vw - 0.5) * vw * 0.10;
-  aim[1] = (e.clientY / vh - 0.5) * vh * 0.05;
+  aim[0] = (e.clientX - innerWidth / 2) * 0.10; // (vw and vh aren't known until there's something to draw)
+  aim[1] = (e.clientY - innerHeight / 2) * 0.05;
   if (!pointer) beam.splice(0, 2, e.clientX, e.clientY + scrollY);
   pointer = [e.clientX, e.clientY];
   dirty = true;

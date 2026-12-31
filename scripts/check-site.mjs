@@ -365,6 +365,27 @@ const landingUpset = async (browser) => {
   check(await page.waitForURL('**/arcade/', { timeout: 5000 }).then(() => true, () => false), 'landing: a place opens even if the graphics card goes on the way');
   await page.close();
 };
+/** The mouse can be moving before there's anything to draw: the night still comes up where it should. */
+const landingEarly = async (browser) => {
+  const page = await browser.newPage({ viewport: { width: 820, height: 540 } });
+  watch(page);
+  // The shaders aren't ready until we say so.
+  await page.addInitScript(() => {
+    const DONE = 0x91b1, { getExtension, getProgramParameter } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.getExtension = function (name) { return name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: DONE } : getExtension.call(this, name); };
+    WebGL2RenderingContext.prototype.getProgramParameter = function (program, what) { if (what !== DONE) return getProgramParameter.call(this, program, what); window.asked = true; return !!window.ready; };
+  });
+  await page.goto(base + '/');
+  await page.waitForFunction(() => window.asked);
+  const name = await page.locator('h1').boundingBox(), at = [name.x + name.width * 0.018, name.y + name.height * 0.4];
+  await page.mouse.move(...at);
+  const early = await page.evaluate(() => { const was = !document.documentElement.classList.contains('drawn'); window.ready = true; return was; });
+  await drawn(page);
+  await page.mouse.click(...at);
+  const struck = await page.evaluate(() => document.documentElement.dataset.struck);
+  check(early && struck === '0', 'landing: a mouse that moves before the night is drawn doesn’t upset it', `${early} ${struck}`);
+  await page.close();
+};
 /** On a machine so slow that the page only draws when touched, the sky still answers every time. */
 const landingSlow = async (browser) => {
   const page = await browser.newPage({ viewport: { width: 480, height: 480 } });
@@ -537,7 +558,7 @@ const arcadeStill = async (browser) => {
 };
 
 // None of those is much work, so they run together.
-await Promise.all([arcadeBack(), together(landingStill, landingFlat, landingSound, landingUpset, landingSlow, arcadePhone, arcadeStill)]);
+await Promise.all([arcadeBack(), together(landingStill, landingFlat, landingSound, landingUpset, landingEarly, landingSlow, arcadePhone, arcadeStill)]);
 
 // ------------------------------------------------------------------ sound on phones
 // Headless Chromium lets audio start anytime, which hides a classic phone bug:
