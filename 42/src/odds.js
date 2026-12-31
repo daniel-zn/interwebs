@@ -540,7 +540,7 @@ export function steam(at, size = 1) {
         vD = distance(cameraPosition, c); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
     fragmentShader: `precision highp float; out vec4 col; varying vec2 vUv; varying float vS; varying float vD; uniform float uTime, uK; uniform sampler2D uGrunge;
       void main() { float n = texture(uGrunge, vec2(vUv.x * .13 + vS, vUv.y * .20 - uTime * .035 + vS * 3.)).r, w = texture(uGrunge, vec2(vUv.x * .31 - vS, vUv.y * .33 - uTime * .06)).g;
-        float a = smoothstep(.40, .72, n * .7 + w * .3) * smoothstep(0., .25, vUv.x) * smoothstep(1., .75, vUv.x) * smoothstep(0., .12, vUv.y) * pow(1. - vUv.y, 1.3);
+        float a = smoothstep(.40, .72, n * .7 + w * .3) * smoothstep(0., .25, vUv.x) * smoothstep(1., .75, vUv.x) * smoothstep(0., .12, vUv.y) * pow(max(1. - vUv.y, 0.), 1.3);
         col = vec4(vec3(.62, .60, .56), a * .5 * uK * smoothstep(22., 8., vD)); }`,
   }));
   m.frustumCulled = false;

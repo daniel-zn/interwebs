@@ -66,7 +66,7 @@ export class Arm {
     // Whatever's on its way down.
     this.rock = new T.Group();
     const hot = lit({ uniforms: {}, fragment: 'void main() { vec3 v = normalize(cameraPosition - vWorld); float f = max(dot(vN, v), 0.); col = vec4(mix(vec3(6., 1.6, .3), vec3(14., 10., 6.), f * f), 1.); }' });
-    const tail = lit({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, fragment: 'void main() { vec3 v = normalize(cameraPosition - vWorld); col = vec4(vec3(7., 2.6, .7) * pow(abs(dot(vN, v)), 1.6) * pow(1. - vUv.y, 2.2), 1.); }' });
+    const tail = lit({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, fragment: 'void main() { vec3 v = normalize(cameraPosition - vWorld); col = vec4(vec3(7., 2.6, .7) * pow(abs(dot(vN, v)), 1.6) * pow(max(1. - vUv.y, 0.), 2.2), 1.); }' });
     this.ball = new T.Mesh(new T.IcosahedronGeometry(1, 3), hot);
     this.tail = new T.Mesh(new T.CylinderGeometry(0.12, 1, 1, 24, 8, true), tail);
     this.tail.position.y = 0.5;

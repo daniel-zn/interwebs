@@ -401,7 +401,7 @@ function surface(h, map, normal, tier, dye) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${NORMAL[kind]}`)
       .replace('#include <emissivemap_fragment>', kind === 'prop' ? 'totalEmissiveRadiance += diffuseColor.rgb * vMask.w * 9.;' : '')
       .replace('#include <aomap_fragment>', `
-        reflectedLight.indirectDiffuse *= ${kind === 'skin' ? 'pow(vec3(vMask.x), vec3(.72, .92, 1.))' : 'vMask.x'};
+        reflectedLight.indirectDiffuse *= ${kind === 'skin' ? 'pow(vec3(max(vMask.x, 0.)), vec3(.72, .92, 1.))' : 'vMask.x'};
         #if NUM_HEMI_LIGHTS > 0
         { // You're usually between them and the wall, and the wall's pale. Without what it throws back, anybody
           // standing in front of a world is only a shape.

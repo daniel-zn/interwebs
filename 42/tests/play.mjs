@@ -69,11 +69,11 @@ function guide() {
   };
 }
 
-async function open(name, options, query = '&manual') {
-  const context = await browser.newContext(options), page = await context.newPage(), errors = [];
+async function open(name, options, query = '&manual', quality = 'low', on = browser) {
+  const context = await on.newContext(options), page = await context.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/GPU stall|swiftshader/i.test(m.text()) && errors.push(m.text().slice(0, 300)));
-  await page.goto(`${url}?quality=low${query}`);
+  await page.goto(`${url}?quality=${quality}${query}`);
   await page.waitForFunction(() => window.slip42 && !document.body.classList.contains('loading'), null, { timeout: 120000 });
   await page.evaluate(guide);
   const get = (js) => page.evaluate(`(() => { const L = slip42, g = L.game, G = guide, sp = g.gallery.spots; return ${js}; })()`);
@@ -1066,8 +1066,29 @@ async function phone() {
   await out.done();
 }
 
+/** One dot that isn't a number, and the bloom spreads it about. It takes smoothed edges on a real
+ *  graphics chip to find some of them: drawn in software they never turn up, so without a chip this says so and stops. */
+async function numbers() {
+  const chip = await chromium.launch({
+    ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+    args: ['--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])],
+  });
+  try {
+    const { get, done } = await open('numbers', { viewport: { width: 390, height: 844 } }, '&manual', 'medium', chip);
+    const by = await get("(() => { const gl = L.renderer.getContext(); return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER); })()");
+    if (/swiftshader|llvmpipe|software/i.test(by)) return console.log(`SKIP  numbers: there’s no graphics chip here  (${by})`);
+    const bad = await get(`(() => { L.draw(); const r = L.renderer, P = L.picture, gl = r.getContext(), W = P.W, H = P.H, t = r.properties.get(P.hdr).__webglFramebuffer, a = new Float32Array(W * H * 4);
+      r.setRenderTarget(P.hdr); gl.bindFramebuffer(gl.FRAMEBUFFER, t); gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, a); r.setRenderTarget(null);
+      return gl.getError() ? 'could not read it' : a.reduce((n, v) => n + !Number.isFinite(v), 0); })()`);
+    check(bad === 0, 'numbers: every dot of the picture is one', bad);
+    await done();
+  } finally {
+    await chip.close();
+  }
+}
+
 try {
-  const all = { down, shift, reachable, restarts, odds, later, flight, book, phone }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
+  const all = { down, shift, reachable, restarts, odds, later, flight, book, phone, numbers }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
   await Promise.all(only.map((k) => all[k]().catch((e) => check(false, 'a test fell over', e.stack?.slice(0, 600)))));
 } finally {
   await browser.close();

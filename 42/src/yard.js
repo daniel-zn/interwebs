@@ -24,7 +24,7 @@ vec3 stars(vec3 d) {
     float b = step(.80, hash33(i + 500 + k).x);
     c += b * mix(vec3(1., .72, .48), vec3(.62, .80, 1.), h.y) * smoothstep(.10 + .05 * h.z, .0, r) * (1.2 + 8. * h.z * h.z * h.z);
   }
-  float band = exp(-pow(dot(d, normalize(vec3(.38, .84, .30))) * 3.4 + gn(d * 3.) * .5, 2.));
+  float off = dot(d, normalize(vec3(.38, .84, .30))) * 3.4 + gn(d * 3.) * .5, band = exp(-off * off);
   float n = fbm(d * 4.6 + 3., 6), m = fbm(d * 9. - 4., 5);
   c += band * (vec3(.10, .12, .19) + max(n + .1, 0.) * vec3(.50, .30, .34) * 1.2 + max(m, 0.) * vec3(.16, .26, .46)) * (1. - .8 * smoothstep(.0, .26, m + n * .5));
   c += exp(-14. * length(d - normalize(vec3(-.30, .15, -1.)))) * vec3(.9, .55, .34) * .9;
@@ -446,7 +446,7 @@ export class Yard {
       transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { uTone: { value: new T.Color(1, 0.86, 0.62) } },
       fragment: `uniform vec3 uTone; void main() {
         vec3 v = normalize(cameraPosition - vWorld); float f = abs(dot(vN, v));
-        float a = pow(f, 2.4) * pow(vUv.y, 1.5) * smoothstep(60., 320., length(vWorld - cameraPosition));
+        float a = pow(f, 2.4) * pow(max(vUv.y, 0.), 1.5) * smoothstep(60., 320., length(vWorld - cameraPosition));
         col = vec4(uTone * a * .17 * uLamps * exp(-length(vWorld - cameraPosition) * uHzD * .6), 1.); }`,
     });
     this.beamMat = m;

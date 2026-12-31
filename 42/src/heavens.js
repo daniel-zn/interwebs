@@ -22,7 +22,7 @@ uniform mat3 uSpin; uniform vec3 uSunAt, uMoonAt, uUpAt, uStreakA, uStreakB; uni
 vec3 starfield(vec3 d) {
   vec3 c = vec3(0.);
   // The rest of the neighbourhood, edge on. There are more of everything towards it.
-  vec3 n = normalize(vec3(.62, .55, -.56)); float b = dot(d, n), q = fbm(d * 3.1 + 7., 5), band = exp(-pow(b * 3.6 + q * .5, 2.)), core = exp(-3.2 * length(d - normalize(vec3(.10, .55, .66))));
+  vec3 n = normalize(vec3(.62, .55, -.56)); float b = dot(d, n), q = fbm(d * 3.1 + 7., 5), off = b * 3.6 + q * .5, band = exp(-off * off), core = exp(-3.2 * length(d - normalize(vec3(.10, .55, .66))));
   // A few bright ones, some middling, and a great many you're not sure about, each shimmering through whatever air there is.
   for (int k = 0; k < 4; k++) {
     float s = k == 0 ? 9. : k == 1 ? 22. : k == 2 ? 46. : 95.; vec3 p = d * s; ivec3 i = ivec3(floor(p)); vec3 h = hash33(i + k * 77), g = hash33(i + 500 + k * 31);
@@ -49,7 +49,7 @@ vec3 aurora(vec3 d) {
     vec3 p = uUpAt * r + d * t, n = p / (r + h); float lat = asin(clamp(abs(n.y), 0., 1.)) * 57.2958, lon = atan(n.x, n.z);
     float wob = gn(vec3(lon * 3., uTime * .02, 2.)) * 5. + gn(vec3(lon * 11., uTime * .05, 9.)) * 1.8, ring = 0.;
     for (int k = 0; k < 3; k++) { float a = lat - 64.5 - float(k) * 2.9 - wob * (1. + float(k) * .3); ring += exp(-a * a * (a < 0. ? 26. : 5.)) * (1. - float(k) * .25); }
-    float ray = pow(.5 + .5 * gn(vec3(lon * 170. + wob * 3., uTime * .22, 4.)) + .25 * gn(vec3(lon * 520., uTime * .5, 1.)), 2.), up = (h - 95.) / 198.;
+    float ray = pow(abs(.5 + .5 * gn(vec3(lon * 170. + wob * 3., uTime * .22, 4.)) + .25 * gn(vec3(lon * 520., uTime * .5, 1.))), 2.), up = (h - 95.) / 198.;
     vec3 tint = mix(mix(vec3(.12, 1., .42), vec3(.10, .75, .62), smoothstep(.1, .4, up)), vec3(.62, .16, .78), smoothstep(.35, .95, up));
     sum += tint * ring * (.35 + 1.5 * ray) * exp(-up * 2.6) * smoothstep(0., .06, up);
   }

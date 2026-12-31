@@ -380,8 +380,10 @@ export function house(k, kind) {
   k.box(w, h, d, 0, 0, 0, wall, { skin: SKIN.concrete, rough: 0.9, bevel: 0.05 });
   k.box(w + 0.35, 0.28, d + 0.35, 0, h - 0.1, 0, 0xcfc6b0, { skin: SKIN.concrete });
   k.box(w + 0.2, 0.14, d + 0.2, 0, F + 0.02, 0, 0xcfc6b0, { skin: SKIN.concrete });
-  if (kind === 1) tiled(k, w, d, h + 0.1, 2.2, SLATE);
-  else {
+  if (kind === 1) {
+    for (const s of [-1, 1]) gable(k, d, h + 0.08, 2.2, s * (w / 2 - 0.02), wall);
+    tiled(k, w, d, h + 0.1, 2.2, SLATE);
+  } else {
     k.box(w - 0.4, 0.05, d - 0.4, 0, h + 0.17, 0, 0x55524c, { skin: SKIN.concrete });
     k.cyl(0.85, 1.7, -w * 0.18, h + 1.0, -0.8, C.wood, { seg: 16 });
     k.cyl(1.0, 0.8, -w * 0.18, h + 2.7, -0.8, SLATE, { top: 0.05, seg: 16 });
