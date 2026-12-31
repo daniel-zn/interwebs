@@ -708,8 +708,8 @@ export async function createNight(canvas, figures, { REACH, ASPECT, UNDER }) {
       gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.SRGB8_ALPHA8, ...LAYER, Math.max(1, n), 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     },
-    /** Put a picture on layer i for a screen of this shape. `most` is how much of its width may be cropped away. */
-    cover(i, img, ratio, most = 1) {
+    /** Put a picture on layer i for a screen of this shape. `most` is how much of its width may be cropped away; `from`, how much of what's cropped of its height goes from the top. */
+    cover(i, img, ratio, most = 1, from = 0.5) {
       before = [];
       const iw = img.naturalWidth, ih = img.naturalHeight, w = Math.max(Math.min(iw, ih * ratio), iw * (1 - most)), h = Math.min(ih, w / ratio), [W, H] = LAYER;
       const tall = (h / (w / ratio)) * H;
@@ -722,7 +722,7 @@ export async function createNight(canvas, figures, { REACH, ASPECT, UNDER }) {
         pen.fillRect(0, 0, W, H);
       }
       pen.imageSmoothingEnabled = iw > 700; // most of the games are drawn in big square pixels
-      pen.drawImage(img, (iw - w) / 2, (ih - h) / 2, w, h, 0, (H - tall) / 2, W, tall);
+      pen.drawImage(img, (iw - w) / 2, (ih - h) * from, w, h, 0, (H - tall) / 2, W, tall);
       gl.activeTexture(gl.TEXTURE0 + UNITS.uCovers);
       gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, W, H, 1, gl.RGBA, gl.UNSIGNED_BYTE, pen.canvas);
       gl.generateMipmap(gl.TEXTURE_2D_ARRAY);

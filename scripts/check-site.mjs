@@ -59,6 +59,7 @@ const mounts = await findMounts();
     if (m.card) {
       check(pages.includes(`href="/${m.slug}/"`), `${m.slug}: is listed`);
       check(!!m.coverFile, `${m.slug}: has a cover in _mounts/`);
+      if (m.kind === 'Game' && m.landing) check(pages.split(`href="/${m.slug}/"`).length > 3, `${m.slug}: is in the arcade and on the landing page`);
     } else {
       check(!pages.includes(`/${m.slug}/`), `${m.slug}: unlisted, on neither the landing page nor the arcade`);
     }
@@ -135,7 +136,7 @@ const colourAt = async (page, x, y, size = 1) => {
     const words = (s) => { const el = a.querySelector(s); return el && el.getBoundingClientRect().height > 8 && getComputedStyle(el).opacity === '1' ? el.textContent.trim() : ''; };
     return { slug: a.dataset.id, href: a.getAttribute('href'), name: words('h2'), line: words('p') };
   }));
-  check(places.map((d) => d.slug).sort().join() === ['arcade', ...onWeb.filter((s) => !inArcade.includes(s))].sort().join(), 'landing: a place for the arcade, and one for everything outside it', places.map((d) => d.slug).join(' '));
+  check(places.map((d) => d.slug).sort().join() === ['arcade', ...onWeb.filter((s) => !inArcade.includes(s) || listed.some((p) => p.slug === s && p.landing))].sort().join(), 'landing: a place for the arcade, one for everything outside it, and one for each game that asks', places.map((d) => d.slug).join(' '));
   check(places[0].slug === 'arcade' && places.every((d) => d.href === `/${d.slug}/`), 'landing: the arcade comes first, and places link to /<folder>/');
   check(places.every((d) => d.name && d.line) && places.some((d) => d.name === 'Check & Loose' && d.line === 'An experience.'), 'landing: every place has its name and what it is on show, without pointing at it', places.map((d) => `${d.name}: ${d.line}`).join(' | '));
   const menu = await page.$$eval('.place-list a', (els) => els.map((a) => a.getAttribute('href')));
@@ -222,7 +223,7 @@ await Promise.all([[390, 664], [320, 568], [820, 1180], [844, 390], [1280, 640],
         if (Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 2 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 2) hits.push(`${a.name}/${b.name}`);
       }));
       return {
-        hits, wide: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        ends: Math.round(document.querySelector('.place').getBoundingClientRect().bottom), hits, wide: document.documentElement.scrollWidth > document.documentElement.clientWidth,
         small: boxes.filter((b) => / screen /.test(` ${b.name} `) && ((b.x1 - b.x0) / innerWidth < 0.88 || (b.y1 - b.y0) / Math.max(innerHeight, 480) < 0.36)).map((b) => `${b.name}: ${Math.round(b.x1 - b.x0)}x${Math.round(b.y1 - b.y0)}`),
         out: boxes.filter((b) => b.x0 < -1 || b.x1 > innerWidth + 1 || b.over).map((b) => b.name),
       };
@@ -230,6 +231,7 @@ await Promise.all([[390, 664], [320, 568], [820, 1180], [844, 390], [1280, 640],
     check(!r.wide && !r.out.length, `${at}: everything fits where it is`, r.out.join(', '));
     check(!r.hits.length, `${at}: nothing covers anything else`, r.hits.join(', '));
     check(!r.small.length, `${at}: the screens are huge`, r.small.join(', '));
+    if (h >= 600) check(r.ends <= h, `${at}: the name and the first place fill the first screen, and no more`, `${r.ends} of ${h}`);
     // The walk's screen, set into the concrete where the page says it is, is full of red fog.
     await page.evaluate(() => document.querySelector('[data-id="lamplighter"] .screen').scrollIntoView({ block: 'center', behavior: 'instant' }));
     await page.waitForTimeout(1500);

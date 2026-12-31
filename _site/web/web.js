@@ -100,7 +100,8 @@ function layout() {
 /** Put a place's picture up, cropped to its screen. */
 function show(it) {
   const on = it === reel.it && reel.shown;
-  night.cover(it === reel.it ? reel.now : it.i, on || it.img, it.ratio, on ? 0.28 : 1);
+  // (People stand in front of the bottom of it, so that's what goes if it's too tall. The arcade's sign is in the middle of its picture.)
+  night.cover(it === reel.it ? reel.now : it.i, on || it.img, it.ratio, on ? 0.28 : 1, it.el.dataset.more ? 0.5 : 0);
 }
 
 // ------------------------------------------------------------------ people
@@ -484,6 +485,8 @@ canvas.addEventListener('webglcontextlost', (e) => {
   root.classList.remove('drawn');
 });
 canvas.addEventListener('webglcontextrestored', start);
+// The first place gets the rest of the first screen, however long the list of them above it.
+new ResizeObserver(([top]) => $('main').style.setProperty('--above', `${top.borderBoxSize[0].blockSize}px`)).observe($('.top'));
 // Whenever the page has moved anything, build it again.
 let settle = 0;
 const watch = new ResizeObserver(rebuild);

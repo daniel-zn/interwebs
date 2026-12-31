@@ -7,13 +7,15 @@
 //   /          the landing page, a street of screens at night (_site/web/): everything on the site
 //   /arcade/   the "select an experience" screen (_site/arcade/): a title card per game
 //
-// Games go in the arcade; anything else gets a screen of its own after it. Both
+// Games go in the arcade; anything else gets a screen of its own after it, and so
+// does a game that asks for one. Both
 // are generated from each project's index.html:
 //
 //   <title>                          card title
 //   <meta name="description">        card blurb
 //   <meta name="theme-color">        card accent (or <meta name="interwebs:accent">)
 //   <meta name="interwebs:kind">     small label, e.g. "Walk" (default "Experience"); "Game" is the arcade
+//   <meta name="interwebs:landing">  "yes": a game that gets its own screen on the landing page as well
 //   <meta name="interwebs:order">    optional sort order (lower first)
 //   cover.png / .webp / .jpg / .svg  card art (16:9); `npm run covers` captures one.
 //                                    Without it the card gets a generated pixel cover.
@@ -179,7 +181,7 @@ const projects = await findProjects();
 const mounts = await findMounts();
 const listed = sortProjects([...projects, ...mounts.filter((m) => m.card)]);
 const games = listed.filter((p) => p.kind === ARCADE_KIND);
-const loose = listed.filter((p) => p.kind !== ARCADE_KIND);
+const loose = listed.filter((p) => p.kind !== ARCADE_KIND || p.landing);
 for (const { slug } of [...projects, ...mounts]) {
   if (slug === ARCADE) throw new Error(`"${ARCADE}/" is the arcade's own address: rename that folder.`);
 }
@@ -256,10 +258,10 @@ ${cards.join('\n')}
 const number = (n) => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'][n] ?? String(n);
 const listOf = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
-/** What something is, in a line: the first sentence it says about itself, after its kind if it doesn't mention that. */
+/** What something is, in a line: the first sentence it says about itself, after its kind if it doesn't say what it is ("A …"). */
 function whatItIs({ kind, description }) {
   const line = description.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? description;
-  if (line.toLowerCase().includes(kind.toLowerCase())) return line;
+  if (/^an? /i.test(line) || line.toLowerCase().includes(kind.toLowerCase())) return line;
   return `${/^[aeiou]/i.test(kind) ? 'An' : 'A'} ${kind.toLowerCase()}. ${line}`.trim();
 }
 const some = games.length > NAMED ? [...games.slice(0, NAMED - 1).map((p) => p.title), `${games.length - NAMED + 1} more`] : games.map((p) => p.title);

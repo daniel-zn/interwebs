@@ -1,7 +1,10 @@
 {
   "infall": {
     "binding": "INFALL",
-    "card": false
+    "title": "Infall",
+    "description": "A descent into the black hole at the centre of our galaxy, ray-traced live in your browser.",
+    "kind": "Experience",
+    "accent": "#f3c252"
   },
   "kalumkari": {
     "binding": "KALUMKARI",
@@ -12,6 +15,7 @@
     "title": "Starship Cycle",
     "description": "A real-time replica of a full Starship flight cycle, in the browser.",
     "kind": "Game",
+    "landing": true,
     "accent": "#e8a15a"
   },
   "yarr": {
@@ -19,6 +23,7 @@
     "title": "Blackbeard's Wake",
     "description": "A procedural pirate-ship world you sail in the browser.",
     "kind": "Game",
+    "landing": true,
     "accent": "#e0784a"
   }
 }

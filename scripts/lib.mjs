@@ -55,6 +55,8 @@ export async function findProjects() {
       title: decode(html.match(/<title>([^<]*)<\/title>/i)?.[1].trim() ?? '') || entry.name,
       description: meta(html, 'description'),
       kind: meta(html, 'interwebs:kind') || 'Experience',
+      // A game that's on the landing page too, not only in the arcade.
+      landing: meta(html, 'interwebs:landing') === 'yes',
       accent: meta(html, 'interwebs:accent') || meta(html, 'theme-color'),
       // Projects with an order come first (lower first), then the rest by title.
       order: order !== '' && Number.isFinite(Number(order)) ? Number(order) : Infinity,
@@ -83,6 +85,7 @@ export async function findMounts() {
     title: m.title || slug,
     description: m.description || '',
     kind: m.kind || 'Experience',
+    landing: m.landing === true,
     accent: m.accent || '',
     order: Number.isFinite(m.order) ? m.order : Infinity,
     coverFile: COVER_NAMES.map((n) => n.replace('cover', slug)).find((n) => files.includes(n)) ?? null,

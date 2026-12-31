@@ -4,7 +4,7 @@ Small web projects, served at **https://interwebs.danielzn.com**.
 
 | Address | What's there |
 | --- | --- |
-| [`/`](https://interwebs.danielzn.com/) | The landing page: a concrete city face at night in the rain, the site's name in neon, and a building-sized screen for the arcade and for each thing that isn't a game |
+| [`/`](https://interwebs.danielzn.com/) | The landing page: a concrete city face at night in the rain, the site's name in neon, and a building-sized screen for the arcade, for each thing that isn't a game, and for the games that ask for one |
 | [`/arcade/`](https://interwebs.danielzn.com/arcade/) | The pixel-art "select an experience" screen: a title card per game |
 | `/<folder>/` | Each project: `reentry-surf/` is served at [/reentry-surf](https://interwebs.danielzn.com/reentry-surf) |
 
@@ -12,7 +12,8 @@ Both pages are generated at build time from the top-level folders that have an
 `index.html`. What a project says it is decides where it goes:
 
 - `interwebs:kind` is `Game`: a card in the arcade, and its name beside the arcade's
-  on the landing page, whose screen shows its cover in turn.
+  on the landing page, whose screen shows its cover in turn. With `interwebs:landing`
+  set to `yes` it gets a screenful of its own there as well.
 - Any other kind (`Walk`, or whatever is next): a screenful of its own on the landing page.
 
 Both work with the mouse, touch, arrow keys and Enter, or a gamepad (d-pad and A; B
@@ -32,6 +33,7 @@ leaves the arcade).
    | `<title>` | its name |
    | `<meta name="description" content="…">` | blurb (its first sentence is what the landing page says about it) |
    | `<meta name="interwebs:kind" content="Game">` | where it's listed, and a small label (default "Experience") |
+   | `<meta name="interwebs:landing" content="yes">` | puts a game on the landing page too, not only in the arcade |
    | `<meta name="interwebs:accent" content="#f3c252">` | card highlight colour (falls back to `theme-color`, then a palette colour) |
    | `<meta name="interwebs:order" content="1">` | sort order (lower first; otherwise alphabetical by title) |
    | `cover.png` (or `.webp`, `.jpg`, `.svg`) next to `index.html` | its picture, 16:9: card art, and what's on its screen on the landing page |
@@ -89,8 +91,8 @@ are never treated as projects. `arcade` is taken: the build stops if a project u
 
 A project can also live in its own repository and Cloudflare Worker and still be
 served at `interwebs.danielzn.com/<folder>/`, listed or not. For example, `/yarr/` is the `yarr` Worker (Blackbeard's Wake)
-and `/starship-cycle/` the `starship-cycle` Worker, both with cards in the arcade; `/infall/` is the `surprise-me`
-Worker (Infall) and `/kalumkari/` the `kalumkari-site` Worker, both unlisted. The site's `worker.js`
+and `/starship-cycle/` the `starship-cycle` Worker, in the arcade and on the landing page; `/infall/` is the `surprise-me`
+Worker (Infall), on the landing page; and `/kalumkari/` the `kalumkari-site` Worker, unlisted. The site's `worker.js`
 forwards that folder's requests to the Worker through a service binding. Only
 mounted paths run it (`assets.run_worker_first`); everything else is served as
 plain static assets.
@@ -102,7 +104,7 @@ To mount another one:
    Its pages should use relative asset paths.
 2. Here, add an entry to `_mounts/mounts.json`:
    `"<folder>": { "binding": "<BINDING>", "title": "…", "description": "…" }`
-   (optional `kind`, `accent`, `order`, as for cards). Add a 16:9 cover as
+   (optional `kind`, `accent`, `order`, as for cards, and `"landing": true` for a game that's on the landing page too). Add a 16:9 cover as
    `_mounts/<folder>.jpg` (or `.png`, `.webp`, `.svg`). For an unlisted
    page, the entry is just `"<folder>": { "binding": "<BINDING>", "card": false }`.
    Moving a mount to a new folder just changes its folder (entry, cover, `run_worker_first` and the Worker's `base_path`); the old one isn't redirected.

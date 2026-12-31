@@ -9,7 +9,8 @@
   --dim: #a3aeb2;
   --neon: #ff6a3d;
   --side: max(18px, 3.6vw, env(safe-area-inset-left), env(safe-area-inset-right));
-  /* The name's width, and all the room it takes up: the first place gets the rest of the first screen. */
+  /* The name's width, and all the room it takes up: the first place gets the rest of the first screen.
+     (web.js measures that, in case what's next to the name is taller.) */
   --sign: min(58vw, 98svh, 1240px);
   --head: max(26px, 3.4svh, env(safe-area-inset-top));
   --under: clamp(26px, 4.2svh, 48px);
@@ -45,8 +46,8 @@ h1 { align-self: start; line-height: 0; }
 h1 svg { display: block; width: 100%; height: auto; fill: none; stroke: var(--neon); stroke-width: 0.0026; overflow: visible; transition: opacity 0.6s; }
 .drawn h1 svg { opacity: 0; }
 .about { align-self: start; margin-top: -0.35em; line-height: 1.32; }
-.about p { max-width: 30ch; color: var(--dim); text-wrap: balance; }
-.place-list { display: flex; flex-wrap: wrap; gap: 2px 1.4em; margin-top: 0.45em; }
+.about p { color: var(--dim); text-wrap: balance; }
+.place-list { display: flex; flex-wrap: wrap; gap: 2px 1.25em; margin-top: 0.45em; }
 /* For the sound of the rain, so only when there's rain. */
 #sound { visibility: hidden; width: 44px; height: 44px; margin: -12px -10px 0 0; padding: 10px; border: 0; background: none; color: inherit; cursor: pointer; }
 .drawn #sound { visibility: visible; }
@@ -63,16 +64,21 @@ h2 { flex: none; font-size: clamp(40px, min(5.4vw, 9.4svh), 92px); font-weight: 
 .words i { font-style: normal; transition: color 0.3s; }
 .words i.on { color: var(--ink); }
 .screen { display: block; flex: 1; min-height: 0; overflow: hidden; }
-.screen img { display: block; width: 100%; height: 100%; object-fit: cover; transition: opacity 0.6s; }
+.screen img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; transition: opacity 0.6s; }
+.place[data-more] .screen img { object-position: center; }
 .drawn .screen img { opacity: 0; }
 .place:is(:hover, .hot) h2 { text-decoration: underline; text-decoration-thickness: 0.06em; text-underline-offset: 0.12em; }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-offset: 6px; }
 .place:focus-visible { outline: 0; }
 .place:focus-visible .screen { outline: 3px solid var(--ink); outline-offset: 4px; }
 
+@media (max-width: 1399px) {
+  :root { --sign: min(54vw, 98svh); }
+}
 @media (max-width: 1179px) {
   :root { --sign: min(52vw, 98svh); }
   body { font-size: 16px; }
+  .about { font-size: 15px; }
 }
 @media (max-width: 899px) {
   .words { display: block; }
@@ -86,7 +92,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-o
   .about { margin-top: 15px; font-size: 14px; }
   /* Small enough that a dozen games' names leave the first screen its height. */
   .words p { font-size: 14px; line-height: 1.32; }
-  .about p { max-width: none; }
   #sound { margin-top: 2px; }
   /* The next place's name shows under the first one's ledge, so there's no need to list them. */
   .place-list { display: none; }
