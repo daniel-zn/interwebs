@@ -1,6 +1,7 @@
 // The things you come across: what each of them does, and what it does about you.
 import { add, angleDiff, cameraBasis, clamp, damp, dist, dot, ease, lerp, mad, norm, smooth, sub } from './math.js';
 import { FIGURE_HAND } from './meshes.js';
+import { Dark, UNSEEN } from './dark.js';
 import { CANDLES, CLOCK, HANG, PICTURE } from './props.js';
 import { BAY, LAMPS, PATH_END, PIER, SPOTS, curveAt, onPath, pathAt, tideAt } from './world.js';
 
@@ -69,11 +70,13 @@ export class Curios {
     this.chairs = [];
     for (const z of [-1.95, -0.65, 0.65, 1.95]) this.chairs.push(seat(z, 0.86, Math.PI / 2), seat(z, -0.86, -Math.PI / 2));
     this.empty = seat(-3.35, -0.25, 0.35);
+    this.dark = new Dark(game);
     this.reset();
   }
 
   reset() {
     this.seen = new Set();
+    this.dark.reset();
     for (const k of ['alarm', 'unfinished', 'laid', 'around', 'warned', 'drowned', 'follow', 'left', 'lastS']) this[k] = undefined;
     this.age = 0;
     this.beyond = false; // on the other side of the door
@@ -105,14 +108,15 @@ export class Curios {
   notice(id, delay = 0) {
     if (this.seen.has(id)) return false;
     this.seen.add(id);
-    const [, line] = CURIOS[id];
-    if (line) this.game.ui.line(line, 5, delay);
+    const [, line] = CURIOS[id] ?? UNSEEN[id];
+    if (line) this.game.ui.line(id === 'steps' && this.game.last ? 'They are yours, from last time.' : line, 5, delay);
     this.game.ui.noticed?.(this.list());
     return true;
   }
 
   list() {
-    return Object.entries(CURIOS).map(([id, [name]]) => ({ id, name, seen: this.seen.has(id) }));
+    const all = (table, dark) => Object.entries(table).map(([id, [name]]) => ({ id, name, dark, seen: this.seen.has(id) }));
+    return [...all(CURIOS, false), ...all(UNSEEN, true)];
   }
 
   gap(p) {
@@ -150,6 +154,7 @@ export class Curios {
     const last = this.stakes[this.stakes.length - 1];
     if (g.phase === 'walk' && this.gap(last.p) < 3.6 && g.sees(last.p)) this.notice('stake');
     if (g.phase === 'walk' && s < PIER.hat + 3.4) this.notice('hat');
+    this.dark.update(dt);
   }
 
   grass(dt) {
@@ -271,7 +276,7 @@ export class Curios {
     // The guests are only there by lantern light.
     const T = SPOTS.table, table = place(T, 1), td = this.gap(table);
     this.candles += ((td < 11 ? 1 : 0) - this.candles) * damp(0.8, dt);
-    const wake = td < 9 && g.raise > 0.5 && walking ? 1 : 0;
+    const wake = td < 9 && g.raise > 0.5 && walking && !g.out ? 1 : 0;
     this.guests += (wake - this.guests) * damp(wake ? 1.5 : 1, dt);
     if (wake && this.guests > 0.5 && this.notice('table')) g.sound.murmur(g.panOf(table));
     if (!wake && td < 6 && walking && !this.laid) {
@@ -472,6 +477,7 @@ export class Curios {
       glows.push([...p, 0.9, k * glow, 0, 0, 0]);
     };
     if (g.phase === 'title') return;
+    const ghost = clamp(g.dark * 2 - 1), burning = 1 - g.dark; // people show up in the dark, and flames don't
 
     for (const c of this.crows) {
       if (c.away > 16 || !within(c.p, 200)) continue;
@@ -535,7 +541,7 @@ export class Curios {
         if (this.guests > 0.02) {
           const turn = angleDiff(Math.atan2(g.pos[0] - seat.p[0], g.pos[2] - seat.p[2]), seat.yaw);
           (objects.seated ??= []).push([...add(seat.p, [0, -0.17, 0]), seat.yaw + clamp(turn, -1.3, 1.3) * smooth(0.4, 1, this.guests), clamp(1.02 - this.guests - 0.12 * (i % 3) * (1 - this.guests)), 0, 0, 1]);
-        }
+        } else if (ghost > 0) (objects.seated ??= []).push([...add(seat.p, [0, -0.17, 0]), seat.yaw + 0.25 * Math.sin(time * 0.4 + i * 2), 0, 0, ghost * 0.62, 1]);
       }
       put('chair', this.empty.p, this.empty.yaw);
       for (const z of CANDLES) if (this.candles > 0.02) flame(table.out(0, 1.285, z), this.candles * (0.9 + 0.1 * Math.sin(time * 9 + z)), 0.35);
@@ -572,11 +578,12 @@ export class Curios {
         const a = f.a + time * f.w * (1 + 0.8 * pull), r = (0.9 + 5.2 * f.r) * tight, bob = f.y * 1.7 * tight + 0.3 * Math.sin(time * 0.8 + f.k * 20);
         const q = [p[0] + Math.cos(a) * r, Math.max(p[1] + bob, g.base() + 0.35), p[2] + Math.sin(a) * r];
         const way = Math.sign(f.w);
+        if (ghost > 0) glows.push([...q, 0.3, ghost * (0.25 + 0.3 * f.k), 5, 0, 0]);
         put('fish', q, Math.atan2(-Math.sin(a) * way, Math.cos(a) * way) + 0.2 * Math.sin(time * 2 + f.k * 9), 0, time * (9 + 5 * f.k) + f.k * 30, 0.15 * Math.sin(time * 0.8 + f.k * 20), f.size);
       }
     }
     const w = this.whale;
-    if (w.u >= 0 && w.u < 1 && w.p && this.level > 3) put('whale', w.p, w.yaw, 0, w.phase, w.pitch, 1);
+    if (w.u >= 0 && w.u < 1 && w.p && this.level > 3 && !this.dark.bones) put('whale', w.p, w.yaw, 0, w.phase, w.pitch, 1);
     if (w.far !== undefined) {
       // Two of them, a long way out, going the way you came.
       const end = pathAt(PIER.end);
@@ -594,7 +601,7 @@ export class Curios {
       let best = null;
       for (const h of this.hangers) {
         const tilt = 0.012 * Math.sin(time * 0.6 + h.r * 20), hook = add(h.p, [0, HANG, 0]);
-        put('hanging', hook, h.yaw, 0, tilt, h.lit * 2.2, 1);
+        put('hanging', hook, h.yaw, 0, tilt, h.lit * 2.2 * burning, 1);
         if (h.lit < 0.02) continue;
         const x = Math.sin(tilt) * HANG, light = [h.p[0] + x * Math.cos(h.yaw), h.p[1] - 0.31, h.p[2] - x * Math.sin(h.yaw)];
         glows.push([...light, 0.075, h.lit * 1.4, 1, h.r, 0], [...light, 1.5, h.lit * 0.55, 0, 0, 0]);
@@ -605,7 +612,7 @@ export class Curios {
     }
     for (const k of this.stakes) {
       if (!within(k.p, 150)) continue;
-      put(k.last ? 'stake' : 'hatted', k.p, k.yaw);
+      put(k.last || ghost > 0.4 ? 'stake' : 'hatted', k.p, k.yaw);
       if (k.crow) put('crow', add(k.p, [0, 1.52, 0]), Math.atan2(eye[0] - k.p[0], eye[2] - k.p[2]) + 0.3 * Math.sin(time * 0.9 + k.s), 0, 0, 0, 1);
     }
     return { easel, mirror };
@@ -615,7 +622,9 @@ export class Curios {
     const cos = Math.cos(yaw), sin = Math.sin(yaw), out = (x, y, z) => add(p, [x * cos + z * sin, y, -x * sin + z * cos]);
     put('boat', p, yaw);
     // Rowers face the way they've been.
-    put('seated', out(0, -0.25, -0.05 + 0.07 * Math.sin(stroke)), yaw + Math.PI);
+    const ghost = clamp(this.game.dark * 2 - 1);
+    light *= 1 - this.game.dark;
+    put('seated', out(0, -0.25, -0.05 + 0.07 * Math.sin(stroke)), yaw + Math.PI, 0, 0, ghost * 0.7);
     const sweep = 0.5 * Math.sin(stroke), dip = -0.2 + 0.2 * Math.cos(stroke);
     put('oar', out(0.72, 0.62, 0.25), yaw - sweep, 0, dip);
     put('oar', out(-0.72, 0.62, 0.25), yaw + Math.PI + sweep, 0, dip);

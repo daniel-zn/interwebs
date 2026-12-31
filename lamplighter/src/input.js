@@ -18,6 +18,7 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code) && e.target.tagName !== 'BUTTON') e.preventDefault();
+      this.padded = false;
       if (!e.repeat) this.onAction('key', e);
       this.keys.add(e.code);
     });
@@ -34,7 +35,8 @@ export class Input {
       }
     });
     surface.addEventListener('mousedown', (e) => {
-      if (e.button !== 0 && e.button !== 2) return;
+      if (e.button === 2) this.onAction('douse', e);
+      if (e.button !== 0) return;
       if (this.locked) this.mouse = true;
       else this.dragging = true; // no pointer lock: drag to look
     });
@@ -48,8 +50,8 @@ export class Input {
     surface.addEventListener('touchstart', (e) => {
       this.touch = true;
       for (const t of e.changedTouches) {
-        const p = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY };
-        // Taking hold of the lantern raises it; the same finger can still look around.
+        const p = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, at: e.timeStamp, rested: 0 };
+        // Taking hold of the lantern raises it; the same finger can still look around. A tap puts it out.
         const l = this.lantern;
         if (l && !this.held && Math.hypot(t.clientX - l[0] * innerWidth, t.clientY - l[1] * innerHeight) < 74) {
           this.held = p;
@@ -72,7 +74,11 @@ export class Input {
     }, { passive: false });
     const lift = (e) => {
       for (const t of e.changedTouches) {
-        if (this.held?.id === t.identifier) this.held = null;
+        if (this.held?.id === t.identifier) {
+          const h = this.held;
+          this.held = null;
+          if (e.type === 'touchend' && e.timeStamp - h.at < 280 && Math.hypot(t.clientX - h.x0, t.clientY - h.y0) < 14) this.onAction('douse', e);
+        }
         if (this.view?.id === t.identifier) this.view = null;
         if (this.stick?.id === t.identifier) this.stick = null;
       }
@@ -100,7 +106,8 @@ export class Input {
     let f = on('KeyW', 'ArrowUp', 'KeyZ') - on('KeyS', 'ArrowDown');
     let r = on('KeyD') - on('KeyA', 'KeyQ');
     let run = !!on('ShiftLeft', 'ShiftRight');
-    let raise = this.mouse || !!this.held || !!on('Space');
+    // A finger has to rest on the lantern a moment before it means to lift it.
+    let raise = this.mouse || (!!this.held && (this.held.rested += dt) > 0.16) || !!on('Space');
     let lx = this.lookX, ly = this.lookY;
     this.lookX = this.lookY = 0;
     // Arrow keys turn, for playing without a mouse.
@@ -128,6 +135,10 @@ export class Input {
       const any = pad.buttons.some((b, i) => (i === 0 || i === 9) && b.pressed);
       if (any && !this.padWas) this.onAction('pad', pad);
       this.padWas = any;
+      const puff = pad.buttons[2]?.pressed || pad.buttons[3]?.pressed;
+      if (puff && !this.puffWas) this.onAction('douse', pad);
+      this.puffWas = puff;
+      if (any || puff || ax || ay || bx || by) this.padded = true; // which buttons to name in hints
       break;
     }
     const l = Math.hypot(f, r);

@@ -1,6 +1,7 @@
 // The walk itself: where you are, what the bridges do about it, and a description of each frame to draw.
 import { Colossus } from './colossus.js';
-import { Curios } from './curios.js';
+import { Curios, TUNE } from './curios.js';
+import { TRACK } from './dark.js';
 import {
   add, angleDiff, basis as basisMatrix, cameraBasis, clamp, cross, damp, dist, dot, ease, lerp, mad, mix3, norm, smooth, sub,
 } from './math.js';
@@ -25,7 +26,11 @@ const LINES = {
   ],
   falls: ['You fall for a long time.', 'Down is only more bridge.', 'The bridge has you.', 'You could stop doing that.'],
   end: 'Your turn to wait.',
+  more: 'You would see more with the light out.',
+  leave: 'They only wanted somebody to put it out.',
 };
+const LOGGED = 3; // metres between notes of where you walked
+const MELODY = TUNE.filter((n) => n !== null);
 
 export class Game {
   constructor(world, sound, ui, { calm = false } = {}) {
@@ -36,6 +41,8 @@ export class Game {
     this.time = 0;
     this.colossus = new Colossus();
     this.falls = 0;
+    this.last = ui.recall?.() ?? null; // the way you went last time
+    this.log = [];
     this.pos = onPath(0, 0);
     this.curios = new Curios(this);
     this.reset();
@@ -69,7 +76,7 @@ export class Game {
     this.watchers = this.world.watchers.map((w) => ({
       ...w, yaw: w.group === 'nave' ? pathAt(w.s).yaw - w.outward * Math.PI / 2 : 0, ash: 0, shown: 0,
     }));
-    this.follower = { s: 0, on: false, ash: 0, wait: 0 };
+    this.follower = { s: 0, on: false, ash: 0, wait: 0, friend: false };
     this.keeper = { yaw: pathAt(PIER.end).yaw, lit: 0 };
     this.snuff = null;
     this.colossus.stop();
@@ -77,8 +84,25 @@ export class Game {
     this.placed = -1;
     this.flash = 0;
     this.pale = 0;
+    this.wasPale = false;
+    this.ui?.pale?.(false);
     this.toll = 9;
     this.flicker = 1;
+    this.out = false; // the lantern, put out
+    this.flame = 1;
+    this.dark = 0; // how far your eyes have got used to it
+    this.crossed = 0;
+    this.gone = 0;
+    this.away = false; // left the other way
+    this.gutter = 0; // the flame ducking, as if at a draught
+    this.lure = 9;
+    this.lesson = 0;
+    this.nudged = false;
+    this.told = 0;
+    this.tried = false;
+    if (this.log.filter((t) => t !== undefined).length > 60) this.last = this.track();
+    this.log = [];
+    this.striking = 0;
     this.lanternAt = null;
     this.timers = [];
     this.closing = false;
@@ -133,6 +157,7 @@ export class Game {
       time: this.time, dt, phase: this.phase, mood: this.mood.bright, speed: Math.hypot(this.vel[0], this.vel[2]),
       fall: this.phase === 'fall' ? clamp(-this.vel[1] / 40) : 0, nave: this.inNave(), over: this.colossus.over(this.pos), raise: this.raise,
       follow: this.followNear(), pale: this.pale, under: this.curios.under, water: this.phase === 'walk' ? this.curios.level : -70,
+      dark: this.dark, choir: this.curios.dark.choirAt, great: this.phase === 'cross' ? 1 : smooth(780, 1080, this.s), ending: this.fade[3],
     });
   }
 
@@ -236,10 +261,20 @@ export class Game {
     this.bob += (clamp(speed / WALK, 0, 1.5) - this.bob) * damp(6, dt);
     this.dip *= 1 - damp(4, dt);
 
+    this.log[Math.round((this.s - PATH_START) / LOGGED)] = this.t;
     this.arrive();
     this.tryLamps(dt);
     this.events(dt);
-    if (this.count === 7 && this.s > PIER.end - 3.1) this.finish();
+    if (this.count === 7 && this.s > PIER.end - 3.1) {
+      if (this.out && !this.striking) this.leave();
+      else this.finish();
+    }
+  }
+
+  /** The way you walked, with the gaps filled in. */
+  track() {
+    let t = 0;
+    return Array.from({ length: TRACK }, (_, i) => (t = this.log[i] ?? t));
   }
 
   steer(dt, input) {
@@ -257,6 +292,13 @@ export class Game {
     for (const [i, l] of this.lamps.entries()) {
       if (l.on || i !== this.count) continue;
       const d = Math.hypot(this.pos[0] - l.base[0], this.pos[2] - l.base[2]);
+      if (d < 3.7 && this.out) {
+        if (!this.striking && !(this.told > this.time)) {
+          this.told = this.time + 14;
+          this.ui.teach?.('flame');
+        }
+        continue;
+      }
       if (d > 3.7) {
         l.heat = Math.max(0, l.heat - dt);
         continue;
@@ -273,6 +315,7 @@ export class Game {
     l.on = true;
     this.count = i + 1;
     this.checkpoint = l.s;
+    if (i) this.ui.keep?.(this.track());
     this.pulse = { p: [...l.light], r: 0, k: 1.5 };
     this.sound.lamp(i);
     this.ui.lamps(this.lamps.map((x) => x.on));
@@ -326,9 +369,26 @@ export class Game {
         if (++this.snuff.next > 4) this.snuff = null;
       }
     }
+    // Nobody is told twice how to put the lantern out.
+    if (!this.tried && !this.out && this.count > 0 && !this.reaching) {
+      this.lesson += dt;
+      if (this.lesson > 9.5 && this.lesson - dt <= 9.5) this.ui.teach?.('douse');
+      if (this.lesson > 60 && this.s > 171 && this.s < 270 && !this.nudged) {
+        this.nudged = true;
+        this.ui.line(LINES.more, 6);
+        this.ui.teach?.('douse');
+      }
+    }
+    // Where there is something to see in the dark, the flame ducks now and then, as if somebody had breathed on it.
+    this.lure -= dt * (this.curios.dark.calls() && !this.out ? 1 : 0);
+    if (this.lure < 0) {
+      this.lure = 15 + 6 * Math.random();
+      this.gutter = 1;
+      this.sound.beckon();
+    }
     // Far bell, for as long as there is someone to ring it.
     this.toll -= dt;
-    if (this.toll < 0 && this.count < 5 && this.pale < 0.5 && this.curios.under < 0.5) {
+    if (this.toll < 0 && this.count < 5 && this.pale < 0.5 && this.curios.under < 0.5 && !this.out) {
       this.toll = 26 + 14 * Math.random();
       this.sound.bell();
     }
@@ -341,7 +401,7 @@ export class Game {
   }
 
   followNear() {
-    if (!this.follower.on || this.follower.ash > 0) return 0;
+    if (!this.follower.on || this.follower.ash > 0 || this.follower.friend) return 0;
     return clamp(1 - (this.s - this.follower.s - 6) / 22);
   }
 
@@ -530,12 +590,58 @@ export class Game {
     }
   }
 
+  // Or, with the lantern out, there is nothing to take, and nobody has to stay.
+  leave() {
+    this.phase = 'cross';
+    this.clock = 0;
+    this.vel = [0, 0, 0];
+    this.out = true;
+    this.curios.notice('eyes');
+    this.ui.line(LINES.leave, 6, 1.4);
+    this.sound.leave();
+    const { moon } = this.moon(this.pos), turn = Math.atan2(moon[0], moon[2]);
+    this.from = { yaw: this.yaw, pitch: this.pitch, pos: [...this.pos], heading: turn, turn: angleDiff(turn, this.yaw), forward: [Math.sin(turn), 0, Math.cos(turn)] };
+    this.gone = 0;
+  }
+
+  cross(dt) {
+    const t = this.clock, f = this.from, k = ease(clamp(t / 3.2)), c = pathAt(Math.min(PATH_END, this.s)), { moon } = this.moon(this.pos);
+    this.yaw = f.yaw + f.turn * k;
+    this.pitch = lerp(f.pitch, Math.asin(moon[1]) * 0.72, k);
+    this.keeper.yaw += angleDiff(f.heading, this.keeper.yaw) * damp(1.2, dt);
+    this.crossed = smooth(5, 25, t);
+    const speed = 1.9 * smooth(2.4, 4.2, t);
+    this.gone += speed * dt;
+    this.vel = f.forward.map((v) => v * speed);
+    // Along what is left of the bridge, and then on.
+    this.s = Math.min(PATH_END, this.s + speed * dt);
+    this.t *= 1 - damp(0.8 * smooth(2.4, 4, t), dt);
+    const p = this.s < PATH_END ? add(mad(c.p, c.right, this.t), [0, 0, 0]) : mad(this.pos, this.vel, dt);
+    this.pos = [p[0], pathAt(this.s).p[1], p[2]];
+    const before = Math.floor(this.stride);
+    this.stride += (speed * dt) / 0.72;
+    if (Math.floor(this.stride) !== before) {
+      if (this.s < PATH_END) this.sound.step(speed / WALK, before % 2);
+      else this.sound.chime(MELODY[(this.feet = (this.feet ?? -1) + 1) % MELODY.length], before % 2 ? 0.2 : -0.2);
+    }
+    this.bob += (clamp(speed / WALK) - this.bob) * damp(3, dt);
+    this.fade = [0, 0, 0, smooth(23, 27, t)];
+    if (t < 27.4) return;
+    this.phase = 'outro';
+    this.clock = 0;
+    this.away = true;
+    this.feet = undefined;
+    Object.assign(this, { out: false, flame: 1, dark: 0, crossed: 0, s: PIER.end, t: 0, vel: [0, 0, 0], pos: pathAt(PIER.end).p });
+    this.sound.home();
+  }
+
   outro() {
-    this.fade = [1, 0.93, 0.9, 1 - smooth(0, 2.6, this.clock)];
-    this.keeper.lit = 1;
-    if (this.clock > 9 && !this.closing) {
+    this.fade = [...(this.away ? [0, 0, 0] : [1, 0.93, 0.9]), 1 - smooth(0, this.away ? 5 : 2.6, this.clock)];
+    this.keeper.lit = this.away ? 0 : 1;
+    if (this.clock > (this.away ? 11 : 9) && !this.closing) {
       this.closing = true;
-      this.ui.ending(this.curios.list());
+      this.ui.keep?.(this.track());
+      this.ui.ending(this.curios.list(), this.away);
     }
   }
 
@@ -559,12 +665,13 @@ export class Game {
     else if (this.count === 7) [bright, far] = [1.1, 360];
     else if (this.count === 4) [bright, far] = [0.86, 255];
     bright *= 1 - 0.35 * this.inNave();
+    if (this.out) [far, power] = under > 0.5 ? [120, 1.3] : [620, 1.7];
     const target = { bright, dist: far, power, from, to, glow: this.phase === 'title' ? 0.34 : 0.42 };
     const rate = this.phase === 'title' ? 1 : this.phase === 'dive' ? damp(0.75 * smooth(0.5, 3, this.clock), dt) : damp(this.count === 7 ? 0.25 : 0.4, dt);
-    const quick = under > 0.5 || beyond ? damp(1.5, dt) : 0;
+    const quick = under > 0.5 || beyond || this.dark > 0 ? damp(1.5, dt) : 0;
     this.pale += ((beyond ? 1 : 0) - this.pale) * damp(beyond ? 5 : 0.8, dt);
     if (this.pale < 0.002) this.pale = 0;
-    if (this.pale > 0.5 !== this.wasPale) this.ui.pale?.(this.wasPale = this.pale > 0.5);
+    if ((this.pale > 0.5 && this.dark < 0.4) !== this.wasPale) this.ui.pale?.(this.wasPale = !this.wasPale);
     for (const k in target) m[k] = m[k] === undefined ? target[k] : lerp(m[k], target[k], Math.max(rate, quick));
   }
 
@@ -577,14 +684,56 @@ export class Game {
     const n = Math.sin(this.time * 9.1) * 0.5 + Math.sin(this.time * 14.7 + 2) * 0.3 + Math.sin(this.time * 23.9) * 0.2;
     // With someone right behind you, the flame struggles.
     const scare = this.followNear();
-    this.flicker = 1 + n * (0.045 + 0.2 * scare) - scare * 0.25;
+    this.flicker = (1 + n * (0.045 + 0.2 * scare) - scare * 0.25) * this.flame * (1 - 0.72 * Math.sin(Math.PI * Math.min(1, this.gutter)) ** 2);
+    this.gutter = Math.max(0, this.gutter - dt / 1.5);
+
+    if (this.striking > 0 && (this.striking -= dt) <= 0) {
+      this.striking = 0;
+      this.out = false;
+    }
+    this.flame += ((this.out ? 0 : 1) - this.flame) * damp(this.out ? 9 : 2.6, dt);
+    if (this.out && this.flame < 0.01) this.flame = 0;
+    this.dark += ((this.out ? 1 : 0) - this.dark) * damp(this.out ? 1.1 * (1.2 - this.flame) : 2.4, dt);
+    if (this.out && this.dark > 0.99) this.dark = 1;
+    if (!this.out && this.dark < 0.005) this.dark = 0;
+  }
+
+  /** Blow the lantern out, or strike a match and light it again. */
+  douse() {
+    if (this.phase !== 'walk' || this.striking > 0 || this.reaching) return false;
+    if (this.out) {
+      this.striking = 0.75;
+      this.sound.match();
+    } else {
+      this.out = true;
+      this.sound.douse();
+      if (!this.tried) {
+        this.tried = true;
+        this.after(6.5, () => this.out && this.ui.teach?.('light'));
+      }
+    }
+    this.lure = 14;
+    return true;
+  }
+
+  /** What there is to see by in the dark: where it is, how big, and its eyes. */
+  moon(here) {
+    const last = pathAt(PATH_END), end = mad(last.p, last.forward, 420), k = clamp(this.s / PATH_END), c = this.crossed;
+    const to = norm([end[0] - here[0], 0, end[2] - here[2]]);
+    const blink = this.curios.cat.blink < 0 ? 0.06 : 1;
+    const open = (0.02 + 0.26 * smooth(120, 420, this.s) + 0.34 * smooth(420, 860, this.s) + 0.36 * smooth(860, 1090, this.s)) * blink;
+    return {
+      moon: [...norm([to[0], (0.27 + 0.07 * k) * (1 - 0.3 * c), to[2]]), 0.105 + 0.10 * k + 0.62 * c * c],
+      lids: [open, 0.1 + 0.9 * smooth(0.25, 1, c), smooth(870, 1075, this.s) * blink, smooth(230, 640, this.s)],
+    };
   }
 
   /** The lantern hangs from your hand and swings when you do. */
   lantern(dt, input) {
     const raised = this.reaching || (this.phase === 'walk' && input.raise) ? 1 : 0;
     // Brought up into view as the walk begins.
-    this.drawn = this.phase === 'title' || this.phase === 'dive' ? 0 : Math.min(1, (this.drawn ?? 1) + (1.02 - (this.drawn ?? 1)) * damp(2.6, dt));
+    this.drawn = this.phase === 'title' || this.phase === 'dive' ? 0 : this.phase === 'cross' ? this.drawn : Math.min(1, (this.drawn ?? 1) + (1.02 - (this.drawn ?? 1)) * damp(2.6, dt));
+    if (this.phase === 'cross' && this.clock > 1.8) this.drawn = Math.max(0, this.drawn - this.drawn * damp(3.6, dt) - dt * 0.03); // set down, and left
     this.raise += (raised - this.raise) * damp(raised ? 4.5 : 3, dt);
     const w = this.swing, h = Math.min(dt, 0.033);
     const drive = this.bob * (this.calm ? 0.4 : 1);
@@ -649,13 +798,16 @@ export class Game {
   // ---------------------------------------------------------------- the frame
   frame(aspect, pointer = [0, 0]) {
     const cam = this.camera(aspect, pointer);
-    const first = this.phase === 'walk' || this.phase === 'fall' || this.phase === 'end';
+    const first = this.phase === 'walk' || this.phase === 'fall' || this.phase === 'end' || this.phase === 'cross';
     const objects = { lamp: [], walker: [], watcher: [], hat: [], lantern: [] };
     const glows = [], lights = [], shadows = [];
-    let held = null;
+    let held = null, cage = null, body = null;
+    const light = 1 - this.dark; // every other light goes with yours
 
-    const carry = (p, yaw, phase, strength, ash = 0, unlit = false, into = objects, lit = glows) => {
-      into.walker.push([...p, yaw, ash, phase, 0, 1]);
+    const ghost = clamp(this.dark * 2 - 1);
+    const carry = (p, yaw, phase, strength, ash = 0, unlit = false, into = objects, lit = glows, shown = 1) => {
+      into.walker.push([...p, yaw, ash, phase, ghost * 0.62 * shown, 1]);
+      strength *= light;
       const c = Math.cos(yaw), s = Math.sin(yaw);
       const [hx, hy, hz] = FIGURE_HAND;
       const hand = [p[0] + c * hx + s * hz, p[1] + hy, p[2] - s * hx + c * hz];
@@ -695,18 +847,29 @@ export class Game {
       held = {
         hand: basisMatrix(tilt.right, tilt.up, tilt.back, hand),
         lantern: basisMatrix(X, Y, Z, pivot),
-        glow: 1.15 * k,
+        glow: 1.15 * k + 0.001,
         glows: [[...mad(pivot, down, 0.180), 0.058, 1.5 * k, 1, 0, 0], [...flame, 0.42, 0.09 * k, 0, 0, 0]].map((g) => (g.length > 8 ? g.slice(0, 8) : g)),
       };
       lights.push([...flame, 3.0 * k]);
+      cage = new Float32Array([X[0], Y[0], Z[0], X[1], Y[1], Z[1], X[2], Y[2], Z[2]]);
+      body = [...mad(this.pos, flat.forward, -0.06), cam.yaw, 0, 0, 0, 1];
       const feet = this.pos;
       const back = mad(feet, flat.forward, -0.1);
       shadows.push([back[0], feet[1], back[2], 1.42, 0.2], [back[0], feet[1] + 1.45, back[2], 0.26, 0.1], [back[0], feet[1] + 1.71, back[2], 0.03, 0.17], [back[0], feet[1] + 1.72, back[2], 0.17, 0.1]);
     } else {
       const ash = this.phase === 'dive' ? smooth(3.4, 1.1, dist(cam.pos, add(this.pos, [0, 1.6, 0]))) : 0;
       const strength = this.flicker * (this.phase === 'title' ? 1.15 : 1);
-      if (ash < 0.99) flame = carry(this.pos, this.phase === 'outro' ? pathAt(this.s).yaw : 0, 0, strength, ash);
+      if (this.away) {
+        // Hung on the last stake, for whoever comes next.
+        const hook = add(this.pos, [0, 1.4, 0]);
+        (objects.stake ??= []).push([...this.pos, 0, 0, 0, 0, 1]);
+        objects.lantern.push([...hook, 0.4, 0, 0, 3 * strength, 1]);
+        flame = add(hook, [0, -0.185, 0]);
+        glows.push([...flame, 1.5, strength * 0.75, 0, 0, 0], [...flame, 0.09, strength * 2, 1, 0.3, 0]);
+      } else if (ash < 0.99) flame = carry(this.pos, this.phase === 'outro' ? pathAt(this.s).yaw : 0, 0, strength, ash);
       else flame = add(this.pos, [-0.2, 1.05, 0.5]);
+      const y = this.phase === 'outro' ? pathAt(this.s).yaw : 0;
+      cage = new Float32Array([Math.cos(y), 0, Math.sin(y), 0, 1, 0, -Math.sin(y), 0, Math.cos(y)]);
       lights.push([...flame, (this.phase === 'dive' ? lerp(5, 3.0, smooth(3, DIVE, this.clock)) : 5) * strength]);
       shadows.push([this.pos[0], this.pos[1], this.pos[2], 1.45, 0.17], [this.pos[0], this.pos[1] + 1.45, this.pos[2], 0.42, 0.1]);
     }
@@ -717,17 +880,19 @@ export class Game {
       const d = dist(l.base, cam.pos);
       const ember = l.on ? 0 : (0.5 + 0.5 * Math.sin(this.time * 1.7 + i)) * (i === this.count ? 1 : 0.25) + l.heat * 1.6;
       const f = 1 + 0.05 * Math.sin(this.time * 8.3 + i * 2) + 0.03 * Math.sin(this.time * 13 + i);
-      if (d < 260) objects.lamp.push([...l.base, l.yaw, 0, 0, l.lit * 2.4 * f + ember * 0.1, 1]);
-      if (l.lit > 0.01) {
-        glows.push([...l.light, 2.4, l.lit * 1.15 * f, 0, 0, 0]);
-        glows.push([...add(l.light, [0, -0.06, 0]), 0.1, l.lit * 1.6, 1, i * 0.37, 0]);
-        lampLights.push({ d, light: [...l.light, 5 * l.lit * f * (1 + this.pulse.k * (this.pulse.p[0] === l.light[0] ? 0.7 : 0))] });
+      const lit = l.lit * light;
+      if (d < 260) objects.lamp.push([...l.base, l.yaw, 0, 0, lit * 2.4 * f + ember * 0.1, 1]);
+      if (lit > 0.01) {
+        glows.push([...l.light, 2.4, lit * 1.15 * f, 0, 0, 0]);
+        glows.push([...add(l.light, [0, -0.06, 0]), 0.1, lit * 1.6, 1, i * 0.37, 0]);
+        lampLights.push({ d, light: [...l.light, 5 * lit * f * (1 + this.pulse.k * (this.pulse.p[0] === l.light[0] ? 0.7 : 0))] });
       } else if (!l.on && this.phase !== 'title') glows.push([...l.light, 0.35, 0.14 * ember, 3, 0, 0]);
       if (d < 30) shadows.push([...l.base, 2.9, 0.042]);
     }
     // The one at the end.
-    if (this.count >= 6 || this.phase === 'outro') {
+    if ((this.count >= 6 || this.phase === 'outro') && !this.away) {
       const c = pathAt(PIER.end);
+      if (this.phase === 'cross') c.p = mad(mad(c.p, c.right, -1.35 * smooth(0.4, 3.4, this.clock)), c.forward, 0.3); // out of your way
       const fl = carry(c.p, this.keeper.yaw, 0, this.keeper.lit * 1.2, 0, this.keeper.lit < 0.02);
       if (this.keeper.lit > 0.02) lampLights.unshift({ d: 0, light: [...fl, 5 * this.keeper.lit] });
       if (dist(c.p, cam.pos) < 25) shadows.push([...c.p, 1.5, 0.17]);
@@ -737,25 +902,32 @@ export class Game {
     const o = this.other;
     if (o.p && o.light > 0.02) {
       const k = o.light * (1.1 + 1.6 * this.raise) * this.flicker;
-      glows.push([...carry(o.p, o.yaw, o.phase + 0.001, k), 7, 0.75 * k, 0, 0, 0]);
+      glows.push([...carry(o.p, o.yaw, o.phase + 0.001, k), 7, 0.75 * k * light, 0, 0, 0]);
     }
 
     for (const w of this.watchers) {
       if (w.shown < 0.02 || w.ash >= 1) continue;
       const d = dist(w.p, cam.pos);
       if (d > 300) continue;
-      objects.watcher.push([...w.p, w.yaw, Math.max(w.ash, w.shown < 0.98 ? 1 - w.shown : 0), 0, 0, 1]);
+      objects.watcher.push([...w.p, w.yaw, Math.max(w.ash, w.shown < 0.98 ? 1 - w.shown : 0), 0, ghost * 0.55, 1]);
       if (d < 7) shadows.push([...w.p, 1.5, 0.16]);
     }
     const f = this.follower;
-    if (f.on && f.ash < 1) {
+    if (f.on && f.ash < 1 && this.curios.dark.beside.k < 0.05) {
       const c = pathAt(f.s);
-      objects.watcher.push([...c.p, c.yaw, f.ash, 0, 0, 1]);
+      objects.watcher.push([...c.p, c.yaw, f.ash, 0, ghost * 0.55, 1]);
       if (this.s - f.s < 14) shadows.push([...c.p, 1.5, 0.16]);
     }
     if (dist(cam.pos, onPath(PIER.hat, 0.7)) < 60) objects.hat.push([...onPath(PIER.hat, 0.7, 0.2), 0.7, 0, 0, 0, 1]);
 
     const spots = this.curios.draw(cam, objects, glows, lampLights, shadows, carry);
+    if (this.dark > 0) {
+      // It was all one flame. Only the cat's eyes are their own.
+      for (const x of glows) if (x[5] < 3.5) x[4] *= light;
+      for (const l of lampLights) l.light[3] *= light;
+      this.curios.dark.draw(cam, objects, glows, ghost, carry);
+      if (this.phase === 'cross') this.curios.dark.cross(glows, mad(this.pos, this.from.forward, -this.gone), this.from.forward, cameraBasis(this.from.heading, 0).right, this.gone, ghost);
+    }
     lampLights.sort((a, b) => a.d - b.d);
     // Only a few shadows are drawn: yours, then the nearest.
     const own = first ? 4 : 2, near = (o) => Math.hypot(o[0] - cam.pos[0], o[2] - cam.pos[2]);
@@ -771,7 +943,8 @@ export class Game {
     const end = pathAt(PATH_END).p, here = first ? this.pos : cam.pos, base = this.base();
     const far = cam.fov < 0.6 ? 150 : 210;
     const view = {
-      cam, time: this.time, objects, glows, held, shadows,
+      cam, time: this.time, objects, glows, held, shadows, cage, body,
+      dark: this.dark, ...this.moon(here), beam: 0.42 * lerp(1, 0.3, this.pale) * (1 + 1.6 * under),
       lights: [...lights, ...lampLights.slice(0, 2).map((l) => l.light)],
       fog: { dist: m.dist, power: m.power, y: base, low: 0.96 * (1 - under) },
       sky: { bright: m.bright, from: m.from, to: m.to, beacon: nearEye ? 0 : 0.7 * (1 - this.pale) * (1 - under), dir: norm(add(sub(end, here), [0, 14, 0])) },
@@ -783,9 +956,10 @@ export class Game {
       colossus: this.colossus.active ? this.colossus.bays : [],
       legsA: this.colossus.legsA, legsB: this.colossus.legsB,
       // Motes; bubbles, going up; or ash, going up.
-      dust: under > 0.5 ? [[22, 2.6, 0.3, 0.55, 0.35], [80, 2.2, 0.55, 0.8, 0.4]]
+      dust: under > 0.5 && this.dark > 0.5 ? [[13, 2.6, 0.9 * ghost, 0.10, 0.5], [46, 2.4, 1.1 * ghost, 0.06, 0.6]]
+        : under > 0.5 ? [[22, 2.6, 0.3, 0.55, 0.35], [80, 2.2, 0.55, 0.8, 0.4]]
         : this.pale > 0.5 ? [[24, 2.5, 0.55, 0.7, 0.45], [90, 2.2, 0.9, 1.1, 0.6]]
-          : [[26, 2.2, 0.2, -0.05, 0.3], [far, 2.0, 0.8, 0.05, far === 150 ? 1 : 0.5]],
+          : [[26, 2.2, 0.2 - 0.1 * this.dark, -0.05, 0.3], [far, 2.0, 0.8 * (1 - 0.75 * this.dark), 0.05, far === 150 ? 1 : 0.5]],
       grain: 0.034, glow: m.glow,
       halo: first ? [0.1, 0.30, 0.30] : this.phase === 'dive' ? [lerp(1.4, 0.1, smooth(0.45, 0.9, this.clock / DIVE)), 0.3, 0.3] : [this.phase === 'title' ? 1.5 : 1, 1, 1], vignette: nearEye ? 0.32 : 0.55,
       fade: this.flash > 0 && this.fade[3] < this.flash ? [1, 0.97, 0.95, ease(Math.min(1, this.flash))] : this.fade,

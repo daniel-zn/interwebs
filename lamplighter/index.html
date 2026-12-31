@@ -20,8 +20,8 @@
       aria-label="The Lamplighter: a small figure with a lantern on a grassy viaduct, with more viaducts behind it in red fog"></canvas>
     <p id="about" class="sr-only">
       Walk with W A S D or the arrow keys and look with the mouse. Hold the mouse button or Space to raise the lantern.
-      Shift hurries. Lamps light when you come close. M turns the sound off and on, and Escape pauses.
-      On a touch screen, drag on the left to walk, on the right to look, and hold the lantern to raise it.
+      F puts the lantern out and lights it again; some things can only be seen without it. Shift hurries. Lamps light when you come close. M turns the sound off and on, and Escape pauses.
+      On a touch screen, drag on the left to walk, on the right to look, hold the lantern to raise it, and tap it to put it out.
     </p>
 
     <section id="title" class="title">
@@ -40,22 +40,25 @@
         <div class="fine"><dt>W A S D</dt><dd>walk</dd></div>
         <div class="fine"><dt>Mouse</dt><dd>look</dd></div>
         <div class="fine"><dt>Hold click or Space</dt><dd>raise the lantern</dd></div>
+        <div class="fine"><dt>F or right click</dt><dd>put the lantern out, or light it</dd></div>
         <div class="fine"><dt>Shift</dt><dd>hurry</dd></div>
         <div class="coarse"><dt>Drag on the left</dt><dd>walk; pull further to hurry</dd></div>
         <div class="coarse"><dt>Drag on the right</dt><dd>look</dd></div>
         <div class="coarse"><dt>Hold the lantern</dt><dd>raise it</dd></div>
+        <div class="coarse"><dt>Tap the lantern</dt><dd>put it out, or light it</dd></div>
       </dl>
       <div class="row">
         <button id="resume" type="button">Walk on</button>
         <button id="mute" class="quiet" type="button" aria-pressed="false">Sound on</button>
         <button id="restart" class="quiet" type="button">Start again</button>
       </div>
-      <div class="noticed" hidden><p class="count"></p><ul></ul></div>
+      <div class="noticed" hidden><p class="count"></p><ul></ul><ul class="unlit"></ul></div>
     </section>
 
     <section id="ending" class="title ending" hidden>
       <h2>The Lamplighter</h2>
-      <div class="noticed" hidden><p class="count"></p><ul></ul></div>
+      <p id="last" class="last"></p>
+      <div class="noticed" hidden><p class="count"></p><ul></ul><ul class="unlit"></ul></div>
       <button id="again" type="button">Walk again</button>
     </section>
     <button id="menu" class="menu" type="button" aria-label="Pause" hidden>

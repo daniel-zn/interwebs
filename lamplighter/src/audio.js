@@ -107,10 +107,15 @@ export class Sound {
       o.start(t);
     }
     lp.connect(this.drone);
-    this.drone.connect(this.dry);
+    // The drone, and the lamps' own voices, sink when the lantern is put out.
+    this.droneDark = c.createGain();
+    this.drone.connect(this.droneDark).connect(this.dry);
     const send = c.createGain();
     send.gain.value = 0.12;
-    this.drone.connect(send).connect(this.space);
+    this.droneDark.connect(send).connect(this.space);
+    this.lampVoices = [c.createGain(), c.createGain()];
+    this.lampVoices[0].connect(this.space);
+    this.lampVoices[1].connect(this.dry);
 
     // Wind: bands that wander on their own. Noise turns to static if its top end gets through, so
     // each layer starts from the dark noise and is filtered twice.
@@ -134,13 +139,32 @@ export class Sound {
     this.rumble = air(this.brown, 'lowpass', 85, 0.6).g;
     this.water = air(this.brown, 'bandpass', 300, 0.5);
 
-    this.voices = NOTES.map((f) => this.voice(f));
+    // Something very large, breathing; nearer, it turns out to be purring.
+    this.great = air(this.brown, 'bandpass', 170, 0.6);
+    const deep = c.createBufferSource(), low = c.createBiquadFilter(), beat = c.createGain(), pulse = c.createOscillator(), depth = c.createGain();
+    deep.buffer = this.brown;
+    deep.loop = true;
+    low.type = 'lowpass';
+    low.frequency.value = 210;
+    beat.gain.value = 0.5;
+    pulse.frequency.value = 21;
+    depth.gain.value = 0.5;
+    pulse.connect(depth).connect(beat.gain);
+    this.purring = c.createGain();
+    this.purring.gain.value = 0;
+    deep.connect(low).connect(beat).connect(this.purring).connect(this.dry);
+    this.purrBeat = pulse.frequency;
+    deep.start(t);
+    pulse.start(t);
+
+    this.voices = NOTES.map((f) => this.voice(f, this.lampVoices));
+    this.choir = [146.83, 293.66, 110].map((f) => this.voice(f, [this.space, this.dry]));
     this.queue?.();
     this.queue = null;
   }
 
   /** One singer: detuned saws through vowel-shaped filters, silent until asked. */
-  voice(freq) {
+  voice(freq, [wet, dry]) {
     const c = this.ctx, out = c.createGain(), body = c.createGain();
     out.gain.value = 0;
     const lfo = c.createOscillator(), depth = c.createGain();
@@ -148,10 +172,12 @@ export class Sound {
     depth.gain.value = 5;
     lfo.connect(depth);
     lfo.start();
+    const pitch = [];
     for (const cents of [-9, 0, 8]) {
       const o = c.createOscillator();
       o.type = 'sawtooth';
       o.frequency.value = freq;
+      pitch.push(o.frequency);
       o.detune.value = cents + Math.random() * 4 - 2;
       depth.connect(o.detune);
       o.connect(body);
@@ -168,11 +194,11 @@ export class Sound {
     const pan = c.createStereoPanner();
     pan.pan.value = Math.random() * 1.4 - 0.7;
     out.connect(pan);
-    pan.connect(this.space);
+    pan.connect(wet);
     const direct = c.createGain();
     direct.gain.value = 0.25;
-    pan.connect(direct).connect(this.dry);
-    return { out, freq };
+    pan.connect(direct).connect(dry);
+    return { out, freq, pitch };
   }
 
   sing(i, level, seconds) {
@@ -270,12 +296,12 @@ export class Sound {
     }
   }
 
-  frame({ time, dt, mood, fall, nave, over, follow, phase, pale, under, water }) {
+  frame({ time, dt, mood, fall, nave, over, follow, phase, pale, under, water, dark = 0, choir = 0, great = 0, ending = 0 }) {
     if (!this.ready || !this.started) return;
     const t = this.ctx.currentTime, set = (p, v, k = 0.25) => p.setTargetAtTime(v, t, k);
     const tune = (layer, f, k) => layer.tune.forEach((p) => set(p, f, k));
     const gust = 0.5 + 0.5 * Math.sin(time * 0.23) * Math.sin(time * 0.091 + 1);
-    const shelter = (1 - 0.75 * nave) * (1 - 0.7 * pale) * (1 - 0.85 * under);
+    const shelter = (1 - 0.75 * nave) * (1 - 0.7 * pale) * (1 - 0.85 * under) * (1 - 0.6 * dark);
     set(this.veil.frequency, 18000 * (620 / 18000) ** under * (3200 / 18000) ** (pale * (1 - under)), 0.12);
     // Water, lapping louder as it nears your feet.
     const lap = Math.exp(-(((water - 0.3) / (water > 0.3 ? 1.6 : 9)) ** 2));
@@ -289,6 +315,7 @@ export class Sound {
     tune(this.rush, 160 + 640 * fall, 0.12);
     set(this.droneFilter.frequency, 150 + 45 * Math.sin(time * 0.11) + 90 * over + 60 * nave);
     set(this.wet.gain, 1.5 + 0.9 * nave, 0.6);
+    this.night(set, { time, dt, dark, choir, great, ending, under });
     // A heart, only when it needs to be heard.
     this.beat = (this.beat ?? 0) - dt * (0.75 + 0.6 * follow);
     if (this.beat <= 0) {
@@ -298,6 +325,75 @@ export class Sound {
         this.tone({ f0: 52, f1: 34, level: 0.26 * follow, attack: 0.02, length: 0.24, delay: 0.24 });
       }
     }
+  }
+
+  /** Everything that is only heard with the light out. */
+  night(set, { time, dt, dark, choir, great, ending, under }) {
+    set(this.droneDark.gain, 1 - 0.78 * dark);
+    for (const g of this.lampVoices) set(g.gain, 1 - 0.85 * dark);
+    // In for three seconds, out for four.
+    const x = (Math.max(0, time) / 7.4) % 1, breath = x < 0.4 ? Math.sin((x / 0.4) * Math.PI) ** 1.5 : 0.8 * Math.sin(((x - 0.4) / 0.6) * Math.PI) ** 1.2, heard = dark * (1 - ending);
+    set(this.great.g.gain, heard * (1 - 0.7 * under) * breath * (0.16 + 0.55 * great));
+    this.great.tune.forEach((p) => set(p, (x < 0.4 ? 200 : 135) + 50 * breath));
+    set(this.purring.gain, heard * great * great * (0.30 + 0.35 * breath));
+    set(this.purrBeat, x < 0.4 ? 23.5 : 20);
+    // The congregation has the tune, slowly, an octave apart, over one held note.
+    this.hum = (this.hum ?? 0) - dt;
+    if (choir > 0.02 && this.hum <= 0) {
+      this.hum = 0.58;
+      const i = (this.verse = ((this.verse ?? -1) + 1) % TUNE.length), n = TUNE[i], t = this.ctx.currentTime;
+      const to = (v, f) => v.pitch.forEach((p) => p.setTargetAtTime(f, t, 0.05));
+      if (n !== null) {
+        to(this.choir[0], 146.83 * 2 ** (n / 12));
+        to(this.choir[1], 293.66 * 2 ** (n / 12));
+      }
+      if (i % 14 === 0) to(this.choir[2], [110, 146.83, 98][(i / 14) % 3]);
+    }
+    if (choir <= 0.02) this.verse = undefined;
+    [0.085, 0.040, 0.075].forEach((k, i) => set(this.choir[i].out.gain, choir * k * (1 - ending), 0.4));
+    // And the stars, now and then.
+    if (Math.random() < dt * 0.55 * heard * (1 - under)) {
+      const f = 587.33 * 2 ** ([0, 3, 7, 10, 12, 15, 19][Math.floor(Math.random() * 7)] / 12) * 2;
+      this.tone({ f0: f, level: 0.004 + 0.008 * Math.random(), attack: 0.02, length: 2.6, pan: Math.random() * 1.8 - 0.9, wet: 1.2, dry: 0.2 });
+    }
+  }
+
+  /** One breath, and it is out. */
+  douse() {
+    if (!this.ready) return;
+    this.puff({ f0: 620, f1: 1050, q: 0.9, level: 0.17, attack: 0.05, length: 0.32 });
+    this.puff({ from: this.brown, type: 'lowpass', f0: 420, f1: 60, level: 0.9, attack: 0.02, length: 0.9, delay: 0.16, wet: 0.4 });
+    this.tone({ f0: 74, f1: 31, level: 0.5, attack: 0.03, length: 3.2, delay: 0.16, wet: 0.6 });
+    this.tone({ f0: 293.66, f1: 146.83, level: 0.03, attack: 0.9, length: 4.5, delay: 0.3, wet: 1.2, dry: 0.2 });
+  }
+
+  match() {
+    if (!this.ready) return;
+    this.puff({ f0: 1500, f1: 2300, q: 1.1, level: 0.10, attack: 0.03, length: 0.2 });
+    this.puff({ f0: 2000, f1: 900, q: 0.8, level: 0.14, attack: 0.02, length: 0.5, delay: 0.26 });
+    this.puff({ from: this.brown, f0: 260, f1: 620, q: 0.7, level: 0.9, attack: 0.25, length: 1.1, delay: 0.62, wet: 0.2 });
+    this.tone({ f0: 146.83, f1: 293.66, level: 0.05, attack: 0.5, length: 2.2, delay: 0.7, wet: 0.9 });
+  }
+
+  /** Something that would rather you put the light out. */
+  beckon() {
+    if (!this.ready) return;
+    this.puff({ f0: 480, f1: 820, q: 1.8, level: 0.05, attack: 0.7, length: 1.3, pan: Math.random() - 0.5, wet: 0.6 });
+    for (const [f, d] of [[587.33, 0], [880, 0.18], [698.46, 0.4]]) this.tone({ f0: f, level: 0.013, attack: 0.9, length: 2.8, delay: d, pan: Math.random() * 1.4 - 0.7, wet: 1.3, dry: 0.1 });
+  }
+
+  leave() {
+    if (!this.ready) return;
+    this.bell(1.1);
+    this.voices.forEach((_, i) => this.sing(i, 0, 3));
+  }
+
+  /** Back in the red, with nobody in it. */
+  home() {
+    if (!this.ready) return;
+    [0, 1, 3, 5].forEach((i) => this.sing(i, 0.06, 9));
+    this.drone.gain.setTargetAtTime(0.17, this.ctx.currentTime, 3);
+    this.bell(0.9);
   }
 
   step(speed, side) {

@@ -33,7 +33,7 @@ test('walking to the end lights every lamp and finishes', () => {
     if (Math.round(seconds / DT) % 45 === 0) {
       const f = game.frame(16 / 9);
       assert.ok(finite({ ...f, colossus: f.colossus.map((b) => b.data) }), `bad number in the frame at s=${game.s.toFixed(1)} (${game.phase})`);
-      assert.ok(f.lights.length <= 3 && Object.values(f.objects).every((o) => o.length <= 160));
+      assert.ok(f.lights.length <= 3 && Object.values(f.objects).every((o) => o.length <= 200));
     }
   }
   assert.equal(game.phase, 'outro', `stuck at s=${game.s.toFixed(1)}, lamps ${game.count}, ${game.phase}`);

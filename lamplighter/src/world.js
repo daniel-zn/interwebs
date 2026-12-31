@@ -97,16 +97,19 @@ const drift = (() => {
 })();
 
 // ---------------------------------------------------------------- bays
-// A bay instance is 16 floats: p0, scale | p1, seed | m0, sBase | m1, kind.
+// A bay instance is 16 floats: p0, scale | p1, seed + 2 × which end is broken | m0, sBase | m1, kind.
 export const BAY_FLOATS = 16;
 
-function pushRun(bays, nodes, scale, seed, kind = 0) {
-  for (let i = 0; i < nodes.length - 1; i++) {
+/** ends: 1 if the last bay is broken off, 2 for the first, 3 for both. */
+function pushRun(bays, nodes, scale, seed, kind = 0, ends = 0) {
+  const last = nodes.length - 2;
+  for (let i = 0; i <= last; i++) {
+    const broken = i === last && ends & 1 ? 1 : i === 0 && ends & 2 ? 2 : 0;
     const a = nodes[i], b = nodes[i + 1];
     bays.push({
       center: [(a.p[0] + b.p[0]) / 2, (a.p[1] + b.p[1]) / 2, (a.p[2] + b.p[2]) / 2],
       scale, kind,
-      data: [...a.p, scale, ...b.p, seed, ...a.m, i * BAY.length, ...b.m, kind],
+      data: [...a.p, scale, ...b.p, seed + 2 * broken, ...a.m, i * BAY.length, ...b.m, kind],
     });
   }
 }
@@ -184,6 +187,9 @@ export const SPOTS = {
   stakes: { from: 958, to: 1046, count: 23 },
 };
 
+/** Where the walls of the house were, across the path. */
+export const ROOMS = [160, 192, 227, 256, 290.5];
+
 /** Height of the tide above the path, by how far you have walked into it. */
 const TIDE = [[386, -70], [404, -34], [424, -8], [440, -0.5], [452, 0.5], [463, 1.9], [474, 5], [490, 13], [512, 21], [545, 23]];
 export function tideAt(s) {
@@ -204,7 +210,7 @@ export function buildWorld() {
     const c = pathAt(s);
     return add(mad(c.p, c.right, TWIN.offset + 5 * Math.sin((s - 86) / 60)), [0, TWIN.drop + 1.4 * Math.sin(s / 37), 0]);
   }, TWIN.from, TWIN.to, BAY.length);
-  pushRun(bays, twinNodes, 1, 0.37);
+  pushRun(bays, twinNodes, 1, 0.37, 0, 3);
 
   // Neighbours climbing away on both sides. Right of the path, around z = 0, these are the layers of the
   // painting on the title screen: their heights and slopes there are measured from it.
@@ -232,7 +238,7 @@ export function buildWorld() {
   lane(540, 170, 0.05, 320, 1.8, -480, 1920, 5);
 
   // Bridges that cross yours. Each is lined up so that your path runs through the middle of an opening.
-  const crossing = (s, angle, up, scale, before, after, sag, seed) => {
+  const crossing = (s, angle, up, scale, before, after, sag, seed, ends = 0) => {
     const c = pathAt(s);
     const a = c.yaw + Math.PI / 2 + angle;
     const dir = [Math.sin(a), 0, Math.cos(a)];
@@ -245,11 +251,11 @@ export function buildWorld() {
         m: [dir[0] * step, (sag / 90) * Math.cos(d / 90) * step, dir[2] * step],
       });
     }
-    pushRun(bays, nodes, scale, seed);
+    pushRun(bays, nodes, scale, seed, 0, ends);
     return nodes;
   };
   crossing(188, 0.16, 27, 2.2, 7, 7, 9, 0.61);
-  crossing(334, -0.24, 34, 2.6, 1, 6, -10, 0.72);
+  crossing(334, -0.24, 34, 2.6, 1, 6, -10, 0.72, 2);
   crossing(580, 0.2, 29, 2.3, 7, 7, 8, 0.83);
   crossing(806, -0.15, 31, 2.4, 6, 6, 7, 0.47);
   crossing(1000, 0.22, 30, 2.2, 7, 7, -8, 0.29);
@@ -266,7 +272,7 @@ export function buildWorld() {
   const rand = rng(77);
   for (let i = 0; i < 8; i++) {
     const s = 612 + i * 9.2;
-    crossing(s, (rand() - 0.5) * 0.05, 10.4 + 0.4 * Math.sin(i * 1.7), 0.8, 3 + Math.floor(rand() * 6), 3 + Math.floor(rand() * 6), 2.5, 0.1 + i * 0.09);
+    crossing(s, (rand() - 0.5) * 0.05, 10.4 + 0.4 * Math.sin(i * 1.7), 0.8, 3 + Math.floor(rand() * 6), 3 + Math.floor(rand() * 6), 2.5, 0.1 + i * 0.09, 3);
     nave.push(s);
   }
 
