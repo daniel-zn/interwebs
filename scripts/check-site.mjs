@@ -340,11 +340,49 @@ const landingThrough = async (browser) => {
   // And if there's no page, we come back. (With the clock hurried along.)
   await page.unroute('**/arcade/');
   await page.route('**/arcade/', (route) => route.fulfill({ status: 204 })); // which leaves the page where it is
-  await page.addInitScript(() => { let now = 0; window.requestAnimationFrame = (f) => setTimeout(() => f((now += 50)), 0); });
+  // Each frame's noted: whether we're on the way in, and how it looks at a few points across the picture.
+  await page.addInitScript(() => {
+    let now = 0, drew = false;
+    window.looks = [];
+    const clear = WebGL2RenderingContext.prototype.clear;
+    WebGL2RenderingContext.prototype.clear = function (...args) { drew = true; return clear.apply(this, args); };
+    window.requestAnimationFrame = (f) => setTimeout(() => {
+      drew = false;
+      f((now += 50));
+      if (!drew) return;
+      const canvas = document.querySelector('#night'), gl = canvas?.getContext('webgl2'), some = new Uint8Array(4), look = [];
+      if (!gl || !document.documentElement.classList.contains('drawn')) return;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      for (let i = 0; i < 25; i++) {
+        gl.readPixels(Math.floor(canvas.width * (0.1 + 0.2 * (i % 5))), Math.floor(canvas.height * (0.1 + 0.2 * Math.floor(i / 5))), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, some);
+        look.push(some[0] + some[1] + some[2]);
+      }
+      window.looks.push([document.body.classList.contains('launching'), look]);
+    }, 0);
+  });
   await page.goto(base + '/');
   await drawn(page);
   await page.click('.place[data-id="arcade"]');
   check(await page.waitForFunction(() => !document.body.classList.contains('launching'), null, { timeout: 40000 }).then(() => true, () => false), 'landing: and it comes back to the wall if the page never does');
+  // The first picture back is of the wall, like the ones after it.
+  await page.waitForFunction(() => window.looks.slice(window.looks.findLastIndex(([on]) => on)).length > 6);
+  const back = await page.evaluate(() => { const k = window.looks.findLastIndex(([on]) => on), [a, b, c] = [1, 3, 5].map((n) => window.looks[k + n][1]), off = (p, q) => p.reduce((sum, v, i) => sum + Math.abs(v - q[i]), 0) / p.length; return [off(a, b), off(b, c)]; });
+  check(back[0] < 12 + back[1] * 3, 'landing: straight to it, with no picture from inside the hallway', back.map((v) => v.toFixed(1)).join(' / '));
+  // In a short window, to a place that's only just in it, and to one that isn't: there's something to see all the way.
+  await page.setViewportSize({ width: 1500, height: 480 });
+  for (const [say, off] of [['only its top is showing', 450], ['it’s out of sight', 1100]]) {
+    await page.goto(base + '/');
+    await drawn(page);
+    await page.waitForFunction(() => document.querySelectorAll('.place')[2].dataset.on);
+    await page.evaluate((y) => { const el = document.querySelectorAll('.place')[2]; scrollTo({ top: el.getBoundingClientRect().top + scrollY - y, behavior: 'instant' }); }, off);
+    await page.waitForTimeout(600);
+    await page.route('**/*', (route) => (route.request().isNavigationRequest() ? route.fulfill({ status: 204 }) : route.continue()));
+    await page.evaluate(() => { window.looks = []; document.querySelectorAll('.place')[2].click(); });
+    await page.waitForFunction(() => window.looks.length > 20);
+    const dark = await page.evaluate(() => window.looks.slice(0, 20).map(([, look]) => look.filter((v) => v > 6).length));
+    check(Math.min(...dark) > 2, `landing: a place opens without a black picture on the way when ${say}`, dark.join());
+    await page.unroute('**/*');
+  }
   await page.close();
 };
 const landingStill = async (browser) => {
@@ -459,6 +497,23 @@ const landingUpset = async (browser) => {
   await page.click('.place[data-id="arcade"]');
   await page.evaluate(() => window.card.loseContext());
   check(await page.waitForURL('**/arcade/', { timeout: 5000 }).then(() => true, () => false), 'landing: a place opens even if the graphics card goes on the way');
+  await page.close();
+};
+{
+  // With its edges the other way round, what smoothstep() gives is up to the graphics card.
+  const night = await readFile(join(ROOT, '_site/web/night.js'), 'utf8'), turned = [...night.matchAll(/smoothstep\((-?[\d.]+), (-?[\d.]+),/g)].filter(([, a, b]) => +a >= +b);
+  check(!turned.length, 'landing: every smoothstep() has its edges in order', turned.map(([all]) => all).join(' '));
+}
+const landingPictures = async (browser) => {
+  // Some browsers won't have a picture asked for that's left till it's scrolled to.
+  const page = await browser.newPage({ viewport: { width: 480, height: 480 } });
+  watch(page);
+  await page.addInitScript(() => {
+    const real = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = function () { return this.loading === 'lazy' && !this.complete ? Promise.reject(new DOMException('Invalid image request.', 'EncodingError')) : real.call(this); };
+  });
+  await page.goto(base + '/');
+  check(await page.waitForFunction(() => [...document.querySelectorAll('.place')].every((el) => el.dataset.on), null, { timeout: 20000 }).then(() => true, () => false), 'landing: every screen comes on, in a browser that won’t be hurried');
   await page.close();
 };
 /** The mouse can be moving before there's anything to draw: the night still comes up where it should. */
@@ -654,7 +709,7 @@ const arcadeStill = async (browser) => {
 };
 
 // None of those is much work, so they run together.
-await Promise.all([arcadeBack(), together(landingStill, landingScroll, landingThrough, landingFlat, landingSound, landingUpset, landingEarly, landingSlow, arcadePhone, arcadeStill)]);
+await Promise.all([arcadeBack(), together(landingStill, landingScroll, landingThrough, landingPictures, landingFlat, landingSound, landingUpset, landingEarly, landingSlow, arcadePhone, arcadeStill)]);
 
 // ------------------------------------------------------------------ sound on phones
 // Headless Chromium lets audio start anytime, which hides a classic phone bug:

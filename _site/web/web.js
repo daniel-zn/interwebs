@@ -399,7 +399,7 @@ function frame(at) {
   // this is seen, so when it's going fast there's more of it ahead than behind.
   lead = quick(lead, reduced.matches ? 0 : clamp(went * 3, -over * 0.85, over * 0.85), 22, 1);
   const tallest = big + 2 * over, top = Math.round(clamp(seen - over + lead, 0, Math.max(0, pageH - tallest)));
-  const shown = places.filter(({ box: b }) => b[3] + 260 > top && b[1] - 260 < top + tallest);
+  const shown = places.filter((it) => it === launching?.it || (it.box[3] + 260 > top && it.box[1] - 260 < top + tallest));
 
   if (!reduced.matches) {
     time += dt;
@@ -432,15 +432,17 @@ function frame(at) {
   const go = [0, 0, 1, 0];
   const mid = [vw / 2, seen + vh / 2], eye = [mid[0] + lens[0], mid[1] + lens[1], focal];
   canvas.style.transform = `translateY(${top}px)`;
+  if (launching && (launching.t += dt) > ENOUGH) land(); // that page isn't coming
   if (launching) {
     // Down the hallway and into the screen, till its lamps are all there is.
     const { it } = launching, [x0, y0, x1, y1] = it.box;
-    launching.t += dt;
     dirty = true;
-    const t = Math.min(1, launching.t / THROUGH), since = launching.t - THROUGH, across = smooth(Math.min(1, t * 1.25)), away = focal + deep[0], room = Math.min(x1 - x0, y1 - y0) * 0.34;
-    eye[0] = mix(eye[0], (x0 + x1) / 2, across);
-    eye[1] = mix(eye[1], mix(y0, y1, 0.5), across);
+    const t = Math.min(1, launching.t / THROUGH), since = launching.t - THROUGH, away = focal + deep[0], room = Math.min(x1 - x0, y1 - y0) * 0.34;
     eye[2] = -deep[0] + away * (Math.max(0.02, room / Math.hypot(vw, vh)) ) ** (t * t * (2 - t));
+    // In front of the middle of it before we're at the wall, however far off we were: there's nothing to see inside the wall.
+    const across = smooth(clamp((focal - eye[2]) / focal * 1.15, 0, 1));
+    eye[0] = mix(eye[0], (x0 + x1) / 2, across);
+    eye[1] = mix(eye[1], (y0 + y1) / 2, across);
     // Then through it, into its light; and that clears to its lamps going by, till the page is there.
     go[1] = mix(0.35, 2.4, Math.exp(-Math.max(0, since) * 1.7));
     if (since > 0) launching.far += dt * go[1];
@@ -452,7 +454,6 @@ function frame(at) {
       launching.gone = true;
       location.href = it.el.href;
     }
-    if (launching.t > ENOUGH) land();
   }
   night.draw({
     eye, mid, lens, focal, time, plain: PLAIN, shown: shown.map((it) => it.i), box, show: shows, deep, lit, flash: reduced.matches ? 0 : flash(), beam,
@@ -504,18 +505,22 @@ async function start() {
   if (!reduced.matches && scrollY < 200) for (const l of letters) [l.out, l.t, l.on] = [1.5, rnd(0.25, 0.80), 0];
   for (const it of places) {
     it.img = $('img', it.screen);
-    it.img.decode().then(() => {
+    const ready = () => it.img.decode().then(() => {
       if (!night) return;
       show(it);
       it.ready = dirty = true;
       it.el.dataset.on = '1';
     }, () => {});
+    // One that's left till it's scrolled to can't be asked for yet: some browsers say no, and wouldn't be asked again.
+    if (it.img.loading === 'lazy' && !(it.img.complete && it.img.naturalWidth)) it.img.addEventListener('load', ready, { once: true });
+    else ready();
   }
   // The pictures further down wait till this much is up, then come one at a time, before anyone gets there.
   if (navigator.connection?.saveData) return;
   for (const { img } of places) {
     if (img.loading !== 'lazy') continue;
     await new Promise((done) => setTimeout(done, 400));
+    if (turn !== starting) return;
     img.loading = 'eager';
     await img.decode().catch(() => {});
   }

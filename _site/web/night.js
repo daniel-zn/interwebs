@@ -101,7 +101,7 @@ vec3 lampOf() {
   vec3 c = vec3(0.0);
   for (int k = 0; k < 8; k++) c += small(uI, vec2(0.15 + 0.233 * float(k % 4), k < 4 ? 0.3 : 0.7)) * 0.125;
   float most = max(c.r, max(c.g, c.b));
-  return mix(vec3(most), c, 1.25) / max(most, 0.02) * smoothstep(0.0, 0.05, most);
+  return max(vec3(0.0), mix(vec3(most), c, 1.25)) / max(most, 0.02) * smoothstep(0.0, 0.05, most);
 }
 `;
 const ROOM = PIECE.replace('void main() {', `${LAMP}flat out vec3 vLamp;
@@ -214,12 +214,12 @@ void main() {
   vec2 slope = (k.ba - 0.502) * 2.4;
   // Cast in panels, each a little different, with a groove between and four holes where the shuttering was tied.
   vec2 size = vec2(384.0, 236.0), at = p + vec2(130.0, 96.0), cell = floor(at / size), f = at - cell * size, g = min(f, size - f);
-  float groove = min(g.x, g.y), tone = k.r * (0.90 + 0.20 * hash(cell + 3.0)) * (1.0 - 0.72 * smoothstep(2.2, 0.8, groove));
-  slope += (step(g.x, g.y) * vec2(f.x < g.x + 0.5 ? 1.0 : -1.0, 0.0) + step(g.y, g.x) * vec2(0.0, f.y < g.y + 0.5 ? 1.0 : -1.0)) * smoothstep(4.5, 2.4, groove) * smoothstep(1.2, 2.6, groove) * 0.55;
+  float groove = min(g.x, g.y), tone = k.r * (0.90 + 0.20 * hash(cell + 3.0)) * (1.0 - 0.72 * (1.0 - smoothstep(0.8, 2.2, groove)));
+  slope += (step(g.x, g.y) * vec2(f.x < g.x + 0.5 ? 1.0 : -1.0, 0.0) + step(g.y, g.x) * vec2(0.0, f.y < g.y + 0.5 ? 1.0 : -1.0)) * (1.0 - smoothstep(2.4, 4.5, groove)) * smoothstep(1.2, 2.6, groove) * 0.55;
   vec2 tie = g - vec2(64.0, 52.0);
   float r = length(tie);
-  tone *= 1.0 - 0.80 * smoothstep(5.0, 3.6, r);
-  slope += tie / (r + 0.01) * smoothstep(8.0, 5.5, r) * smoothstep(3.8, 5.2, r) * 0.7;
+  tone *= 1.0 - 0.80 * (1.0 - smoothstep(3.6, 5.0, r));
+  slope += tie / (r + 0.01) * (1.0 - smoothstep(5.5, 8.0, r)) * smoothstep(3.8, 5.2, r) * 0.7;
   tone *= 1.0 - 0.46 * k.g;       // water has run down it, and is still running
   vec3 light = NIGHT * (1.0 + 0.7 * slope.y) + glow(p, 0.0) * (1.0 - 1.1 * slope.y);
   if (uBeam.w > 0.0) {
@@ -343,7 +343,7 @@ void main() {
     } else if (h > 0.0 && h < tall * 1.9) {
       // What each ledge throws back up, and what comes out round the mouth.
       float side = across(uDeep.y * 0.8 + 0.25 * h, b.x - p.x, b.z - p.x);
-      c += small(i, vec2(clamp((p.x - b.x) / (b.z - b.x), 0.04, 0.96), 0.80)) * side * (strip(h, 0.0, uDeep.y * 1.5) * 0.85 + 0.018 * exp(-h / tall)) * smoothstep(1.9, 1.5, h / tall);
+      c += small(i, vec2(clamp((p.x - b.x) / (b.z - b.x), 0.04, 0.96), 0.80)) * side * (strip(h, 0.0, uDeep.y * 1.5) * 0.85 + 0.018 * exp(-h / tall)) * (1.0 - smoothstep(1.5, 1.9, h / tall));
     }
   }
   if (air && uSignAt.w > 0.0) c += NEON * textureLod(uSpill, ((p - uSignAt.xy) / uSignAt.z - uSpillGrid.xy) / uSpillGrid.zw, 0.0).g * 0.16;
@@ -363,7 +363,7 @@ ${FINISH}
 vec2 joint(float at, float every, float px) {
   float s = mod(at, every); s = s > every * 0.5 ? s - every : s;
   float h = max(1.5, px);
-  return vec2(smoothstep(h, h * 0.3, abs(s)), smoothstep(h, 0.0, abs(s + h * 1.5))) * min(1.0, 1.9 / h);
+  return vec2((1.0 - smoothstep(h * 0.3, h, abs(s))), (1.0 - smoothstep(0.0, h, abs(s + h * 1.5)))) * min(1.0, 1.9 / h);
 }
 void main() {
   vec4 b = uBox[uI];
@@ -374,7 +374,7 @@ void main() {
       // A wet lip along the top, and drips below it.
       float down = vAt.y - b.w;
       c = (NIGHT * (1.0 + 1.7 * (k.a - 0.502)) + glow(vAt.xy, 0.0) * 0.5 + FLASH * uFlash) * k.r * (1.0 - 0.28 * k.g)
-        + hall(uI, 0, vec2(vAt.x / uPage.x, 1.0)) * (0.62 * smoothstep(3.2, 0.4, down) + 0.030 * exp(-down * 0.10));
+        + hall(uI, 0, vec2(vAt.x / uPage.x, 1.0)) * (0.62 * (1.0 - smoothstep(0.4, 3.2, down)) + 0.030 * exp(-down * 0.10));
     } else c = (NIGHT * 0.5 + glow(vAt.xy + vec2(0.0, 90.0), 0.0) * 0.5) * k.r;
   } else {
     bool side = uKind < 3;
@@ -387,7 +387,7 @@ void main() {
     float corner = min(v, 1.0 - v) * wide, tone = k.r * (1.0 - 0.3 * k.g) * (0.86 + 0.26 * hash(vec2(floor(-q.x / ring), floor(v * wide / row) + float(uKind) * 9.0)));
     tone *= (1.0 - 0.80 * back.x) * (1.0 - 0.62 * along.x * step(row * 0.5, corner)) * (1.0 - 0.45 * exp(-corner / 16.0));
     c = (hall(uI, uKind, vec2((vAt.z + uDeep.x) / uDeep.x, v)) * (1.0 + 2.6 * back.y) + NIGHT * 0.35 + FLASH * uFlash * 0.25 * smoothstep(-uDeep.x * 0.5, 0.0, vAt.z)) * tone;
-    float lamp = toLamp(-q.x, ring), slot = smoothstep(max(2.6, px.x), 1.2, lamp) * min(1.0, 2.6 / px.x) * (side ? smoothstep(0.0, 1.0, size.y - (vAt.y - b.y) - 6.0) : 1.0);
+    float lamp = toLamp(-q.x, ring), slot = (1.0 - smoothstep(1.2, max(2.6, px.x), lamp)) * min(1.0, 2.6 / px.x) * (side ? smoothstep(0.0, 1.0, size.y - (vAt.y - b.y) - 6.0) : 1.0);
     c = mix(c, vLamp * 1.5, slot) + vLamp * tone * (0.085 * exp(-lamp / (ring * 0.10)) + 0.018 * exp(-lamp / (ring * 0.45)));
     // Damp, so the screen slides along it where you look along it.
     vec3 n = uKind == 1 ? vec3(1, 0, 0) : uKind == 2 ? vec3(-1, 0, 0) : vec3(0, 1, 0), e = normalize(vAt - uEye), r = reflect(e, n);
@@ -413,7 +413,7 @@ vec2 rings(vec2 p) {
     float beat = uTime * 1.5 + hash(c + 5.0) * 9.0;
     vec3 h = hash3(c + floor(beat) * 1.7);
     float age = fract(beat), r = length(f - 0.3 - 0.4 * h.xy), w = r - age * 0.42;
-    if (h.z < uDeep.w) sum += (f - 0.3 - 0.4 * h.xy) / (r + 0.01) * sin(w * 52.0) * exp(-abs(w) * 26.0) * (1.0 - age) * smoothstep(0.5, 0.3, r);
+    if (h.z < uDeep.w) sum += (f - 0.3 - 0.4 * h.xy) / (r + 0.01) * sin(w * 52.0) * exp(-abs(w) * 26.0) * (1.0 - age) * (1.0 - smoothstep(0.3, 0.5, r));
   }
   return sum;
 }
@@ -428,7 +428,7 @@ vec3 glimpse(vec4 b, vec3 o, vec3 d, float blur) {
   uv.x = abs(mod(uv.x + 1.0, 2.0) - 1.0);
   vec3 c = picture(clamp(uv, 0.002, 0.998), blur + smoothstep(0.0, 30.0, past) * 2.0) * 1.35 * mix(1.0, 0.22, smoothstep(-soft, soft, past)) * mix(1.0, 0.15, smoothstep(0.0, 0.25, over));
   // And the lights in the sides.
-  float away = (d.x < 0.0 ? b.x - o.x : b.z - o.x) / (abs(d.x) < 1e-4 ? 1e-4 : d.x), in_ = -(o.z + d.z * away), ring = ringed(), thick = 2.0 + 5.0 * soft + away * 0.012;
+  float away = max(0.0, d.x < 0.0 ? (b.x - o.x) / min(d.x, -1e-4) : (b.z - o.x) / max(d.x, 1e-4)), in_ = -(o.z + d.z * away), ring = ringed(), thick = 2.0 + 5.0 * soft + away * 0.012;
   if (in_ > 0.0 && in_ < uDeep.x && -d.y * away < b.w - b.y) c += vLamp * 1.5 * exp(-sq(toLamp(in_, ring) / thick)) * 2.2 / thick;
   return o.z > 0.0 ? mix(c, NIGHT * 0.6 + c * 0.05, smoothstep(-soft, soft, max(b.x - hole, hole - b.z))) : c;
 }
@@ -436,7 +436,7 @@ void main() {
   vec4 b = uBox[uI], k = texture(uStone, (vAt.xz * vec2(0.9, 1.3) + float(uI) * 170.0) / 640.0);
   float wet = wetness(vAt.xz);
   float ring = ringed(), px = fwidth(vAt.z);
-  float seam = max(smoothstep(2.0, 0.8, 95.0 - abs(mod(vAt.x + 40.0, 190.0) - 95.0)), vAt.z < -4.0 ? smoothstep(max(1.6, px), 0.5, abs(mod(vAt.z + ring * 0.5, ring) - ring * 0.5)) * min(1.0, 1.6 / px) : 0.0);
+  float seam = max((1.0 - smoothstep(0.8, 2.0, 95.0 - abs(mod(vAt.x + 40.0, 190.0) - 95.0))), vAt.z < -4.0 ? (1.0 - smoothstep(0.5, max(1.6, px), abs(mod(vAt.z + ring * 0.5, ring) - ring * 0.5))) * min(1.0, 1.6 / px) : 0.0);
   vec2 stir = vAt.z > -90.0 ? rings(vAt.xz) * (0.25 + 0.75 * wet) * smoothstep(-90.0, 0.0, vAt.z) : vec2(0.0);  // the rain only gets so far in
   vec3 n = normalize(vec3(stir.x * 0.055 + (k.b - 0.502) * 0.16 * (1.0 - wet), -1.0, stir.y * 0.055)), e = normalize(vAt - uEye), r = reflect(e, n);
   r.z = min(r.z, -0.02);
@@ -474,9 +474,9 @@ void main() {
   float strength = smoothstep(2.0, 6.5, wide);
   // Too small to see one by one? Then they needn't be.
   vec3 c = picture(wide < 2.0 ? uv : (floor(g) + 0.5) / n, max(0.0, log2(1024.0 / n.x) - 0.4));
-  c *= mix(1.0, smoothstep(0.62, 0.22, length(f)) * 2.35, strength * 0.86) * (0.94 + 0.10 * hash(panel + 11.0));
+  c *= mix(1.0, (1.0 - smoothstep(0.22, 0.62, length(f))) * 2.35, strength * 0.86) * (0.94 + 0.10 * hash(panel + 11.0));
   vec2 seam = abs(fract(g / vec2(32.0, 24.0) + 0.5) - 0.5) * vec2(32.0, 24.0);
-  c *= 1.0 - 0.22 * smoothstep(0.6, 0.2, min(seam.x, seam.y));
+  c *= 1.0 - 0.22 * (1.0 - smoothstep(0.2, 0.6, min(seam.x, seam.y)));
   finish(c * 1.32 + 0.004 + glow(onWall(HERE), 1.0));
 }`],
 
@@ -518,7 +518,7 @@ void main() {
     oColor = vec4(vec3(f.g * 0.35) * COLD, a);
     return;
   }
-  if (uEye.y + d.y * (uEye.z - uDeep.y) / uFocal > b.w) discard; // behind the front of the ledge
+  if (uEye.z > uDeep.y && uEye.y + d.y * (uEye.z - uDeep.y) / uFocal > b.w) discard; // behind the front of the ledge
   vec4 f = texture(uFigures, vUv), soft = textureLod(uFigures, vUv, 3.2);
   vec3 behind = small(vPlace, onScreen(vPlace, vec2(vX, b.w - vHow.y * 0.7))) * beside(vX, b, vHow.x);
   // Black against the screen, with its light catching their edges.
@@ -569,8 +569,8 @@ void main() {
   float a;
   if (vAt.y > 2.0) {
     vec2 p = vec2(vAt.x, vAt.y - 5.0);
-    a = smoothstep(0.35, 0.0, abs(length(p) - 0.62)) * step(p.y, 0.1) * 0.5;
-  } else a = (1.0 - vAt.x * vAt.x) * smoothstep(-1.0, 0.3, vAt.y) * smoothstep(1.0, 0.6, vAt.y);
+    a = (1.0 - smoothstep(0.0, 0.35, abs(length(p) - 0.62))) * step(p.y, 0.1) * 0.5;
+  } else a = (1.0 - vAt.x * vAt.x) * smoothstep(-1.0, 0.3, vAt.y) * (1.0 - smoothstep(0.6, 1.0, vAt.y));
   oColor = vec4(pow(vColor, vec3(0.72)) * a, 0.0);
 }`],
 
@@ -602,13 +602,13 @@ void main() {
   vAt = vec4(aAt.x * wide, aAt.y * tall, wide, tall);
   vec3 c = picture(0.5 + way * mix(0.08, 0.48, h.y), 4.5);
   float most = max(c.r, max(c.g, c.b));
-  vColor = mix(c, c / max(most, 0.03) * 0.75, 0.7) * smoothstep(1.05, 0.55, z) * smoothstep(0.05, 0.12, z);
+  vColor = mix(c, c / max(most, 0.03) * 0.75, 0.7) * (1.0 - smoothstep(0.55, 1.05, z)) * smoothstep(0.05, 0.12, z);
   gl_Position = vec4(at.x / uView.y * 2.0 - 1.0, 1.0 - at.y / uView.z * 2.0, 0.0, 1.0);
 }`, `${HEAD}
 in vec4 vAt; in vec3 vColor; out vec4 oColor;
 void main() {
   float d = length(vec2(vAt.x, max(0.0, abs(vAt.y) - vAt.w + vAt.z))) / vAt.z, tail = 0.35 + 0.65 * smoothstep(-vAt.w, vAt.w, vAt.y);
-  oColor = vec4(sqrt(vColor) * smoothstep(1.0, 0.35, d) * tail, 0.0);
+  oColor = vec4(sqrt(vColor) * (1.0 - smoothstep(0.35, 1.0, d)) * tail, 0.0);
 }`],
 
   // ---------------------------------------------------------------- something flying past, and its lights in the rain
@@ -634,8 +634,8 @@ void main() {
   float turn = pow(0.5 + 0.5 * sin(uTime * 4.2), 12.0), top = length(vAt - vec2(0.03, -0.27));
   float under = exp(-sq((vAt.y - 0.30) / 0.10)) * (exp(-sq((abs(vAt.x + 0.03) - 0.56) / 0.16)));
   vec3 light = COLD * (cone * 0.34 + 0.012 / (nose * nose + 0.010) * 0.5 + under * 0.13 * step(0.16, vAt.y))
-    + vec3(1.0, 0.05, 0.02) * (turn * 0.010 / (top * top + 0.006) + 0.0035 / (tail * tail + 0.004)) * smoothstep(0.6, 0.2, min(top, tail));
-  float edge = smoothstep(0.95, 0.6, abs(vAt.y)) * smoothstep(4.2, 3.4, abs(vAt.x));
+    + vec3(1.0, 0.05, 0.02) * (turn * 0.010 / (top * top + 0.006) + 0.0035 / (tail * tail + 0.004)) * (1.0 - smoothstep(0.2, 0.6, min(top, tail)));
+  float edge = (1.0 - smoothstep(0.6, 0.95, abs(vAt.y))) * (1.0 - smoothstep(3.4, 4.2, abs(vAt.x)));
   vec3 c = f.r * (vec3(0.004) + air * 0.8) + f.b * vec3(0.05, 0.08, 0.10) + f.g * COLD * 2.4 + light * edge;
   oColor = vec4(film(c), f.r);
 }`],
@@ -851,7 +851,7 @@ export async function createNight(canvas, figures, { REACH, ASPECT, UNDER, place
       gl.generateMipmap(gl.TEXTURE_2D);
     },
     draw(view) {
-      const [width, height] = size, k = width / view.wide, [ex, ey, ez] = view.eye, [back, out, thick] = view.deep;
+      const [width, height] = size, k = width / view.wide, down_ = height / view.tall, [ex, ey, ez] = view.eye, [back, out, thick] = view.deep;
       frames++;
       gl.disable(gl.BLEND);
       bake(view);
@@ -896,7 +896,7 @@ export async function createNight(canvas, figures, { REACH, ASPECT, UNDER, place
       gl.enable(gl.SCISSOR_TEST);
       for (const [i, x0, y0, x1, y1] of spots) {
         if (ez > 1) {
-          const t = view.focal / ez, to = (x, y) => [(view.mid[0] + view.lens[0] + (x - ex) * t) * k, height - (view.mid[1] + view.lens[1] + (y - ey) * t - view.top) * k];
+          const t = view.focal / ez, to = (x, y) => [(view.mid[0] + view.lens[0] + (x - ex) * t) * k, height - (view.mid[1] + view.lens[1] + (y - ey) * t - view.top) * down_];
           const [l, t0] = to(x0, y0), [r, b0] = to(x1, y1), left = Math.max(0, Math.floor(l)), low = Math.max(0, Math.floor(b0));
           const w = Math.min(width, Math.ceil(r)) - left, h = Math.min(height, Math.ceil(t0)) - low;
           if (w <= 0 || h <= 0) continue;
