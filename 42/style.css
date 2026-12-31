@@ -217,3 +217,8 @@ body:not(.abroad) .out, .abroad .in { display: none !important; }
   pointer-events: none;
   background: radial-gradient(circle at 50% 50%, transparent 43vmin, rgb(0 0 0 / .55) 44.5vmin, #020303 46vmin);
 }
+
+/* The other way down. */
+#stairs { position: absolute; right: calc(env(safe-area-inset-right) + 0.9rem); top: calc(env(safe-area-inset-top) + 0.8rem); display: flex; align-items: center; gap: 0.6em; min-height: 2.9rem; padding: 0.35em 0.85em; background: #143b34d9; font-size: 0.98rem; opacity: 0; visibility: hidden; transition: opacity 0.6s, visibility 0s 0.6s; }
+#stairs.on { opacity: 1; visibility: visible; transition: opacity 0.6s; }
+@media (pointer: coarse) { #stairs { right: calc(env(safe-area-inset-right) + 4.3rem); } #stairs kbd { display: none; } }
