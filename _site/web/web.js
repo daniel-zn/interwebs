@@ -399,7 +399,9 @@ function frame(at) {
   // this is seen, so when it's going fast there's more of it ahead than behind.
   lead = quick(lead, reduced.matches ? 0 : clamp(went * 3, -over * 0.85, over * 0.85), 22, 1);
   const tallest = big + 2 * over, top = Math.round(clamp(seen - over + lead, 0, Math.max(0, pageH - tallest)));
-  const shown = places.filter((it) => it === launching?.it || (it.box[3] + 260 > top && it.box[1] - 260 < top + tallest));
+  // (and on the way in to one that's further off, whatever we pass)
+  const way = launching?.it.box ?? [0, top, 0, top], from = Math.min(top, way[1]), to = Math.max(top + tallest, way[3]);
+  const shown = places.filter(({ box: b }) => b[3] + 260 > from && b[1] - 260 < to);
 
   if (!reduced.matches) {
     time += dt;

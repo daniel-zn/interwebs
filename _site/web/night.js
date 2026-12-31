@@ -931,14 +931,16 @@ export async function createNight(canvas, figures, { REACH, ASPECT, UNDER, place
           if (cut > y0) strips[0].push([x0, y0, x1, cut]);
           if (y1 > cut) strips[1].push([x0, cut, x1, y1]);
         };
-        let y = view.top;
+        // As much of it as is in the window: with us elsewhere, on the way in to a place, that isn't the piece of the page behind it.
+      const [first, last] = [view.top, view.top + view.tall].map((at) => ey + (at - view.mid[1] - view.lens[1]) * ez / view.focal);
+      let y = first - 1;
         for (const [, x0, y0, x1, y1] of spots) {
           strip(0, y, view.wide, Math.max(y, y0));
           strip(0, Math.max(y, y0), x0, y1);
           strip(x1, Math.max(y, y0), view.wide, y1);
           y = Math.max(y, y1);
         }
-        strip(0, y, view.wide, view.top + view.tall);
+        strip(0, y, view.wide, last + 1);
         strips.forEach((all, n) => {
           if (!all.length) return;
           at = use(n ? 'wall' : 'front', view);

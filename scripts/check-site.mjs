@@ -379,17 +379,17 @@ const landingThrough = async (browser) => {
   check(back[0] < 12 + back[1] * 3, 'landing: straight to it, with no picture from inside the hallway', back.map((v) => v.toFixed(1)).join(' / '));
   // In a short window, to a place that's only just in it, and to one that isn't: there's something to see all the way.
   await page.setViewportSize({ width: 1500, height: 480 });
-  for (const [say, off] of [['only its top is showing', 450], ['it’s out of sight', 1100]]) {
+  for (const [say, n, off] of [['only its top is showing', 2, 450], ['it’s out of sight', 2, 1100], ['it’s at the other end of the page', 0, -9999]]) {
     await page.goto(base + '/');
     await drawn(page);
-    await page.waitForFunction(() => document.querySelectorAll('.place')[2].dataset.on);
-    await page.evaluate((y) => { const el = document.querySelectorAll('.place')[2]; scrollTo({ top: el.getBoundingClientRect().top + scrollY - y, behavior: 'instant' }); }, off);
+    await page.waitForFunction((n) => document.querySelectorAll('.place')[n].dataset.on, n);
+    await page.evaluate(([n, y]) => { const el = document.querySelectorAll('.place')[n]; scrollTo({ top: el.getBoundingClientRect().top + scrollY - y, behavior: 'instant' }); }, [n, off]);
     await page.waitForTimeout(600);
     await page.route('**/*', (route) => (route.request().isNavigationRequest() ? route.fulfill({ status: 204 }) : route.continue()));
-    await page.evaluate(() => { window.looks = []; document.querySelectorAll('.place')[2].click(); });
+    await page.evaluate((n) => { window.looks = []; document.querySelectorAll('.place')[n].click(); }, n);
     await page.waitForFunction(() => window.looks.length > 20);
     const dark = await page.evaluate(() => window.looks.slice(0, 20).map(([, look]) => look.filter((v) => v > 6).length));
-    check(Math.min(...dark) > 2, `landing: a place opens without a black picture on the way when ${say}`, dark.join());
+    check(Math.min(...dark) > 20, `landing: a place opens without a black picture on the way when ${say}`, dark.join());
     await page.unroute('**/*');
   }
   await page.close();
