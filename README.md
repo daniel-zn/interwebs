@@ -92,7 +92,7 @@ are never treated as projects. `arcade` is taken: the build stops if a project u
 A project can also live in its own repository and Cloudflare Worker and still be
 served at `interwebs.danielzn.com/<folder>/`, listed or not. For example, `/yarr/` is the `yarr` Worker (Blackbeard's Wake)
 and `/starship-cycle/` the `starship-cycle` Worker, in the arcade and on the landing page; `/infall/` is the `surprise-me`
-Worker (Infall), on the landing page; and `/kalumkari/` the `kalumkari-site` Worker, unlisted. The site's `worker.js`
+Worker (Infall) and `/kalumkari/` the `kalumkari-site` Worker, both unlisted. The site's `worker.js`
 forwards that folder's requests to the Worker through a service binding. Only
 mounted paths run it (`assets.run_worker_first`); everything else is served as
 plain static assets.
