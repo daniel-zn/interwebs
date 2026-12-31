@@ -20,6 +20,19 @@ const COAT = ['short fur', 'a great deal of hair', 'scales', 'feathers'], MARK =
 const HEAD = ['The horns are for arguments, and cause most of them.', 'The ears are big enough to hear you thinking about it.', 'The trunk’s a nose that got interested in things.', 'The crest does nothing at all. It’s how you can tell it’s doing well.'];
 const animal = (g) => g.herds?.recipe ?? g.shift.world.beast ?? g.beast?.recipe ?? {};
 
+/** The one thing on it that's got no business being there: what it's called, and what there is to say about that. By number, like the certificate. */
+const ODD = [
+  ['Oddities', (g) => (done(g, 'launch') || g.out?.on ? 'This one went without. It’ll always wonder what it was going to be.' : 'This one hasn’t got one yet. There’s a lever along the gallery that’d see to it.'), 'If you’re ever somewhere that hasn’t got one, look behind you. It does like to be the last to know.'],
+  ['Stones that stay up', 'Stones come down. It’s most of what they do.', 'These haven’t been told. They’ve been going round for a while now, and nobody’s liked to say anything, in case that’s what does it.'],
+  ['Rain, going home', 'Rain falls out of the sky, and nobody ever asks how it got up there.', 'This is how. Most places do it at night, so as not to upset people.'],
+  ['The lighthouse', 'A lighthouse is for telling you where not to put a ship. This one’s forty metres from a pond, and it’s been a complete success.', 'The boat’s for emergencies. One of them would be the sea.'],
+  ['The door', 'A door’s for getting to the other side of a wall. It was found that you could leave out the wall.', 'There are two of them, with one doorway between the pair. It came out a good deal cheaper.'],
+  ['The bus stop', 'This is the only bus stop on the whole world. That means it’s always the next one.', 'If somebody’s waiting when you get there, ask them how long it’s been. They’ll have been hoping you would.'],
+  ['The piano', 'Nobody carries a piano up a hill on purpose. It’s done by people who said they’d manage.', 'This one’s perfectly in tune. It’s the hill that’s slightly flat.'],
+  ['The deckchair', 'It’s a perfectly ordinary deckchair. It’s everything else that’s been made too small.', 'The canvas has been tested with four elephants. That was felt to be about one leg.'],
+];
+const odd = (g) => ODD[g.shift.world.odd ?? 0] ?? ODD[0], told = (g, i) => ((s) => (typeof s === 'function' ? s(g) : s))(odd(g)[i]);
+
 /** Who's talking. */
 export const VOICE = { name: 'The Companion', pitch: 132 };
 
@@ -137,6 +150,12 @@ export const ENTRIES = {
     'They’re rubbed down, turned round and sent out again as somewhere else.',
     'If you’ve ever been somewhere for the first time and known where the kitchen was, that’s why.',
   ] },
+  odds: { name: 'Coincidence', art: 'dice', see: ['oddity', 'queues', 'purpose'], say: [
+    'Most things don’t happen. It’s easily the commonest thing there is, and nobody’s ever thanked it.',
+    'What’s left goes to Odds. It does the unlikely ones: two strangers in the same hat, toast landing the right way up, and you, if you count back far enough.',
+    'It’s all done by machine. There was somebody on the counter, but they went out for five minutes and met an old school friend, and so did the old school friend.',
+    'Afterwards it puts everything back where it was. Nobody’s ever caught it out. That’s the least likely thing it does.',
+  ] },
   buns: { name: 'Buns', art: 'bun', see: ['queues', 'tea', 'purpose'], say: [
     'The bun’s been invented separately on every world with people on it, usually in the same week as the queue.',
     'There are those who take this as proof that everything has a purpose. To everybody else it’s proof that it’s about eleven o’clock.',
@@ -160,7 +179,7 @@ export const ENTRIES = {
     'These are the ones that got away.',
     'Each of them was somebody’s last job of the day, and it’s several billion other people’s first one of the morning.',
   ] },
-  lost: { name: 'Lost property', art: 'shelf', see: ['towels', 'holes'], say: [
+  lost: { name: 'Lost property', art: 'shelf', see: ['towels', 'holes', 'odds'], say: [
     'Everything that’s ever been lost is somewhere. That’s the whole of the method.',
     'There’s gloves, there’s coastlines, and there’s a bath towel, handed in by the bus. The owner rang up about it, and seemed very calm.',
     'Umbrellas aren’t kept. They were never really anybody’s.',
@@ -355,14 +374,19 @@ export const ENTRIES = {
     'Nobody makes the birds. You leave a sky out overnight, and in the morning it’s got some.',
     'They always go about in a crowd, because they’ve all been told that one of the others knows the way.',
   ] },
-  snag: { name: 'Snags', art: 'snag', see: ['holes', 'inspectors'], say: [
+  snag: { name: 'Snags', art: 'snag', see: ['holes', 'inspectors', 'oddity'], say: [
     'A snag’s something that somebody put down for a minute.',
     'Worlds are full of them. If you’ve ever found one shoe by the side of a road, it was put there at the works, and it was missed.',
   ] },
   crown: { name: 'The one thing by hand', art: 'hill', see: ['cloud', 'purpose'], say: [
     'The Companion knows what this is, and it isn’t going to say.',
   ] },
-  yourworld: { name: (g) => g.shift.world.name || 'This one', art: 'world', see: ['people', 'here', 'soup'], say: [
+  oddity: { name: (g) => odd(g)[0], art: 'oddity', see: ['odds', 'yourworld', 'snag'], say: [
+    'Every world’s got one thing on it that has no business being there. It’s how you can tell that somebody was enjoying themselves.',
+    (g) => told(g, 1),
+    (g) => told(g, 2),
+  ] },
+  yourworld: { name: (g) => g.shift.world.name || 'This one', art: 'world', see: ['people', 'here', 'soup', 'oddity'], say: [
     (g) => `${g.shift.world.name || 'This world'} is a world. It’s got its own sun, its own moon if you hung one, and nobody on it but you.`,
     'The Companion hasn’t got an entry for it. You’re writing it.',
     'So far it’s mostly footprints.',
@@ -394,7 +418,7 @@ export const ENTRIES = {
     'Every so often a very large rock comes out of nowhere, and everything’s got to be started again.',
     'In the trade this is called a review.',
   ] },
-  queues: { name: 'Queues', art: 'queue', more: 1, see: ['buns', 'tea'], say: [
+  queues: { name: 'Queues', art: 'queue', more: 1, see: ['buns', 'tea', 'odds'], say: [
     'Stand any two people one behind the other, and a third’ll join them.',
     'The longest queue there’s ever been was on Slip 22. It went the whole way round, and nobody noticed until the front of it tapped the back of it on the shoulder.',
   ] },

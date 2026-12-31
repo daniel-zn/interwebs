@@ -13,6 +13,7 @@ import { CEILING, Car, FLOOR, far, fast } from './car.js';
 import { Down } from './down.js';
 import { Frame } from './frame.js';
 import { Hand, TOOLS } from './hand.js';
+import { Odds } from './odds.js';
 import { Line } from './line.js';
 import { Beast, FEATURES, Herds, anyBeast } from './beasts.js';
 import { Birds } from './birds.js';
@@ -119,6 +120,7 @@ export class Game {
     this.shell = new T.Mesh(new T.SphereGeometry(1, 16, 12), new T.MeshBasicMaterial({ color: 0xffd890 }));
     this.shell.visible = false;
     scene.add(this.shell);
+    this.odds = new Odds(this);
     this.things = this.hands();
     this.out = new Outing(this);
     // What gets let out on it: one to look at, and then all of them.
@@ -137,6 +139,7 @@ export class Game {
   reset(world = null) {
     this.out.end();
     this.way.end();
+    this.odds.reset();
     this.companion.reset();
     const s = (this.shift = new Shift());
     if (world) s.world = world;
@@ -194,7 +197,7 @@ export class Game {
     }
     for (const m of g.moonStock) m.visible = true;
     for (const m of g.models) m.scale.setScalar(1);
-    this.top.clear();
+    this.top.clear(this);
     this.frame = HOME;
     this.car.put(HOME.out(V3(...DOCK)));
     this.docked = true;
@@ -296,7 +299,8 @@ export class Game {
     this.line = { ...next, t: 0, dur };
     if (who.tannoy) who.ding ? this.sound.ding() : this.sound.chime();
     this.ui.caption(who.name, next.text);
-    this.sound.speak(who, Math.min(dur - 0.9, next.text.length * 0.042), next.text);
+    if (who.bell) this.sound.ping();
+    else this.sound.speak(who, Math.min(dur - 0.9, next.text.length * 0.042), next.text);
     this.crew[next.who]?.says?.(next.text, Math.min(dur - 0.9, next.text.length * 0.042));
   }
 
@@ -336,8 +340,23 @@ export class Game {
     const walk = () => this.phase === 'shift';
     add(sp.clock, 2.6, () => walk() && S().is('clock'), () => 'Clock on', () => this.clockOn());
     for (const id of CURIOS) {
-      if (['buns', 'accounts'].includes(id)) continue;
+      if (['buns', 'accounts', 'odds'].includes(id)) continue;
       add(sp[id], id === 'airnotice' || id === 'incident' ? 3.6 : 2.9, walk, () => (id === 'telescope' ? (this.zoomed ? 'Stop looking' : 'Look through it') : `Look: ${NOTES[id][0].toLowerCase()}`), () => (id === 'telescope' && this.zoomed ? (this.zoomed = false, this.closeNote()) : this.read(id)), { low: true });
+    }
+    add(sp.odds, 2.7, walk, () => (this.odds.busy ? 'Look: a brass plate' : 'Pull the lever'), () => this.odds.pull());
+    add(sp.oddscard, 2.9, walk, () => `Look: ${NOTES.odds[0].toLowerCase()}`, () => this.read('odds'), { low: true });
+    add(sp.oddsticket, 2.9, () => walk() && !!this.odds.ticket, () => 'Take the ticket', () => this.odds.take());
+    // Whatever it's fitted to the world, down at the landing place. Doors come in twos.
+    for (const i of [0, 1]) {
+      const p = new T.Vector3();
+      add(p, 0, () => {
+        const o = this.top.odd, h = o?.hands[i];
+        if (this.phase !== 'top' || !this.atSite || !h) return false;
+        p.copy(h);
+        e.r = o.reach;
+        return true;
+      }, () => this.top.odd.say, () => this.top.odd.act(this, i), { low: true });
+      const e = list.at(-1);
     }
     // The staff.
     const person = (id, act, on = () => true) => add(null, 3.4, () => walk() && this.crew[id]?.g.visible && on(), () => (this.met.has(id) || ['dunnock'].includes(id) ? `Talk to ${STAFF[id].name}` : 'Say hello'), act, { who: id });
@@ -1701,15 +1720,17 @@ export class Game {
     this.setMoon(dt);
     this.gallery.update(dt, this.time);
     this.see(dt);
+    this.top.odd?.update(dt, this);
     this.companion.update(dt);
     if (this.out.on) this.out.update(dt, input.hurry && !this.handy);
     this.look();
     this.string(dt);
     this.yard.update(dt, this.yardCam);
-    this.people(dt);
+    this.people(dt * (this.odds.haste ?? 1));
     this.creatures(dt);
     this.follow(dt);
     this.light(dt);
+    this.odds.update(dt);
     if (playing) this.words(dt);
     this.ui.update(dt);
     if (playing && (this.clankIn -= dt) < 0) {
@@ -1793,6 +1814,7 @@ export class Game {
         this.planet.aim(this.far.camera, this.far.camera.matrixWorld);
       } },
       ...(this.arm.visible ? [{ scene: this.arm.scene, camera: this.yardCam, before: () => (AIR.uHzD.value = this.haze * 0.5) }] : []),
+      ...this.odds.layers(this.yardCam, this.haze * 0.5),
       { scene: this.scene, camera: this.camera, before: () => {
         AIR.uHzD.value = this.haze * (this.nearHaze ?? 1);
         u.uShadow.value = map?.depthTexture ?? null;
@@ -1949,6 +1971,7 @@ export class Game {
   skipTo(id) {
     const s = this.shift, W = this.want, w = s.world, n = JOBS.findIndex((j) => j.id === id);
     if (n < 0) return;
+    this.odds.quit();
     this.phase = 'shift';
     this.fade = this.fadeTo = 1;
     this.lines = [];

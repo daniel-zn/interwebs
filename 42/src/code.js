@@ -1,5 +1,6 @@
 // A whole world in a line of text, so that it can go in a link. What comes back out of a link could have been
 // typed by anybody, so nothing here takes its word for anything.
+import { ODDITIES } from './script.js';
 import { MARKS, PULL, ROCK } from './sphere.js';
 import { DYES, HEIGHTS, MOONS, SHELLS, SHOTS, cleanName } from './state.js';
 
@@ -63,6 +64,7 @@ export function pack(w) {
   }
   const name = new TextEncoder().encode(w.name);
   o.n(name.length).bytes.push(...name);
+  if (w.odd) o.n(w.odd); // on the end, and only if there is one: a link without it is one from before there were any
   o.n(sum(o.bytes), 2);
   return btoa(String.fromCharCode(...o.bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
@@ -89,6 +91,8 @@ export function unpack(code) {
       w.hand.push(s);
     }
     w.name = cleanName(new TextDecoder().decode(Uint8Array.from({ length: i.n() }, () => i.n()))) || 'Unnamed';
+    w.odd = i.at < body.length ? i.n() : 0;
+    if (w.odd >= ODDITIES.length) w.odd = 0;
     return w;
   } catch {
     return null;

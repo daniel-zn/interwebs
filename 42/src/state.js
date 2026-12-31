@@ -2,6 +2,7 @@
 
 import { Hand } from './hand.js';
 import { DOWN } from './layout.js';
+import { ODDITIES } from './script.js';
 
 export const JOBS = [
   { id: 'clock', name: 'Clock on', at: 'clock' },
@@ -42,7 +43,7 @@ export const MOONS = [
   { id: 'half', name: 'The Half', note: 'Somebody else has the other one.' },
 ];
 export const SNAGS = ['ticket', 'ladder', 'level'];
-export const CURIOS = ['board', 'peg', 'returns', 'buns', 'museum', 'accounts', 'portraits', 'lost', 'airnotice', 'telescope', 'plate', 'incident'];
+export const CURIOS = ['board', 'peg', 'returns', 'buns', 'museum', 'accounts', 'portraits', 'lost', 'airnotice', 'telescope', 'plate', 'incident', 'odds'];
 export const SHOTS = 6;
 
 const A = ['Mar', 'Tam', 'Oss', 'Bel', 'Hin', 'Pel', 'Dor', 'Wen', 'Cald', 'Ish', 'Lum', 'Quen', 'Thrum', 'Yar', 'Fenn', 'Nob'];
@@ -67,7 +68,7 @@ export class Shift {
     this.snags = new Set();
     this.seen = new Set();
     this.world = {
-      seed, heat: 0, heights: 1, lift: 0, dye: 0, sea: 0, air: 0, cloud: 0.5, sown: [], moon: -1, gravity: false, byhand: false, name: '', hand: [], beast: null,
+      seed, heat: 0, heights: 1, lift: 0, dye: 0, sea: 0, air: 0, cloud: 0.5, sown: [], moon: -1, gravity: false, byhand: false, name: '', hand: [], beast: null, odd: 0,
     };
     this.picked = { heights: false, seas: false, growing: 0, moving: false, moons: false };
   }
@@ -127,6 +128,7 @@ export class Shift {
       ['Moon', MOONS[w.moon]?.name ?? 'None'],
       ['By hand', w.byhand ? 'One small cloud, let go' : 'Pending'],
       ['Client', w.byhand ? 'The same cloud. Delighted' : 'Not known'],
+      ['Oddity', ODDITIES[w.odd ?? 0] ?? ODDITIES[0]],
     ];
   }
 }

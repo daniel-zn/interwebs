@@ -39,6 +39,7 @@ export const PLACES = [
   { id: 'moons', at: 16.8, kind: 'shop' },
   { id: 'lost', at: 20.6, kind: 'curio' },
   { id: 'gravity', at: 24.5, kind: 'shop' },
+  { id: 'odds', at: 27.4, kind: 'room' },
   { id: 'dock', at: 30.5, kind: 'dock' },
   { id: 'launch', at: 36, kind: 'launch' },
 ].map((p) => ({ ...p, th: p.at * DEG }));

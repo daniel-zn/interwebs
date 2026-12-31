@@ -6,6 +6,7 @@ import { AIR } from './glsl.js';
 import { MATS, TEX, rng } from './gfx.js';
 import { C, Kit } from './kit.js';
 import { HILL, LANDING, POST, TARN, TARN_LEVEL, bumps, noise, topFree } from './layout.js';
+import { Oddity, oddWords } from './oddities.js';
 import { halfFloat } from './planet.js';
 import { DYES } from './state.js';
 import { leafTint } from './trees.js';
@@ -25,6 +26,8 @@ export class Top {
     // The words have to be on the sheet before it's sent to the card.
     this.uvTicket = sheet.paper(['# DISPLAY MODEL', 'Tree not included', 'with hill.'], 220, 110, { px: 18, bg: '#f0e2a8' });
     this.uvChalk = sheet.enamel('WORLD Nº 42\nKEEP OFF THE GRASS\nUNTIL IT KNOWS YOU', 300, 150, { bg: '#24502c', scale: 0.7 });
+    this.oddWords = oddWords(sheet);
+    this.odd = null;
     this.level();
   }
 
@@ -46,12 +49,37 @@ export class Top {
     P.bump = (x, y) => (Math.max(Math.abs(x), Math.abs(y)) < 96 ? bumps(x, -y) : 0);
   }
 
+  /** Nothing grows there: something's standing on it. Without a place, everything grows back. */
+  bare(x, z, r) {
+    const N = 256, W = 192, t = this.planet.siteTone.image.data, kept = (this.kept ??= t.slice());
+    if (x === undefined) t.set(kept);
+    else for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const x2 = ((i + 0.5) / N - 0.5) * W, z2 = -((j + 0.5) / N - 0.5) * W;
+      if (Math.hypot(x2 - x, z2 - z) < r) t[(j * N + i) * 4 + 2] = 0;
+    }
+    this.planet.siteTone.needsUpdate = true;
+  }
+
+  /** The one odd thing, if it's got one. It can turn up after everything else has. */
+  fit(kind) {
+    if (this.odd || !kind) return;
+    this.odd = new Oddity(kind, this);
+    if (!this.planted) return;
+    const gone = this.planted.filter((t) => t.x !== undefined && this.odd.crowds(t.x, t.z));
+    this.planted = this.planted.filter((t) => !gone.includes(t));
+    this.things = this.things.filter((t) => !gone.some((q) => q.x === t.x && q.z === t.z));
+    this.meadow.plant(this.planted);
+  }
+
   free(x, z) {
     return topFree(x, z, this.things);
   }
 
   /** Take it all up again. */
-  clear() {
+  clear(game) {
+    this.odd?.clear(game);
+    if (this.odd) this.bare();
+    this.odd = this.planted = null;
     this.g.traverse((m) => m.geometry?.dispose());
     this.g.clear();
     this.g.visible = this.built = false;
@@ -104,6 +132,7 @@ export class Top {
     water.position.set(TARN.x, TARN_LEVEL, TARN.z);
     water.renderOrder = 1;
     this.g.add(water);
+    this.fit(world.odd);
     this.trees(first);
     this.left();
   }
@@ -111,14 +140,14 @@ export class Top {
   /** The planted ones. They're stood in the same way as all the others. */
   trees(first) {
     const r = rng(23), P = this.planet, up = P.siteH * P.u.uRaise.value, list = [], earth = [0.10, 0.10, 0.055];
-    const add = (x, z, kind, size, tint) => list.push({ d: P.site.at(x, -z), h: up + Y(x, z), kind, size, turn: r() * 6.283, tint });
+    const add = (x, z, kind, size, tint) => list.push({ x, z, d: P.site.at(x, -z), h: up + Y(x, z), kind, size, turn: r() * 6.283, tint });
     add(-9, 13, first, 0.52, leafTint(first, 0.6)); // the one with the ticket on it
     let n = 0;
     for (let i = 0; i < 1400 && n < 70; i++) {
       const a = r() * 6.283, d = 6 + Math.sqrt(r()) * 84, x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (bumps(x, z) < TARN_LEVEL + 0.5 || noise(x * 0.05 + 9, z * 0.05 + 2) < 0.42) continue;
       if (Math.hypot(x - LANDING.x, z - LANDING.z) < 9 || Math.hypot(x - HILL.x, z - HILL.z) < 10) continue;
-      if (this.things.some((t) => Math.hypot(x - t.x, z - t.z) < 4.6)) continue;
+      if (this.things.some((t) => Math.hypot(x - t.x, z - t.z) < 4.6) || this.odd?.crowds(x, z)) continue;
       const s = 0.42 + r() ** 1.6 * 0.75, k = 0.2 + r() * 0.8;
       n++;
       this.things.push({ x, z, r: 0.32 * s });
@@ -126,11 +155,12 @@ export class Top {
     }
     for (let i = 0; i < 90; i++) {
       const a = r() * 6.283, d = 5 + Math.sqrt(r()) * 84, x = Math.cos(a) * d, z = Math.sin(a) * d, s = 0.10 + r() ** 3 * 0.85;
-      if (Math.hypot(x - LANDING.x, z - LANDING.z) < 5) continue;
+      if (Math.hypot(x - LANDING.x, z - LANDING.z) < 5 || this.odd?.crowds(x, z)) continue;
       add(x, z, 3, s, earth);
       if (s > 0.45) this.things.push({ x, z, r: s * 0.85 });
     }
     list.push({ d: P.site.at(6, 30), h: up + Y(6, -30), kind: 3, size: 0.68, turn: 0.02, tint: earth }); // the one the level's been left on
+    this.planted = list;
     this.meadow.plant(list);
   }
 

@@ -13,9 +13,14 @@ it goes at about the speed of a bicycle, and a thousand kilometres up it crosses
 a continent in a few seconds, so the far side of the world is about a minute
 away and it still takes a minute to get to the top of a hill.
 
-A shift takes about fifteen minutes, with sound. There are twelve things along
-the gallery to stop and look at. The last six worlds you sent off hang on the
-wall by Growing Things (kept in this browser only).
+A shift takes about fifteen minutes, with sound. There are thirteen things
+along the gallery to stop and look at. One of them is Odds, the department
+that fits coincidences: there's nobody in, and there's a lever. It does one of
+thirteen very unlikely things to the yard, puts everything back, and gives you
+a ticket. The first time, it also fits something odd to the world you're
+making, and it's still there when you go down, and in the link. The last six
+worlds you sent off hang on the wall by Growing Things (kept in this browser
+only).
 
 Dunnock lends you the Inspector's Companion: a book, in your left hand, that looks
 up whatever you're looking at, draws you a diagram and wanders off the subject.
@@ -80,6 +85,9 @@ standing, one side at a time, and used for the reflections.
 | `src/yard.js`, `src/points.js` | The hall, the doors, the cradle, the cranes, and the worlds next door |
 | `src/gallery.js` | The deck, the shops, their machines, and the curiosities |
 | `src/top.js` | The landing place, and what the fitters left there |
+| `src/odds.js`, `src/chances.js` | Odds: its shop, its machine, and each of the very unlikely things, made when it's called for and thrown away after |
+| `src/oddities.js` | The one odd thing a world can have on it |
+| `src/shapes.js` | Outlines with a thickness, and a skin for anything you can say how far you are from (ducks) |
 | `src/people.js`, `src/bodies.js`, `people/` | The staff: how they walk, talk and look at you; their skin, hair and cloth; and the bodies themselves |
 | `src/line.js` | The car's line, with a hoop every hundred kilometres so you can tell how fast you're going |
 | `src/cloud.js` | The small one that got out |
