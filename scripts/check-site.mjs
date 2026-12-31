@@ -617,15 +617,18 @@ const edgeToEdge = async () => {
       await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), y);
       await page.waitForTimeout(1200);
       const body = await page.evaluate(() => getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number));
-      // Read the drawn edge back from a screenshot, halfway along it.
-      const shot = (await page.screenshot({ clip: { x: 150, y: 0, width: 4, height: 1 } })).toString('base64');
+      // Read the drawn edge back from a screenshot: the commonest colour along it, since the web's own wires
+      // cross it here and there, in places that depend on how many lamps are hanging and how it's swaying.
+      const shot = (await page.screenshot({ clip: { x: 0, y: 0, width: 390, height: 1 } })).toString('base64');
       const edge = await page.evaluate(async (data) => {
         const img = new Image();
         img.src = `data:image/png;base64,${data}`;
         await img.decode();
-        const c = document.createElement('canvas').getContext('2d');
+        const canvas = Object.assign(document.createElement('canvas'), { width: img.width, height: 1 }), c = canvas.getContext('2d');
         c.drawImage(img, 0, 0);
-        return [...c.getImageData(1, 0, 1, 1).data].slice(0, 3);
+        const row = c.getImageData(0, 0, img.width, 1).data, seen = new Map();
+        for (let x = 0; x < row.length; x += 4) seen.set(`${row.slice(x, x + 3)}`, (seen.get(`${row.slice(x, x + 3)}`) ?? 0) + 1);
+        return [...seen].sort((a, b) => b[1] - a[1])[0][0].split(',').map(Number);
       }, shot);
       check(edge.every((v, i) => Math.abs(v - body[i]) < 8), `web: the strip behind the clock matches the top of the page, ${y} px down`, `${edge} / ${body}`);
     }
@@ -641,6 +644,12 @@ const edgeToEdge = async () => {
       continue;
     }
     await page.waitForTimeout(1500);
+    // The strips are painted every few frames, and frames are slow while the other checks are busy with a heavy
+    // page: give them a while to turn up. One that never does still fails below.
+    await page.waitForFunction(() => {
+      const top = document.querySelector('.bleed-top');
+      return !top || (top.getContext('2d').getImageData(top.width >> 1, 0, 1, 1).data.slice(0, 3).some(Boolean) && getComputedStyle(document.documentElement).backgroundImage.includes('gradient'));
+    }, null, { timeout: 10000, polling: 100 }).catch(() => {});
     const r = await page.evaluate(() => {
       const top = document.querySelector('.bleed-top'), bottom = document.querySelector('.bleed-bottom');
       if (!top || !bottom) return null;
