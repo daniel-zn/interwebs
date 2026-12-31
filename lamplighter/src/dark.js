@@ -1,6 +1,7 @@
 // What there is once the lantern is out. Every place on the bridge has something in it that only shows then.
 import { add, angleDiff, clamp, damp, dist, lerp, mad, rng, smooth, sub } from './math.js';
 import { BAY, COLOSSUS, LAMPS, PATH_END, PATH_START, PIER, ROOMS, SPOTS, onPath, pathAt } from './world.js';
+import { BRIM } from './people.js';
 
 /** The same as CURIOS: what it is called, and what is said about it. */
 export const UNSEEN = {
@@ -138,7 +139,7 @@ export class Dark {
   draw(cam, objects, glows, k, carry) {
     if (k <= 0) return;
     const g = this.game, { s } = g, eye = cam.pos, time = this.age;
-    const put = (name, p, yaw = 0, a = 0, b = 0, c = 0, size = 1) => (objects[name] ??= []).push([...p, yaw, a, b, c, size]);
+    const put = (name, p, yaw = 0, a = 0, b = 0, c = 0, size = 1, who = 0, look = 1) => (objects[name] ??= []).push([...p, yaw, a, b, c, size, who, look]);
     const within = (p, r) => dist(p, eye) < r;
 
     if (g.phase !== 'cross') {
@@ -151,7 +152,7 @@ export class Dark {
       }
       if (this.ghost.p) {
         const near = smooth(1.5, 5, dist(this.ghost.p, eye));
-        put('watcher', this.ghost.p, this.ghost.yaw, 0, this.ghost.speed ? this.ghost.phase + 0.001 : 0, 0.62 * k * near);
+        put('watcher', this.ghost.p, this.ghost.yaw, 0, this.ghost.speed ? this.ghost.phase + 0.001 : 0, 0.62 * k * near, 1, 3, 0.5);
       }
     }
 
@@ -173,11 +174,11 @@ export class Dark {
     if (this.bones) put('bones', this.bones.p, this.bones.yaw, 0, this.bones.phase, this.bones.pitch);
 
     if (s > 540 && s < 760) {
-      for (const c of this.choir) {
+      for (const [i, c] of this.choir.entries()) {
         const far = dist(c.p, eye);
         if (far > 95) continue;
         const face = Math.atan2(g.pos[0] - c.p[0], g.pos[2] - c.p[2]), breath = Math.sin(time * 1.15 + c.s * 0.13 + c.r);
-        put('watcher', add(c.p, [0, 0.012 * breath, 0]), face + 0.1 * Math.sin(time * 0.5 + c.r * 9), 0, 0, k * (0.40 + 0.16 * breath) * smooth(0.5, 1.6, far), 0.94 + 0.1 * c.r);
+        put('watcher', add(c.p, [0, 0.012 * breath, 0]), face + 0.1 * Math.sin(time * 0.5 + c.r * 9), 0, 0, k * (0.40 + 0.16 * breath) * smooth(0.5, 1.6, far), 0.94 + 0.1 * c.r, i * 5 + Math.floor(i / 6));
         // Each of them with a small light held where a heart would be.
         glows.push([...add(c.p, [0.2 * Math.sin(face), 1.12, 0.2 * Math.cos(face)]), 0.5, k * (0.20 + 0.12 * breath), 5, 0, 0]);
       }
@@ -186,7 +187,7 @@ export class Dark {
     const b = this.beside;
     if (b.k > 0.02) {
       const at = s + lerp(-9, 0.6, smooth(0, 1, b.k)), t = clamp(g.t + b.side * lerp(0.2, 1.2, b.k), -3, 3);
-      carry(onPath(at, t), pathAt(at).yaw, b.phase, 0, 0, true, objects, glows, smooth(0.05, 0.6, b.k));
+      carry(onPath(at, t), pathAt(at).yaw, b.phase, 0, 0, true, objects, glows, smooth(0.05, 0.6, b.k), 2, 1);
     }
 
     // Lit windows, in rows, all along the thing that walks and some way down its legs.
@@ -212,10 +213,11 @@ export class Dark {
     }
 
     if (s > 900) {
-      for (const h of g.curios.stakes) {
+      for (const [i, h] of g.curios.stakes.entries()) {
         if (h.last || !within(h.p, 90)) continue;
         const face = Math.atan2(g.pos[0] - h.p[0], g.pos[2] - h.p[2]);
-        put('watcher', add(h.p, [0, -0.32, 0]), face + 0.15 * Math.sin(time * 0.4 + h.s), 0, 0, 0.62 * k * smooth(0.4, 1.4, dist(h.p, eye)));
+        // As high as the hat it is wearing.
+        put('watcher', add(h.p, [0, 1.38 - BRIM[i % 6], 0]), face + 0.15 * Math.sin(time * 0.4 + h.s), 0, 0, 0.62 * k * smooth(0.4, 1.4, dist(h.p, eye)), 1, i);
       }
     }
   }

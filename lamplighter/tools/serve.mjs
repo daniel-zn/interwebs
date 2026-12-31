@@ -5,7 +5,7 @@ import { extname, join, normalize } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '..');
 const TYPES = {
-  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2',
+  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.webp': 'image/webp',
 };
 
 export function serve(port = 0) {

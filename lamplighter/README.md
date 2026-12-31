@@ -16,8 +16,9 @@ walked, are kept in this browser only. Most of them do something when you come
 close, and some when you raise the lantern.
 
 A walk takes about eight minutes, with sound. Plain WebGL 2 and WebAudio: no
-libraries, no build step, no image or sound files. Everything you see and hear
-is made when the page loads.
+libraries and no build step. The people, the animals and the furniture are model
+files, made beforehand by the scripts in `tools/models`. The bridges, the grass,
+the fog and every sound are made when the page loads.
 
 ## Controls
 
@@ -34,7 +35,7 @@ M mutes. The bridge has no railings.
 ```sh
 npm start              # serves it on a local port
 npm install            # only the browser check needs it
-npm test               # the world and a whole walk, without a screen
+npm test               # the world, a whole walk and the model files, without a screen
 npm run play           # real input in headless Chromium (CHROMIUM_PATH to choose one)
 npm run check          # both
 ```
@@ -50,8 +51,12 @@ npm run check          # both
 | `src/colossus.js` | The bridge that isn't a bridge |
 | `src/render.js` | Draws that description; picks how much detail to draw |
 | `src/shaders.js` | All the GLSL |
-| `src/meshes.js` | Builds the bridges, grass, lanterns and people in code |
-| `src/props.js` | The same for the furniture, the boat and the animals |
+| `src/models.js` | Reads the model files |
+| `src/people.js` | Who is who: which body and which head each of them has |
+| `src/meshes.js` | Builds the bridges, their overgrowth and the lilies in code |
+| `src/props.js` | The same for what is behind the door, and where things sit on the furniture |
+| `models/` | The models: a first part to start with, and a `-fine` part that follows |
+| `tools/models/` | The scripts that made them. They aren't published |
 | `src/audio.js` | Wind, drone, bells, one voice per lamp, and a sound for each thing you find |
 | `src/input.js`, `src/ui.js`, `src/bleed.js` | Input, the few words on screen, colour behind Safari's bars |
 
@@ -71,6 +76,40 @@ used as a texture. Only one of them is ever drawn at a time.
 
 The game starts at a detail level guessed from the device and then lowers the
 resolution, and after that the density of grass, if frames take too long.
+
+## The models
+
+Nothing here was scanned or modelled by hand; it is all worked out by scripts.
+Bodies, hands and faces start from the [MakeHuman](https://github.com/makehumancommunity/makehuman)
+base mesh and its shape data, which are in the public domain (CC0). Each of the
+six people has a skeleton, a face, an age and a coat of their own. The coats, the
+tablecloth, the quilt and your own sleeve were cut flat and then dropped onto
+what they lie on in a cloth simulation. The cat, the crow, the fish and the whale
+are sculpted from their skeletons and measurements, with their fur, quills and
+baleen put in one by one.
+
+Every model comes in up to four levels of detail. About 4 MB loads before the
+walk begins, and another 9 MB, the finest level and most of the hair, comes in
+afterwards. The lowest detail level, which phones get, never asks for that part.
+
+To make them again you need Blender 4.0 on the path for the cloth, a checkout of
+MakeHuman, and Python with `tools/models/requirements.txt`. From this folder:
+
+```sh
+export MAKEHUMAN=/path/to/makehuman
+T=tools/models; mkdir -p /tmp/people /tmp/animals /tmp/things
+python $T/skin.py models/skin.webp
+python $T/hand.py models/hand.bin
+python $T/lantern.py models/lantern.bin
+python $T/people.py /tmp/people        # add names to make only some: head3 carry0
+python $T/cat.py /tmp/animals
+python $T/crow.py /tmp/animals
+python $T/sea.py /tmp/animals
+python $T/things.py /tmp/things        # the same here: chair clock
+python $T/bundle.py models/people /tmp/people/*.bin
+python $T/bundle.py models/animals /tmp/animals/*.bin
+python $T/bundle.py models/things /tmp/things/*.bin
+```
 
 ## Looking at one spot
 

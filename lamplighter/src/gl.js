@@ -88,14 +88,24 @@ export function buffer(gl, data, usage = gl.STATIC_DRAW, target = gl.ARRAY_BUFFE
 }
 
 /**
- * Vertex array from interleaved float buffers.
- * layouts: [{ buffer, sizes: [3, 3, 1], first: location, divisor }]
+ * Vertex array from interleaved buffers.
+ * layouts: [{ buffer, sizes: [3, 3, 1], first: location, divisor }], all floats, or with `parts` instead of sizes and
+ * first: [[location, count, type], ...] of packed numbers, 0..1 or -1..1, `stride` bytes in all.
  */
 export function vertexArray(gl, layouts, indexBuffer = null) {
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
-  for (const { buffer: b, sizes, first, divisor = 0 } of layouts) {
+  for (const { buffer: b, sizes, first, divisor = 0, parts, stride: bytes } of layouts) {
     gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    if (parts) {
+      let offset = 0;
+      for (const [at, count, type] of parts) {
+        gl.enableVertexAttribArray(at);
+        gl.vertexAttribPointer(at, count, type, true, bytes, offset);
+        offset += type === gl.INT_2_10_10_10_REV ? 4 : count * (type === gl.SHORT ? 2 : 1);
+      }
+      continue;
+    }
     const stride = sizes.reduce((a, c) => a + c, 0) * 4;
     let offset = 0;
     sizes.forEach((size, i) => {

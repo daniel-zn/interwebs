@@ -1,0 +1,6 @@
+embreex==4.4.0.post1
+meshoptimizer==0.2.30a0
+numpy==2.5.5
+pillow==13.0.0
+scipy==1.18.1
+trimesh==5.2.6
