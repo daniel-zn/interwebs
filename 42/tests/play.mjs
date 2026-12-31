@@ -1066,6 +1066,27 @@ async function phone() {
   await out.done();
 }
 
+/** The colours past the edges of a phone's screen: they turn up, and nothing ever waits for the graphics chip to get them. */
+async function edges() {
+  for (const [name, options] of [['a phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }], ['a desk', { viewport: { width: 640, height: 400 } }]]) {
+    const { page, done } = await open(`edges on ${name}`, options);
+    const r = await page.evaluate(async (touch) => {
+      const L = window.slip42, flat = CanvasRenderingContext2D.prototype, gl = WebGL2RenderingContext.prototype, { getImageData } = flat, { readPixels } = gl, n = { waits: 0, asks: 0 };
+      flat.getImageData = function (...a) { n.waits += this.canvas.classList.contains('bleed'); return getImageData.apply(this, a); };
+      gl.readPixels = function (...a) { n[typeof a[6] === 'number' ? 'asks' : 'waits']++; return readPixels.apply(this, a); };
+      const past = () => document.documentElement.style.background.includes('gradient');
+      for (let i = 0; i < 26 || (touch && !past() && i < 200); i++) { L.draw(); await new Promise((ok) => setTimeout(ok, 20)); }
+      Object.assign(flat, { getImageData }); Object.assign(gl, { readPixels });
+      const c = document.querySelector('.bleed-top');
+      return { ...n, page: past(), strip: c && getImageData.call(c.getContext('2d'), 8, 0, 1, 1).data[3] };
+    }, options.hasTouch);
+    check(r.waits === 0, `edges on ${name}: nothing waits for the picture`, r.waits);
+    if (options.hasTouch) check(r.asks > 0 && r.strip === 255 && r.page, 'edges on a phone: and they’re coloured in', JSON.stringify(r));
+    else check(!r.asks, 'edges on a desk: there’s nothing past them, so nobody asks', r.asks);
+    await done();
+  }
+}
+
 /** One dot that isn't a number, and the bloom spreads it about. It takes smoothed edges on a real
  *  graphics chip to find some of them: drawn in software they never turn up, so without a chip this says so and stops. */
 async function numbers() {
@@ -1088,7 +1109,7 @@ async function numbers() {
 }
 
 try {
-  const all = { down, shift, reachable, restarts, odds, later, flight, book, phone, numbers }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
+  const all = { down, shift, reachable, restarts, odds, later, flight, book, phone, edges, numbers }, only = process.env.ONLY?.split(',') ?? Object.keys(all);
   await Promise.all(only.map((k) => all[k]().catch((e) => check(false, 'a test fell over', e.stack?.slice(0, 600)))));
 } finally {
   await browser.close();

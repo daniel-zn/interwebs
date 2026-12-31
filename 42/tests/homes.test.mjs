@@ -16,6 +16,7 @@ function outermost(kit, y, z, side) {
   return far;
 }
 
+/** The pitched-roof house has an end wall under both ends of its roof. */
 test('a house with a pitched roof has walls right up to it, at both ends', () => {
   const kit = new Kit();
   house(kit, 1);
