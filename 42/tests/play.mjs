@@ -228,6 +228,7 @@ async function shift() {
   check((await job()) === 'middles' && /NOT YET/.test(await page.textContent('#note-text')), 'machines wait their turn');
 
   await use('sp.middles', 'Pull the lever');
+  check((await get('G.face(sp.middles)')) !== 'Pull the lever', 'a lever that’s been pulled can’t be pulled again');
   await pass(8);
   await stamped('middles', 'the lever lights the middle');
   check((await get('g.planet.u.uHeat.value')) > 0.8, 'and it’s lit');
@@ -466,6 +467,13 @@ async function reachable() {
   await page.keyboard.up('ShiftLeft');
   check(!missed.length, 'curiosities can be looked at', missed.join('; '));
 
+  // The telescope takes your eyes a long way off, and the same key brings them back.
+  await get("(g.read('telescope'), L.step(1))");
+  check((await get('g.zoom')) > 0.9 && /Stop looking/.test(await page.textContent('#prompt')), 'the telescope says how to stop');
+  await page.keyboard.press('KeyE');
+  await pass(1);
+  check(!(await get('g.zoomed')) && (await get('g.zoom')) < 0.1, 'and does');
+
   // The rest of the keys.
   await page.keyboard.press('Tab');
   check(await page.evaluate(() => document.getElementById('card').classList.contains('on')), 'Tab shows the job card');
@@ -702,6 +710,8 @@ async function odds() {
   await get('g.ascend()');
   await pass(8);
   check((await get('g.odds.stage')) === 'idle' && !(await clean()), 'or if you go off in the car', await clean());
+  await get("g.skipTo('gravity')");
+  check(await get('g.home && g.launchT < 0 && g.docked && g.hall.visible'), 'and skipping to a job brings you home');
   await get("g.skipTo('launch'); g.shift.world.name = 'Nearly'");
   await start('chord');
   await get('g.away()');
@@ -936,7 +946,7 @@ async function later() {
     const at = (q, d) => { for (let a = 0; a < 24; a++) { const x = q.x + Math.sin(a * 0.2618) * d, z = q.z + Math.cos(a * 0.2618) * d; if (g.top.free(x, z)) return [x, z]; } return [0, 0]; };
     const V = (p, up) => ({ x: p.x, y: l.y(p.x, p.z) + up, z: p.z }), st = l.pieces.find((p) => p.id === 'stone3');
     see('lever', l.handAt.x - 1.5, l.handAt.z + 1, l.handAt); see('stone', ...at(st, 3), V(st, 1)); see('museum', l.museum.x - 14, l.museum.z - 6, V(l.museum, 3)); return out; })()`);
-  check(looks.lever === 'aftercare' && looks.stone === 'stones' && ['museum', 'roofs', 'folk'].includes(looks.museum), 'the Companion knows what they are', JSON.stringify(looks));
+  check(looks.lever === 'aftercare' && looks.stone === 'stones' && ['museum_you', 'roofs', 'folk'].includes(looks.museum), 'the Companion knows what they are', JSON.stringify(looks));
   // The form.
   const at = await get(`(() => { const l = ${T}, d = l.at(l.desk, 0, 0, 2.0), p = l.at(l.desk, 0, 1.0, 0); g.x = d.x; g.z = d.z; L.step(0.4, 0.1); return G.face(p); })()`);
   check(at === 'Sign the form', 'there’s a form', at);

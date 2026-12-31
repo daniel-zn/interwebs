@@ -122,3 +122,17 @@ test('anything else in a link is turned away', () => {
     assert.ok(b && b.heights < 3 && b.dye < 3 && b.moon < 5 && b.sown[0].shell < 3 && b.hand[0].kind <= 3 && b.hand[0].r <= 7e5 && b.name === 'bx', JSON.stringify(b?.name));
   }
 });
+
+/** Rocks still in the air count, so a world can't be sent off with more marks than fit in a link. */
+test('rocks on their way down take up room too', () => {
+  const hand = new Hand(world()), rock = TOOLS.findIndex((t) => t.kind === ROCK), at = site.at(1e6, 5e5);
+  while (hand.count < MARKS - 1) hand.strokes.push({ kind: PULL, r: 1e5, to: 0, pts: [at, at], am: [1] });
+  hand.tool = rock;
+  for (let i = 0; i < 4; i++) {
+    hand.update(0.01, at, true, 1e6);
+    hand.update(0.01, at, false, 1e6);
+  }
+  assert.equal(hand.falling.length, 1, 'only one fits');
+  for (let i = 0; i < 100; i++) hand.update(0.05, at, false, 1e6);
+  assert.equal(hand.count, MARKS);
+});

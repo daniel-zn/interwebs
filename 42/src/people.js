@@ -142,7 +142,7 @@ class Limb {
 }
 
 // The parts of a face that belong to how somebody feels. The others belong to what they're saying.
-const FEATURES = ['smileL', 'smileR', 'frownL', 'frownR', 'upL', 'upR', 'downL', 'downR', 'inL', 'inR', 'slitL', 'slitR', 'grin', 'press', 'part'];
+const FEATURES = ['smileL', 'smileR', 'frownL', 'frownR', 'upL', 'upR', 'downL', 'downR', 'inL', 'inR', 'slitL', 'slitR', 'grin', 'press', 'part', 'round', 'open'];
 // Things that cross people's minds, as seen from outside.
 const THOUGHTS = {
   ah: { upL: 0.30, upR: 0.22 }, hm: { press: 0.45, downL: 0.18, slitL: 0.15 }, wry: { smileL: 0.32, upR: 0.18 }, quite: { smileR: 0.30, smileL: 0.22, slitL: 0.15, slitR: 0.15 },
@@ -402,6 +402,7 @@ export class Person {
     this.g.rotation.set(0, yaw, 0);
     this.last.copy(this.g.position);
     this.pace = 0;
+    this.turning = false;
     return this;
   }
 
@@ -430,16 +431,17 @@ export class Person {
     want = wrap(want);
     if (this.free) want = -want;
     if (this.turns !== false && !this.free && Math.abs(want) > 0.8 && (d < 5 || this.gaze)) this.turning = true;
+    if (this.turns === false || this.free) this.turning = false;
     if (this.turning) {
       this.yaw += clamp(want, -1, 1) * Math.min(1, dt * 2.6);
-      if (Math.abs(want) < 0.12 || this.turns === false) this.turning = false;
+      if (Math.abs(want) < 0.12) this.turning = false;
     }
     this.g.rotation.y = this.yaw;
     if (!this.free) this.g.rotation.z = 0;
     if (!this.bones) return;
     // Nobody's looking, so there's no need to go on being a person every single frame.
     this.skip += dt;
-    if (this.skip < (this.t - this.seen > 0.4 ? 0.25 : d > 60 ? 0.09 : d > 16 ? 0.045 : 0)) return;
+    if (this.skip <= 0 || this.skip < (this.t - this.seen > 0.4 ? 0.25 : d > 60 ? 0.09 : d > 16 ? 0.045 : 0)) return;
     if (this.close !== d < 11) {
       this.close = d < 11;
       for (const m of this.small) m.visible = this.close;
@@ -617,7 +619,7 @@ export class Person {
           if (r() < 0.6) this.eye.blink = 0;
         }
       }
-    } else if (this.script) {
+    } else if (this.script && (this.script.t > 0 || !this.scripted)) { // one that's been given and not begun can wait
       this.script = null;
       this.scripted = false;
       S.turnTo = S.tiltTo = S.pitchTo = 0;
@@ -900,7 +902,7 @@ export class Person {
         open += (( sort === 'offer' ? 0.55 : 0.35) - open) * k;
         flap = k * (0.10 * Math.sin(t * 2.3 + i) - beat * 0.15);
       }
-      if (i && doff > 0) {
+      if (i && this.hasHat && W.hold !== 'R' && this.hatUp > 0.002) {
         const a = smooth(0, 0.45, this.hatUp);
         v3.copy(grip).addScaledVector(lift, 1);
         // The hand holds it by the brim, so the wrist is a bit further out.

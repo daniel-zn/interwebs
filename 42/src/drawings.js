@@ -49,7 +49,7 @@ export const DRAW = {
   // ---------------------------------------------------------------- the book itself
   book(p, s) {
     const o = s.k(0, 1.4), n = 9;
-    p.at(0, 20 - 40 * s.k(1), () => {
+    if (s.k(3, 0.3) < 1) p.at(0, 20 - 40 * s.k(1), () => {
       for (let i = 0; i < n; i++) {
         const a = mix(0, (i / (n - 1) - 0.5) * 2.5 + sin(s.t + i) * 0.03, o);
         p.line([[0, 110], [sin(a) * 230, 110 - cos(a) * 230]], { ink: i % 2 ? 'a' : 'c', w: 4 });
@@ -75,7 +75,7 @@ export const DRAW = {
     thing(2e9, (q) => { p.globe(0, q * 0.5 - 0.02 * q, q / 2, { ink: 'd', t: s.t * 0.3, full: 0.10, w: 5 }); for (const [a2, b2] of some(26, 4)) { const t = -PI / 2 + (a2 - 0.5) * 1.2; p.line([[cos(t) * q * 0.5, q * 0.48 + sin(t) * q * 0.5], [cos(t) * q * (0.503 + b2 * 0.006), q * 0.48 + sin(t) * q * (0.503 + b2 * 0.006)]], { ink: 't', w: 3 }); } }, 30, 5200);
     thing(4e17, (q) => { p.dot(-q * 0.42, q * 0.1, max(5, 16), 'r').ring(-q * 0.42, q * 0.1, 30, { ink: 'd', w: 2 }).dot(-q * 0.42 + cos(s.t) * 30, q * 0.1 + sin(s.t) * 30, 5, 'c').text('ITS SUN', -q * 0.42, q * 0.1 + 56, { px: 24 }); p.dot(q * 0.40, -q * 0.12, 18, 'a').text('THE NEXT ONE', q * 0.40, -q * 0.12 + 44, { px: 24 }); const u = (s.t * 0.02) % 1; p.line([[-q * 0.36, q * 0.08], [q * 0.35, -q * 0.105]], { ink: 'd', w: 2 }); p.at(mix(-q * 0.36, q * 0.35, 0.35 + u * 0.3), mix(q * 0.08, -q * 0.105, 0.35 + u * 0.3) - 14, () => p.box(-24, -12, 48, 22, { ink: 'c', w: 3, full: 0.2 }).dot(-14, 12, 5).dot(14, 12, 5).text('9', 0, 0, { px: 18 })); }, 200, 1500);
     if (half > 1e19) p.dim(ease((Math.log10(half) - 20) / 6), () => { const r = some(260, 11); r.forEach(([a2, b2, c], i) => { const q = Math.sqrt(a2) * 210, t = b2 * TAU + s.t * 0.02, x = cos(t) * q * 2.0, y = sin(t) * q; p.dot(x, y, 1.2 + c * 2.6, i % 7 ? 'a' : 't', 0.3 + c * 0.7); if (i < 26) p.curve((u) => [x + cos(u * 7 + i) * u * 14, y + sin(u * 7 + i) * u * 8], { ink: 'c', w: 1.6, n: 14 }); }); p.ring(0, 0, 440, { ry: 210, ink: 'd', w: 3 }); });
-    const U = half < 10 ? '' : half < 1e3 ? 'METRES' : 'KILOMETRES';
+    const U = half < 1e3 ? 'METRES' : 'KILOMETRES';
     if (n && n < 7) p.text(n >= 5 ? (n === 6 ? 'EVERYTHING' : 'A LONG WAY') : `${Math.round((half < 1e3 ? half * 2 : half / 500)).toLocaleString('en-GB')} ${U}`, 0, 196, { px: 26, ink: 'd' });
     if (s.step === 7) p.dim(s.k(7, 1, 4.4), () => p.text('FRIDAY', 0, -150, { px: 44, ink: 'r' }));
   },
@@ -329,7 +329,7 @@ export const DRAW = {
   drop(p, s) {
     p.line([[-460, -90], [-120, -90]], { w: 9, k: s.k(0) }).line([[-120, -90], [-120, -170], [-460, -170]], { w: 5, k: s.k(0) }); p.man(-190, -94, 120, { arm: s.step ? 0.7 : 0.1, k: s.k(0) });
     if (s.step < 1) for (let i = 0; i < 3; i++) p.ring(-150 + i * 22, -210 - i * 0, 5 + i * 3, { ink: 'd', w: 3, k: s.k(0, 0.3, 1 + i * 0.3) });
-    const T = 8.3, f = s.step >= 2 ? (s.u(2) * 1.1) % (T + 1.4) : s.step === 1 ? 0 : -1; if (f >= 0) { const u = clamp(f / T), y = -100 + u * u * 270; p.at(-70, y, () => p.ring(0, 0, 22 * (1 - u * 0.55), { from: PI, turn: PI, ink: 'c' }).line([[-22 * (1 - u * 0.55), 0], [22 * (1 - u * 0.55), 0]], { ink: 'c' }), 1, s.t); p.text(`${floor(f / T * 8.2)}:${String(floor((f / T * 8.2 * 60) % 60)).padStart(2, '0')}`, 220, -30, { px: 110, ink: 'a' }).text('MINUTES', 220, 50, { px: 28 }); if (u >= 1) p.text('SORRY', -70, 130, { px: 32, ink: 'r' }); }
+    const T = 8.3, f = s.step >= 2 ? (s.u(2) * 1.1) % (T + 1.4) : s.step === 1 ? 0 : -1; if (f >= 0) { const u = clamp(f / T), y = -100 + u * u * 270; p.at(-70, y, () => p.ring(0, 0, 22 * (1 - u * 0.55), { from: PI, turn: PI, ink: 'c' }).line([[-22 * (1 - u * 0.55), 0], [22 * (1 - u * 0.55), 0]], { ink: 'c' }), 1, s.t); p.text(`${floor(u * 8.2)}:${String(floor((u * 8.2 * 60) % 60)).padStart(2, '0')}`, 220, -30, { px: 110, ink: 'a' }).text('MINUTES', 220, 50, { px: 28 }); if (u >= 1) p.text('SORRY', -70, 130, { px: 32, ink: 'r' }); }
     p.globe(-70, 640, 460, { t: s.t, k: s.k(0) });
   },
   line(p, s) {

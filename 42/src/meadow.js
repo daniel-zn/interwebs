@@ -362,8 +362,8 @@ export class Meadow {
   /** The ones that are only pictures. */
   distant() {
     const set = (wide, cell, from, to) => {
-      const n = Math.round(wide * 2 / cell), cells = [];
-      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) cells.push(i - n / 2, j - n / 2);
+      const half = Math.round(wide / cell), n = half * 2, cells = []; // whole squares, or the pictures and the trees disagree
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) cells.push(i - half, j - half);
       const g = new T.InstancedBufferGeometry();
       g.setIndex([0, 1, 3, 0, 3, 2]);
       g.setAttribute('position', new T.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 1, 0], 3));
@@ -449,6 +449,7 @@ export class Meadow {
 
   /** Anything solid within reach of a place in chart metres. */
   hits(x, y, r = 0.35) {
+    if (this.chart !== this.planet.chart) return false; // those were somewhere else's
     const i = Math.floor(x / CELL), j = Math.floor(y / CELL);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
       const t = this.kept.get(`${i + a},${j + b}`);
@@ -476,7 +477,8 @@ export class Meadow {
     u.uMist.value.copy(sun.mist);
     u.uChartAt.value.set(x, y);
     this.lawn.visible = this.clumps.visible = above < 40;
-    const K = this.clumps.userData.l;
+    // Some of the clumps go round in 0.36 of the rest's time, and nine of one is twenty-five of the other.
+    const K = this.clumps.userData.l * 9;
     this.clumps.material.uniforms.uSeedAt.value.set(((x % K) + K) % K, ((y % K) + K) % K);
     const fx = dot(forward, P.chart.e), fy = dot(forward, P.chart.n), fl = Math.hypot(fx, fy) || 1;
     u.uAhead.value.set(fx / fl * L * 0.3, fy / fl * L * 0.3);

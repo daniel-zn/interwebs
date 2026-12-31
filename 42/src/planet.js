@@ -98,7 +98,10 @@ vec3 groundAt(vec3 D) {
   if (near < 420.) up = mix(up, uSiteH * uRaise + siteAt(st), smoothstep(420., 90., near));
   return vec3(h.x, watered(h.y, near), up);
 }
-vec2 slopeAt(vec3 D) { int k = int(uRange.x); vec2 q = inLevel(k, D); if (max(abs(q.x), abs(q.y)) > halfOf(k) * .9) { k++; q = inLevel(k, D); } return texture(uMap, tileUv(k, q)).xy * uRaise; }
+vec2 slopeAt(vec3 D) {
+  int k = int(uRange.x); vec2 q = inLevel(k, D);
+  for (int i = 0; i < 6; i++) { if (max(abs(q.x), abs(q.y)) < halfOf(k) * .9 || k >= int(uRange.y)) break; k++; q = inLevel(k, D); }
+  return texture(uMap, tileUv(k, q)).xy * uRaise; }
 `;
 
 /** What's been sown and has taken: its colour, how thick it is, and which shell it came out of. */
@@ -290,7 +293,8 @@ void main() {
 
   // --- the plates, bolted on over the works
   float front = 9., a = 0.;
-  if (uRock < 1.) { a = acos(clamp(dot(d, uFrom), -1., 1.)); front = uRock * uRock * 3.7 - a + (g3.r - .5) * .05 + (wet - .5) * .05; }
+  if (uRock <= 0.) front = -1.;
+  else if (uRock < 1.) { a = acos(clamp(dot(d, uFrom), -1., 1.)); front = uRock * uRock * 3.7 - a + ((g3.r - .5) * .05 + (wet - .5) * .05) * smoothstep(0., .05, uRock); }
   float home_ = 0., rock = smoothstep(0., .02, front); vec3 base = vec3(0.), glow = vec3(0.), nrm = d; float rgh = .92, met = 0.;
   if (rock < 1.) {
     vec2 big = plates(d * 4.6 + uSeedO), mid = plates(d * 31. + uSeedO.yzx);
@@ -425,7 +429,7 @@ void main() {
   // Towns, and the roads between them. You can't see who's in, only that somebody is.
   float dark_ = smoothstep(.04, -.10, mk) * uFolk.x;
   if (dark_ > 0. && rock > 0.) {
-    float land_ = smoothstep(.5, 6., up - S), live = home_ > 0. || uFolk.z > 0. ? home_ : 0.; vec3 wob = d + (g3.rgb - .5) * .012; float near2 = smoothstep(330., 700., length(st));
+    float land_ = smoothstep(.5, 6., up - S), live = home_ > 0. || uFolk.z > 0. ? home_ : 0.; vec3 wob = own + (g3.rgb - .5) * .012; float near2 = smoothstep(330., 700., length(st));
     vec2 net = plates(wob * 17. + 3.1), small2 = foot < 9e3 ? plates(wob * 88. + 1.7) : vec2(1.);
     float road2 = exp(-net.x * 85.) + .55 * exp(-small2.x * 60.) * smoothstep(9e3, 3e3, foot), town2 = smoothstep(.50, .80, g3.b * .55 + g3.r * .45 + .22 * exp(-max(up - S, 0.) / 70.)), busy2 = land_ * live * (.05 + town2 * town2 * 1.25 + road2 * .55) * uFolk.x;
     vec2 lp = vChart; float l1 = lamps(lp, 21e3, .62 * busy2, foot) * 1.6 + lamps(lp + 7e3, 7600., .62 * busy2, foot) * 1.2 + lamps(lp, 2300., .55 * busy2, foot) + lamps(lp + 90., 610., .5 * busy2, foot) * .8 + (foot < 30. ? lamps(lp, 140., .24 * busy2, foot) * .7 : 0.);
@@ -555,7 +559,7 @@ ${LIE}
         if (edge > 0. && uK < int(uRange.y)) h = mix(h, rawAt(uK + 1, inLevel(uK + 1, D)), edge);
         float up = h.x * uRaise; vec2 st = inSite(D); float near = length(st);
         if (near < 420.) up = mix(up, uSiteH * uRaise + siteAt(st), smoothstep(420., 90., near));
-        vH = vec3(h.x, h.y, up);
+        vH = vec3(h.x, watered(h.y, near), up);
         float lift = max(up, uWet > 0. ? uSea * uRaise : -1e6);
         // A little lower where a finer map lies over it.
         vD = D; vec3 d = uUp + D; vV = D * ${RAD.toFixed(1)} + d * lift - uUp * uAlt * 1000.;

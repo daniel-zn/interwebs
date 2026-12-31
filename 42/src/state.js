@@ -57,7 +57,8 @@ export function suggestName(rnd = Math.random) {
 /** What the whole planet does about six shots: the landing place, and then everywhere else, given time. */
 export function settle(sown) {
   const n = SHELLS.map((_, k) => sown.filter((q) => q.shell === k).length), main = n.indexOf(Math.max(...n));
-  return [{ dir: DOWN, shell: main, r: 0.20 }, { dir: [-0.3, -0.35, -0.9], shell: (main + (n.filter(Boolean).length > 1 ? 1 : 0)) % 3, r: 1.7 }];
+  const other = n.map((c, k) => (k === main ? 0 : c)), next = Math.max(...other) ? other.indexOf(Math.max(...other)) : main;
+  return [{ dir: DOWN, shell: main, r: 0.20 }, { dir: [-0.3, -0.35, -0.9], shell: next, r: 1.7 }];
 }
 
 export const cleanName = (s) => String(s ?? '').replace(/[^\p{L}\p{N} '’.,!?&-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 24);

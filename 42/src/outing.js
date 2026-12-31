@@ -47,7 +47,7 @@ export class Outing {
     g.top.build(world);
     for (const q of SNAGS) g.top.take(q);
     g.reframe(g.site);
-    g.car.put(g.site.out(new T.Vector3(LANDING.x, topY(LANDING.x, LANDING.z) + FLOOR, LANDING.z)));
+    g.car.put(g.site.out(new T.Vector3(LANDING.x, topY(LANDING.x, LANDING.z) + FLOOR, LANDING.z)), g.land);
     g.docked = false;
     g.beenThere = true;
     g.trips = 6;
@@ -68,6 +68,7 @@ export class Outing {
     this.said = new Set();
     this.age = 0;
     this.help = '';
+    this.hurry = 0;
     g.fresh = true;
     g.see(0);
     g.look(99);

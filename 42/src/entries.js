@@ -324,7 +324,7 @@ export const ENTRIES = {
     'And then this is all it does.',
     'You’ll notice nobody ever asks for their money back.',
   ] },
-  sky: { name: 'Blue', art: 'sky', see: ['air', 'stars'], say: [
+  sky: { name: 'Blue', art: 'sky', see: ['air', 'stars', 'birds'], say: [
     'Blue was left over.',
     'There was a great deal of it, so they put it on top, where it’d be out of the way.',
   ] },
@@ -360,7 +360,7 @@ export const ENTRIES = {
     'They’re not supposed to follow people. This one hasn’t got to that page.',
     (g) => (done(g, 'launch') || g.out?.on ? 'Under “Owner”, this edition says: “It’s the other way round.”' : 'Under “Owner”, there’s only a damp patch.'),
   ] },
-  beast: { name: (g) => (g.shift.world.name ? `Animals of ${g.shift.world.name}` : 'The one you made'), art: 'animal', see: ['moving', 'people'], say: [
+  beast: { name: (g) => (g.shift.world.name ? `Animals of ${g.shift.world.name}` : 'The one you made'), art: 'animal', see: ['moving', 'people', 'birds'], say: [
     (g) => {
       const a = animal(g);
       return `This one’s new. It’s about the size of ${['a hare', 'a sheep', 'a horse', 'an elephant'][a.size ?? 1]}, in ${COAT[a.coat ?? 0]}, with ${MARK[a.mark ?? 0]}. The Companion’s putting it down as “you’ll see”.`;
@@ -484,17 +484,17 @@ export const ENTRIES = {
     'The sun comes up through the gap. You could also tell it was morning by its being light.',
     'One of them’s always out of line. Whole careers have gone into finding out why. It was late, and they were tired.',
   ] },
-  roofs: { name: 'Roofs', art: 'roofs', see: ['folk', 'soup', 'museum'], say: [
+  roofs: { name: 'Roofs', art: 'roofs', see: ['folk', 'soup', 'museum_you'], say: [
     'The roof’s the second thing anybody invents. The first is saying that it looks like rain.',
     'Two roofs is a village. Three, and somebody’s moving away because it isn’t what it was.',
     'The doors fit whoever lives there. If you’ve hit your head on one, it wasn’t meant for you.',
   ] },
-  museum: { name: 'The Museum of You', art: 'museum', see: ['folk', 'inspectors', 'town'], say: [
+  museum_you: { name: 'The Museum of You', art: 'museum', see: ['folk', 'inspectors', 'town'], say: [
     'It’s open every day but this one.',
     'There are eleven rooms. Ten of them are about your hat, and there’s some doubt about the hat.',
     'The last room’s got nothing in it but a chair. It’s in case you come back. Somebody dusts it.',
   ] },
-  town: { name: 'The rest of town', art: 'town', see: ['folk', 'queues', 'museum'], say: [
+  town: { name: 'The rest of town', art: 'town', see: ['folk', 'queues', 'museum_you'], say: [
     'A building gets taller whenever one person’s got a view and somebody else would like it.',
     'Every lit window’s somebody who said that they’d have an early night.',
   ] },
@@ -506,7 +506,7 @@ export const ENTRIES = {
 };
 
 /** The ones that don't mean anything until it's late enough: the age each belongs to. */
-export const LATER = { folk: 1, stones: 1, roofs: 2, museum: 3, town: 3, slipone: 4 };
+export const LATER = { folk: 1, stones: 1, roofs: 2, museum_you: 3, town: 3, slipone: 4 };
 
 /** The ones that aren't about anything you can point at. */
 export const ASIDES = Object.keys(ENTRIES).filter((k) => ENTRIES[k].more);

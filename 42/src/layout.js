@@ -60,6 +60,11 @@ export const into = (th, x, z) => {
 };
 
 const BODY = 0.42; // how wide you are
+/** Whether a spot's under one of the things standing about: a round one, or a box that's been turned. */
+const inside = (t, x, z) => {
+  const dx = x - t.x, dz = z - t.z;
+  return t.r !== undefined ? dx * dx + dz * dz < t.r * t.r : Math.abs(t.c * dx - t.s * dz) < t.hw && Math.abs(t.s * dx + t.c * dz) < t.hd;
+};
 
 /** The walkable ground of the gallery, and the things standing on it. */
 export class Ground {
@@ -100,14 +105,12 @@ export class Ground {
     return t;
   }
 
-  free(x, z) {
+  /** Whether there's room to stand. `never` is anything that doesn't count. */
+  free(x, z, never = null) {
     if (!this.areas.some((a) => a(x, z))) return false;
     for (const t of this.things) {
-      if (t.on && !t.on()) continue;
-      const dx = x - t.x, dz = z - t.z;
-      if (t.r !== undefined) {
-        if (dx * dx + dz * dz < t.r * t.r) return false;
-      } else if (Math.abs(t.c * dx - t.s * dz) < t.hw && Math.abs(t.s * dx + t.c * dz) < t.hd) return false;
+      if ((t.on && !t.on()) || never?.has(t)) continue;
+      if (inside(t, x, z)) return false;
     }
     return true;
   }
@@ -115,6 +118,9 @@ export class Ground {
   /** Try to go from (x, z) by (dx, dz); slide along whatever is in the way. */
   move(x, z, dx, dz) {
     if (this.free(x + dx, z + dz)) return [x + dx, z + dz];
+    // If something's come down on top of you, you're allowed out from under it.
+    const on = this.free(x, z) ? null : new Set(this.things.filter((t) => inside(t, x, z)));
+    if (on && this.free(x + dx, z + dz, on)) return [x + dx, z + dz];
     const d = Math.hypot(dx, dz);
     if (d < 1e-6) return [x, z];
     // Fan out from the wanted direction and take the first that is open, going slower the more it turns.
@@ -123,7 +129,7 @@ export class Ground {
       for (const s of [1, -1]) {
         const b = a + s * k * 0.19, m = d * Math.cos(k * 0.19);
         const nx = x + Math.cos(b) * m, nz = z + Math.sin(b) * m;
-        if (this.free(nx, nz)) return [nx, nz];
+        if (this.free(nx, nz, on)) return [nx, nz];
       }
     }
     return [x, z];

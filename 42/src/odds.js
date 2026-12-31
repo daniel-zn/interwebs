@@ -634,6 +634,10 @@ export class Odds {
   to(stage) {
     this.stage = stage;
     this.t = 0;
+    if (stage !== 'back') return;
+    Object.assign(this.m, { want: -1.1, lamp: [0, 0], wantGlow: 0.7 });
+    this.m.flaps.show(['AS YOU WERE', '']);
+    this.sound.wheeze?.(this.now.back ?? RUN.back, true);
   }
 
   /** A list of notes, as [beat, [midi], loudness], played as the time goes by, so that they stop when it does. */
@@ -677,6 +681,7 @@ export class Odds {
   quit() {
     const m = this.m;
     if (this.now) this.now.end();
+    if (this.stage === 'hold') this.sound.level(this.sound.hum, 0.16, 0.6);
     this.now = null;
     this.haste = 1;
     this.stage = 'idle';
@@ -707,8 +712,8 @@ export class Odds {
     const { t } = this;
     if (!this.wanted && !['back', 'stamp'].includes(this.stage)) {
       // Gone off and left it. It tidies up after itself, quicker than it would have.
-      if (this.stage === 'on') this.to('back');
-      else return this.quit();
+      if (this.stage !== 'on') return this.quit();
+      return this.to('back');
     }
     if (!G.home && this.stage === 'back') return this.quit();
     if (this.stage === 'wind') {
@@ -748,11 +753,6 @@ export class Odds {
       if (t > now.secs) this.to('back');
     } else if (this.stage === 'back') {
       const { now } = this, long = now.back ?? RUN.back;
-      if (t <= dt * 1.5) {
-        Object.assign(m, { want: -1.1, lamp: [0, 0], wantGlow: 0.7 });
-        m.flaps.show(['AS YOU WERE', '']);
-        S.wheeze?.(long, true);
-      }
       this.age = (this.age ?? 0) + dt;
       now.each(dt, now.secs + t, 1 - smooth(0, long, t), t);
       if (t < long) return;
@@ -767,7 +767,7 @@ export class Odds {
       this.rest = 9;
       this.ticket = this.what.ticket;
     } else if (this.stage === 'stamp') {
-      m.ticket = Math.min(1, t / 0.7);
+      if (this.ticket) m.ticket = Math.min(1, t / 0.7);
       if (t < 1.1) return;
       this.stage = 'idle';
       this.fit();

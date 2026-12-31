@@ -79,3 +79,15 @@ test('the landing place is walkable, all the way to the hill, but not into the t
 test('its edges die away, so that it joins on to the rest of the world', () => {
   for (let a = 0; a < 6.28; a += 0.3) assert.ok(Math.abs(bumps(Math.cos(a) * 95, Math.sin(a) * 95)) < 2.5, `the join at ${a.toFixed(1)}`);
 });
+
+/** Something that lands where you're standing lets you walk off it, but not back on. */
+test('you can get out from under a thing that’s come down on you', () => {
+  const g = new Ground(), [x, z] = out(0, 0, -7);
+  assert.ok(g.free(x, z), 'an empty bit of deck');
+  g.things.push({ x, z, r: 1 });
+  let at = [x + 0.1, z];
+  for (let i = 0; i < 40; i++) at = g.move(...at, 0.1, 0);
+  assert.ok(Math.hypot(at[0] - x, at[1] - z) > 1, 'walked clear of it');
+  for (let i = 0; i < 40; i++) at = g.move(...at, -0.1, 0);
+  assert.ok(Math.hypot(at[0] - x, at[1] - z) >= 1, 'and it’s solid from outside');
+});

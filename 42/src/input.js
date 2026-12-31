@@ -83,7 +83,10 @@ export class Input {
       this.holding = true;
       this.onAction('use', e);
     });
-    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(type, () => (this.holding = false));
+    // Letting go counts wherever it happens: the button may have been put away under your thumb.
+    const letGo = () => (this.holding = false);
+    button.addEventListener('pointerleave', letGo);
+    for (const type of ['pointerup', 'pointercancel']) addEventListener(type, letGo);
     for (const type of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
   }
 
@@ -93,7 +96,7 @@ export class Input {
 
   clear() {
     this.keys.clear();
-    this.mouse = this.dragging = this.holding = false;
+    this.mouse = this.dragging = this.holding = this.hurrying = false;
     this.stick = this.view = null;
     this.lookX = this.lookY = 0;
   }

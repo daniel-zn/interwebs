@@ -10,7 +10,7 @@ export const C = {
   rubber: 0x1f2022, blue: 0x35596c, lamp: 0xffc98c, cold: 0xd3e6f5, green: 0x5a8a5c, paper: 0xe4dcc8, rust: 0x6b4029,
 };
 
-/** Where every lit bulb has been put, in case anybody ever wants them all at once. */
+/** Where every lamp on the gallery has its bulb (`socket` says it's one of those), in case anybody ever wants them all at once. */
 export const bulbs = [];
 
 const cache = new Map();
@@ -167,7 +167,7 @@ export class Kit {
 
   ball(r, x, y, z, color, o = {}) {
     const seg = o.seg ?? 18, s = o.s ?? [1, 1, 1];
-    if (o.glow > 4) bulbs.push(new T.Vector3(x, y, z).applyMatrix4(this.top));
+    if (o.socket) bulbs.push(new T.Vector3(x, y, z).applyMatrix4(this.top));
     return this.add(once(`ball${seg}`, () => new T.SphereGeometry(1, seg, Math.ceil(seg * 0.65))), x, y, z, color, { ...o, s: [r * s[0], r * s[1], r * s[2]] });
   }
 

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EARLY, LATE, NOTES, SIGNS, SNAG_NOTES, STAFF, TALK, TANNOY } from '../src/script.js';
-import { CURIOS, DYES, HEIGHTS, JOBS, MOONS, SHELLS, SHOTS, SNAGS, Shift, cleanName, suggestName } from '../src/state.js';
+import { CURIOS, DYES, HEIGHTS, JOBS, MOONS, SHELLS, SHOTS, SNAGS, Shift, cleanName, settle, suggestName } from '../src/state.js';
 import { PLACES } from '../src/layout.js';
 
 /** Each job can be stamped only when its turn comes, and only once. */
@@ -95,4 +95,12 @@ test('everything that needs words has some', () => {
   for (const c of CURIOS) assert.ok(NOTES[c] || TALK[{ buns: 'siskin', accounts: 'dotterel' }[c]], `something to say about ${c}`);
   for (const s of SNAGS) assert.ok(SNAG_NOTES[s], s);
   for (const x of [...HEIGHTS, ...DYES, ...SHELLS, ...MOONS]) assert.ok(x.name && x.note, x.id);
+});
+
+/** What spreads over the rest of the world is something that was sown, whichever two shells were used. */
+test('nothing grows that nobody planted', () => {
+  for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {
+    const got = settle([a, a, a, a, b, b].map((shell) => ({ shell }))).map((q) => q.shell);
+    assert.deepEqual(got, [a, b], `${a} and ${b}`);
+  }
 });

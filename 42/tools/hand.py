@@ -199,5 +199,6 @@ C = P.srgb(np.clip(C, 0, 1))
 C = np.clip(C + (C - P.blur(C, 2.0)) * 0.7, 0, 1)
 print('picture', C.shape, P.webp(C, os.path.join(a.out, 'hand-c.webp'), 80))
 land.OUT = a.out
-land.bind({'hand': dict(p=V[src], n=n[src], u=uv2, i=tri)}, 'hand.bin')
+# From the top down, like the other shapes: scans.js turns them over with the pictures.
+land.bind({'hand': dict(p=V[src], n=n[src], u=np.column_stack([uv2[:, 0], 1 - uv2[:, 1]]), i=tri)}, 'hand.bin')
 print('points', len(src), 'triangles', len(tri), 'wrist', wj.round(3), V.min(0).round(3), V.max(0).round(3))

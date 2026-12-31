@@ -202,9 +202,9 @@ export class Extras {
     this.scene.remove(this.root);
     this.root.traverse((m) => {
       if (!m.isMesh) return;
-      // The bodies are kept for next time, and so are the teeth, which are everybody's.
+      // The bodies are kept for next time, and so are the teeth and the shadows, which are everybody's.
       if (m.isSkinnedMesh) m.skeleton.dispose();
-      else m.geometry.dispose();
+      else if (m.geometry !== Person.disc) m.geometry.dispose();
       if (m.isSkinnedMesh && !/teeth|tongue/.test(m.name)) m.material.dispose();
     });
     const i = this.ground.things.indexOf(this.seat);
@@ -335,7 +335,7 @@ export class Extras {
     this.pick(L);
     L.r = L.lane;
     L.state = 'go';
-    L.k = 0;
+    L.k = L.abreast = 0;
     L.v = L.pace;
     L.next = L.kind === 'lean' ? 1 + r() * 5 : 10 + r() * 40;
     for (let i = 0; i < 60 && !this.roomy(L.s, L.r, L.wide); i++) L.s += L.dir * 0.5;

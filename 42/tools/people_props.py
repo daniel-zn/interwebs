@@ -260,7 +260,7 @@ def bucket_hat(H, c=0x8b8a5c, band=None):
     s.grid(B + ring[..., None] * [0, 1, 0], c, 'canvas', rep=(18, 3), wrap=True, flip=True, gloss=0.05)
     s.grid(B - [0, 0.002, 0], np.array(rgb(c)) * 0.75, 'canvas', rep=(18, 3), wrap=True, gloss=0.05)
     s.tube(B[-1] - [0, 0.001, 0], 0.0018, np.array(rgb(c)) * 0.9, 6, closed=True, stuff='canvas', gloss=0.05)
-    s.grid(H.shell([(1.0, 0.0045, 0.002), (0.995, 0.0045, 0.014)], n), np.array(rgb(c)) * 0.6, 'canvas', rep=(18, 0.8), wrap=True, gloss=0.05)
+    s.grid(H.shell([(1.0, 0.0045, 0.002), (0.995, 0.0045, 0.014)], n), band if band is not None else np.array(rgb(c)) * 0.6, 'canvas', rep=(18, 0.8), wrap=True, gloss=0.05)
     return s
 
 
@@ -642,10 +642,11 @@ def apron(cloud, back, neck, waist, low, top, c=0x5e3a20):
         s.tube(knot + np.stack([sg * np.linspace(0, 0.030, 6), -np.linspace(0, 0.115, 6), -0.004 - 0.004 * np.sin(np.linspace(0, 3, 6))], 1), 0.0034, rgb(c) * 1.1, 6, stuff='leather', gloss=0.35)
     path = neck(P[0, 1], P[0, -2])
     s.tube(path, 0.0052, rgb(c) * 1.1, 7, stuff='leather', gloss=0.35)
-    for q in (P[1, 1], P[1, -2]):
-        n_ = N[1, 1] if q is P[1, 1] else N[1, -2]
-        Zn = np.stack([np.cross(n_, [0, 1, 0]), n_, np.array([0, 1.0, 0])], 1)
-        s.lathe([(0.0, 0.004), (0.006, 0.0034), (0.0075, 0.0)], q + N[1, 18] * 0.002, 0xb98a35, 12, Zn, metal=1.0, gloss=0.7)
+    for q, n_ in ((P[1, 1], N[1, 1]), (P[1, -2], N[1, -2])):
+        x_ = np.cross(n_, [0, 1, 0])
+        x_ = x_ / np.linalg.norm(x_)
+        Zn = np.stack([x_, n_, np.cross(x_, n_)], 1)
+        s.lathe([(0.0, 0.004), (0.006, 0.0034), (0.0075, 0.0)], q + n_ * 0.002, 0xb98a35, 12, Zn, metal=1.0, gloss=0.7)
     return s
 
 # ---------------------------------------------------------------- pictures

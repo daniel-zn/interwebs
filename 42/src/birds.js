@@ -243,8 +243,13 @@ export class Birds {
   clear() {
     this.slots.fill(null);
     this.known.clear();
-    this.fresh = true;
+    this.fresh = this.dirty = true;
     this.g.visible = false;
+    for (const m of this.meshes) {
+      m.geometry.instanceCount = 0;
+      m.visible = false;
+    }
+    Object.assign(this.stats, { flocks: 0, birds: 0, triangles: 0 });
   }
 
   dispose() {

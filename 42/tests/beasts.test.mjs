@@ -237,3 +237,14 @@ test('birds keep to their own country', () => {
   assert.ok(F.stats.flocks > 0 && F.stats.birds > 4 && F.stats.triangles < 45e3 && calls, JSON.stringify(F.stats));
   assert.ok(len(add(F.was, eye, -1)) === 0);
 });
+
+/** Asking for the animal that's already being made carries on making it; asking for none forgets it. */
+test('asking twice for the same animal doesn’t lose it', () => {
+  const h = new Herds({}, 'low'), r = anyBeast(() => 0.4);
+  h.set(r);
+  const making = h.making;
+  h.set({ ...r });
+  assert.ok(making && h.making === making, 'still being made');
+  h.set(null);
+  assert.ok(!h.making && !h.recipe && !h.p, 'gone');
+});

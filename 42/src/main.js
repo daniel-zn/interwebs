@@ -108,7 +108,9 @@ async function start() {
     } catch { /* drag to look instead */ }
   };
   const playing = () => ['shift', 'top', 'ride', 'down'].includes(game.phase);
+  const loading = () => document.body.classList.contains('loading');
   const begin = (there = false) => {
+    if (loading()) return;
     if (!game.begin(there === true)) return;
     $('title').classList.add('gone');
     document.body.classList.add('playing');
@@ -118,11 +120,12 @@ async function start() {
     lock();
   };
   const setPaused = (on, relock = true) => {
-    if (on === paused || (on && (!playing() || !$('naming').hidden))) return;
+    if (on === paused || !$('ending').hidden || (on && (!playing() || !$('naming').hidden))) return;
     paused = on;
     $('pause').hidden = !on;
     document.body.classList.toggle('playing', !on);
     input.clear();
+    $('sun').classList.remove('on');
     sound.hush(on);
     if (on) {
       game.companion.hush();
@@ -163,7 +166,7 @@ async function start() {
     if (kind === 'pad') {
       if (e === 9) setPaused(!paused);
       else if (game.phase === 'title') sent ? visit(sent) : begin();
-      else if (game.phase === 'end' && e === 0) $('visit').click();
+      else if (!$('ending').hidden) e === 0 && $('visit').click();
       else if (paused) setPaused(false);
       else if (e === 0 || e === 7) game.use();
       else if (e === 3 || e === 8) game.out.on ? game.later() : ui.toggleCard();
@@ -215,7 +218,7 @@ async function start() {
   });
   canvas.addEventListener('click', () => {
     if (game.phase === 'title') sent ? visit(sent) : begin();
-    else if (!paused && playing() && !input.locked && !input.touch) {
+    else if (!paused && playing() && !input.typing && !input.locked && !input.touch) {
       // No pointer lock here: a click that wasn't a drag is a hand.
       if (document.pointerLockElement === null && lockFailed && input.dragged < 6) game.use();
       lock();
@@ -246,6 +249,7 @@ async function start() {
   const again = () => {
     $('ending').hidden = true;
     paused = false;
+    sound.hush(false);
     document.body.classList.remove('abroad');
     history.replaceState(null, '', location.pathname + location.search);
     fresh();
@@ -264,6 +268,7 @@ async function start() {
   let sent = null;
   const linkTo = (code) => `${location.origin}${location.pathname}#w=${code}`;
   const visit = (code) => {
+    if (loading()) return;
     const w = unpack(code);
     if (!w || !game.visit(w)) return;
     $('title').classList.add('gone');
@@ -331,6 +336,7 @@ async function start() {
     $('menu').hidden = $('next').hidden = false;
     document.body.classList.add('playing');
     paused = false;
+    sound.hush(false);
     canvas.focus({ preventScroll: true });
     lock();
   });
@@ -378,7 +384,7 @@ async function start() {
 
   /** A portrait, taken from close by once it's outside, with the light coming from one side. */
   const shoot = () => {
-    const { planet, far, moon } = game, o = picture.mOut.uniforms, exposure = o.exposure.value;
+    const { planet, far, moon } = game, o = picture.mOut.uniforms, exposure = o.exposure.value, px = PX.value;
     const hidden = yard.group.children.filter((c) => c !== yard.dome && c !== moon).map((g) => [g, g.visible]), sun = LIGHT.uSunDir.value, home = yard.dome.position.clone();
     for (const [g] of hidden) g.visible = false;
     if (moon) moon.visible = true;
@@ -426,6 +432,7 @@ async function start() {
     far.camera.quaternion.copy(keep[0]);
     [far.camera.near, far.camera.far, far.camera.fov, far.camera.aspect] = keep.slice(1);
     o.exposure.value = exposure;
+    PX.value = px;
     game.launch(0);
     game.look(99);
   };

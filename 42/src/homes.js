@@ -34,7 +34,7 @@ function thatch(k, w, d, y, rise, over = 0.55) {
   for (const s of [1, -1]) {
     const g = new T.BoxGeometry(W, 0.34, long, 16, 2, 9), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), yy = p.getY(i), z = p.getZ(i), end = Math.abs(x) / (W / 2), low = z / (long / 2), up = yy > 0 ? 1 : 0;
+      const x = p.getX(i), yy = p.getY(i), z = p.getZ(i), end = Math.abs(x) / (W / 2), low = s * z / (long / 2), up = yy > 0 ? 1 : 0;
       p.setY(i, yy + (up ? 0.05 * Math.sin(x * 5.1 + z * 2) + 0.03 * Math.sin(x * 13 + z * 3.1) : 0) - (end > 0.93 && up ? 0.10 : 0) - (low > 0.9 && up ? 0.12 : 0));
       p.setZ(i, z + (low > 0.9 ? 0.05 * Math.sin(x * 9) + 0.03 * Math.sin(x * 23) : 0));
     }

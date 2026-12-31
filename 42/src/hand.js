@@ -45,8 +45,9 @@ export class Hand {
     return t.least * (t.most / t.least) ** this.wide * k;
   }
 
+  /** How many marks that comes to, with any rock that's still on its way down. */
   get count() {
-    return this.strokes.reduce((n, s) => n + Math.max(1, s.pts.length - 1), 0);
+    return this.strokes.reduce((n, s) => n + Math.max(1, s.pts.length - 1), 0) + this.falling.filter((f) => !f.stroke).length;
   }
 
   get full() {

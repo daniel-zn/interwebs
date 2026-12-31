@@ -98,10 +98,12 @@ function unpack(h, bytes) {
         o[q + 2] += z;
       }
     }
-    for (let i = 0; i < N; i++) {
-      const q = twin[i] * 3, l = i === twin[i] ? Math.hypot(o[q], o[q + 1], o[q + 2]) || 1 : 1;
-      for (let k = 0; k < 3; k++) o[i * 3 + k] = o[q + k] / l;
+    // The ones that count first, and then the ones that copy them, who may come earlier in the list.
+    for (let i = 0; i < N; i++) if (i === twin[i]) {
+      const q = i * 3, l = Math.hypot(o[q], o[q + 1], o[q + 2]) || 1;
+      for (let k = 0; k < 3; k++) o[q + k] /= l;
     }
+    for (let i = 0; i < N; i++) if (i !== twin[i]) for (let k = 0; k < 3; k++) o[i * 3 + k] = o[twin[i] * 3 + k];
     return o;
   };
   const still = smooth(P0), Ps = [], Ns = [];

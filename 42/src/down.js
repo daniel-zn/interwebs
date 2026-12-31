@@ -803,6 +803,9 @@ const LANDY = ROCKY.replace(/\}$/, `
   }
 }`);
 
+/** Whether you're properly in the lift, as opposed to on your way in. */
+const inCar = (x, z) => Math.abs(x) < 0.74 && z > -0.76 && z < 0.80;
+
 const RING = 1.58, SPACE = 8; // half the width of the hole, and how far apart the lamps are
 
 /** The hole itself. It stays where it is and what's on it goes past. */
@@ -871,8 +874,8 @@ function shaft(W, U) {
         vec3 o = normalize(vO), side = vec3(-o.z, 0., o.x), N = normalize(-o * .9 + side * (n.x * 2. - 1.) * .85 + vec3(0., 1., 0.) * (n.y * 2. - 1.) * .85), v = normalize(cameraPosition - vP), lit = vec3(0.); float rr = rough * rough; c = clamp(c, 0., .6);
         #define LAMP_(at, power, sh) { vec3 l = (at) - vP; float d2 = dot(l, l); l *= inversesqrt(d2); vec3 h = normalize(l + v); float nl = max(dot(N, l), 0.), nh = max(dot(N, h), 0.), a2 = rr * rr + .002, dd = nh * nh * (a2 - 1.) + 1.; lit += (power) / (d2 + .03) * nl * (sh) * (c / 3.14159 + (.035 + .6 * pow(1. - max(dot(v, h), 0.), 5.)) * min(a2 / (3.14159 * dd * dd), 4.) * .25 / max(rough, .3) * hollow); }
         LAMP_(uBulb, uBulbC, bars(vP, uBulb));
-        float k0 = floor((s - 4.) / ${SPACE.toFixed(1)});
-        for (int i = 0; i < 2; i++) { float kk = max(k0 + float(i), 0.), at = kk * ${SPACE.toFixed(1)} + 4., sd = mod(kk, 2.) < .5 ? -1. : 1.; LAMP_(vec3(sd * 1.36, uRoll - at - .13, -.72), uWallC, 1.) }
+        float k0 = max(floor((s - 4.) / ${SPACE.toFixed(1)}), 0.);
+        for (int i = 0; i < 2; i++) { float kk = k0 + float(i), at = kk * ${SPACE.toFixed(1)} + 4., sd = mod(kk, 2.) < .5 ? -1. : 1.; LAMP_(vec3(sd * 1.36, uRoll - at - .13, -.72), uWallC, 1.) }
         LAMP_(uSideAt, uSide, 1.);
         vec3 r = lit * mix(.35, 1., hollow) + c * vec3(.0045, .0042, .0045) * hollow;
         col = vec4(mix(r, uFogC, 1. - exp(-pow(distance(vP, cameraPosition) * .035, 2.))), 1.);
@@ -1314,11 +1317,13 @@ export class Down {
     await rest();
     this.letters = S;
     const make = (extra, opts) => outfit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, ...extra }), opts);
-    const dim = `{ float in_ = step(max(abs(vOwn.x) - ${HUT.x - 0.1}, abs(vOwn.z - ${((HUT.z0 + HUT.z1) / 2).toFixed(3)}) - ${((HUT.z1 - HUT.z0) / 2 - 0.1).toFixed(3)}), vOwn.y - ${HUT.h}); in_ = max(in_, step(max(abs(vOwn.x - ${SHELTER.x}) - ${SHELTER.w / 2 - 0.02}, abs(vOwn.z - ${SHELTER.z}) - ${SHELTER.d / 2 - 0.02}), vOwn.y - ${SHELTER.h}) * .0); skin_.hollow *= mix(1., .10, in_); }`;
+    const dim = `{ float in_ = step(max(max(abs(vOwn.x) - ${HUT.x - 0.1}, abs(vOwn.z - ${((HUT.z0 + HUT.z1) / 2).toFixed(3)}) - ${((HUT.z1 - HUT.z0) / 2 - 0.1).toFixed(3)}), vOwn.y - ${HUT.h}), 0.); skin_.hollow *= mix(1., .10, in_); }`;
     this.mats = {
       plain: make({}, { grime: 1 }), wet: make({}, { body: WET + dim }), brick: make({}, { body: BRICK + WET + dim }), sign: S.m,
       glass: make({ transparent: true, opacity: 0.12, depthWrite: false, side: T.DoubleSide }, { grime: 0.6 }),
     };
+    // For anything that's drawn from its own middle, and so can't tell whether it's in the hut.
+    const loose = { mats: { ...this.mats, wet: make({}, { body: WET }), brick: make({}, { body: BRICK + WET }) } };
     const put = (k, to, o = {}) => {
       const q = k.build({ cast: false, receive: false, mats: this.mats, ...o });
       to.add(q);
@@ -1395,11 +1400,11 @@ export class Down {
     this.moor.add(wires);
     const kd = new Kit();
     door(kd, S.at);
-    this.door = put(kd, this.moor);
+    this.door = put(kd, this.moor, loose);
     this.door.position.set(-(HUT.door - 0.075), 0, HUT.z1 - 0.13);
     const kb = new Kit();
     bus(kb);
-    this.bus = put(kb, this.moor);
+    this.bus = put(kb, this.moor, loose);
     this.glare = [-1, 1].map((s) => halo(V(s * 0.9, 0.92, 4.02), 2.6, [2.2, 0.20, 0.06]));
     this.bus.add(...this.glare);
     this.busLine = new T.CatmullRomCurve3([...ROAD].slice(5).map(([x, z]) => V(x, 0, z)), false, 'centripetal');
@@ -1453,8 +1458,8 @@ export class Down {
 
     // What's in the sides of it.
     const rock = (size, body = ROCKY) => outfit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 }), { body, head: 'uniform sampler2D uRockC, uRockN; uniform float uSize;', uniforms: { uRockC: U.uRockC, uRockN: U.uRockN, uSize: { value: size } } });
-    this.mats.rock = rock(3.2);
-    this.mats.glaze = make({ side: T.DoubleSide }, { body: GLAZE });
+    this.mats.rock = loose.mats.rock = rock(3.2);
+    this.mats.glaze = loose.mats.glaze = make({ side: T.DoubleSide }, { body: GLAZE });
     this.rig = new T.Group();
     this.pit.add(this.rig);
     const gap = (i, s0, s1, [x, z], wide, rough = 0.5) => (U.uGap.value[i].set(s0, s1, wide, 1), U.uGapHow.value[i].set(x, 0, z, rough)), hole = (i, a, b) => (U.uGap.value[i].set(at(a) + 2.4, at(b) + 2.4, 9, 1), U.uGapHow.value[i].set(0, 1, 0, 1.6));
@@ -1507,7 +1512,7 @@ export class Down {
     hole(6, ...RIDE.spares);
     this.sights = [];
     for (const [make_, when] of [[fossil, RIDE.fossil], [undersides, RIDE.roots], [merchant, RIDE.spares]]) {
-      this.sights.push(Object.assign(make_(W, this.mats, rock, S.at), { when }));
+      this.sights.push(Object.assign(make_(W, loose.mats, rock, S.at), { when }));
       await rest();
     }
 
@@ -1517,7 +1522,7 @@ export class Down {
     kw.box(0.78, 9.6, 0.34, -1.14, -0.4, -1.60, 0xffffff, bk).box(0.78, 9.6, 0.34, 1.14, -0.4, -1.60, 0xffffff, bk).box(1.5, 6.95, 0.34, 0, 2.25, -1.60, 0xffffff, bk).box(1.9, 0.18, 0.40, 0, 2.18, -1.60, 0x77736a, { skin: 3, rough: 0.9 }).box(3, 0.4, 0.5, 0, -0.42, -1.45, 0x5a564e, { skin: 3, rough: 0.9 });
     kw.panel(1.05, 0.24, 0, 2.52, -1.42, 0xffffff, { mat: 'sign', uvs: S.at.clock, rough: 0.3 });
     kw.ball(0.07, 1.36, 2.5, -0.9, 0xffc98c, { glow: 6, seg: 12 }).box(0.07, 0.2, 0.2, 1.46, 2.4, -0.9, C.iron, { metal: 0.5 });
-    this.well = put(kw, scene);
+    this.well = put(kw, scene, loose);
     this.well.visible = false;
     await rest();
 
@@ -1573,25 +1578,28 @@ export class Down {
       show.forEach((o, i) => (o.visible = on[i]));
       return v;
     };
-    for (const [scene, cam] of sets) {
-      const p = all(() => (quick ? r.compileAsync(scene, cam) : r.compile(scene, cam)));
-      if (quick) await p;
-      await rest();
+    try {
+      for (const [scene, cam] of sets) {
+        const p = all(() => (quick ? r.compileAsync(scene, cam) : r.compile(scene, cam)));
+        if (quick) await p;
+        await rest();
+      }
+      // Once round for real, very small, so that everything's been handed over.
+      for (const [scene, cam] of sets) {
+        const loose = [], was = r.getRenderTarget();
+        scene.traverse((o) => {
+          if (o.frustumCulled) loose.push(o);
+          o.frustumCulled = false;
+        });
+        r.setRenderTarget(rt);
+        all(() => r.render(scene, cam));
+        r.setRenderTarget(was);
+        for (const o of loose) o.frustumCulled = true;
+        await rest();
+      }
+    } finally {
+      rt.dispose(); // `rest` throws if nobody wants it any more
     }
-    // Once round for real, very small, so that everything's been handed over.
-    for (const [scene, cam] of sets) {
-      const loose = [], was = r.getRenderTarget();
-      scene.traverse((o) => {
-        if (o.frustumCulled) loose.push(o);
-        o.frustumCulled = false;
-      });
-      r.setRenderTarget(rt);
-      all(() => r.render(scene, cam));
-      r.setRenderTarget(was);
-      for (const o of loose) o.frustumCulled = true;
-      await rest();
-    }
-    rt.dispose();
   }
 
   // ------------------------------------------------------------ going
@@ -1673,6 +1681,7 @@ export class Down {
   }
 
   use() {
+    if (this.leaving) return;
     const g = this.game, h = this.reach();
     if (h) h.act();
     else if (g.note) g.closeNote();
@@ -1746,7 +1755,7 @@ export class Down {
     this.bus.updateMatrixWorld();
     const tail = V(0, 0.92, 4.05).applyMatrix4(this.bus.matrixWorld);
     this.W.u.uGlow.value[2].set(tail.x, this.bus.visible ? tail.y : -50, tail.z, 0.35);
-    this.inside = Math.abs(g.x) < 0.95 && g.z < 0.95 && g.z > -1;
+    this.inside = inCar(g.x, g.z);
     if (S.ctx) {
       if (!this.rain) this.noise();
       S.pitch(1.6 + Math.min(1.2, this.t * 0.1));
@@ -1898,6 +1907,7 @@ export class Down {
     this.moor.visible = this.pit.visible = false;
     AIR.uLamps.value = 1;
     this.calmly();
+    this.yard(0);
     S.tune('reveal');
     S.level(S.hum, 0.20, 1.5);
     if (!S.ctx) return;
@@ -2020,7 +2030,7 @@ export class Down {
   // ------------------------------------------------------------ on foot
 
   free(x, z) {
-    const car = Math.abs(x) < 0.74 && z > -0.76 && z < 0.80;
+    const car = inCar(x, z);
     if (this.stage !== 'moor') return car;
     if (car || (Math.abs(x) < 0.60 && z >= 0.78 && z < 1.4) || (Math.abs(x) < 1.22 && z > 1.36 && z < 2.14)) return true;
     if (Math.abs(x) < 0.26 && z > 2.1 && z < 3.0) return this.open > 0.55;
@@ -2090,7 +2100,7 @@ export class Down {
   layers() {
     const g = this.game, lift = this.stage === 'lift', open = this.stage === 'moor' || (lift && this.moor.visible), own = { scene: this.scene, camera: this.cam, before: () => {
       if (open) this.air();
-      else {
+      else if (lift) {
         AIR.uHzLow.value.setRGB(0.004, 0.0035, 0.003);
         AIR.uHzHigh.value.setRGB(0.004, 0.0035, 0.003);
         AIR.uHzGlow.value.setRGB(0, 0, 0);
@@ -2132,6 +2142,7 @@ export class Down {
       g.surround.stale();
       g.lines = [];
       g.line = null;
+      if (S.ctx) S.quiet();
       g.closeNote();
       for (const id of ['dial', 'help']) g.ui.set(id, '');
       g.ui.caption('', '');

@@ -466,20 +466,24 @@ function spot(F, pile, p, list, e, furless) {
   return [a, b];
 }
 
-let grid = new Float32Array(0), seen = new Int32Array(0), ids = new Int32Array(0), stamp = 0;
+// Somewhere to work, kept for next time. Two of these can be half done at once, so each has its own.
+const benches = [];
 
 /** Cut the field into triangles, `cell` at a time. Hands back control now and then: it can take a while. */
-function* pour(F, pile, cell, box, keep) {
+function* pour(...all) {
+  const bench = benches.pop() ?? { G: new Float32Array(0), S: null, I: null, stamp: 0 };
+  try {
+    yield* carve(bench, ...all);
+  } finally {
+    benches.push(bench);
+  }
+}
+
+function* carve(bench, F, pile, cell, box, keep) {
   const B = 6, half_ = Math.ceil(box[1][0] / cell / B) * B, nx = half_ * 2, ny = Math.ceil((box[1][1] - box[0][1]) / cell / B) * B, nz = Math.ceil((box[1][2] - box[0][2]) / cell / B) * B;
   const X = nx + 1, Y = ny + 1, size = X * Y * (nz + 1), ox = -half_ * cell, oy = box[0][1], oz = box[0][2];
-  if (grid.length < size) {
-    grid = new Float32Array(size);
-    seen = new Int32Array(size);
-    ids = new Int32Array(size);
-    stamp = 0;
-  }
-  const now_ = ++stamp, r = B * cell * 0.87, blocks = [];
-  const G = grid, S = seen, I = ids; // Somebody else may want bigger ones before we're done.
+  if (bench.G.length < size) Object.assign(bench, { G: new Float32Array(size), S: new Int32Array(size), I: new Int32Array(size), stamp: 0 });
+  const now_ = ++bench.stamp, r = B * cell * 0.87, blocks = [], { G, S, I } = bench;
   for (let k = 0; k < nz; k += B) for (let j = 0; j < ny; j += B) for (let i = half_; i < nx; i += B) {
     const x = ox + (i + B / 2) * cell, y = oy + (j + B / 2) * cell, z = oz + (k + B / 2) * cell, list = F.near(x, y, z, r);
     if (!list.length || Math.abs(F.at(x, y, z, list)) > r * 1.6) continue;
@@ -1027,7 +1031,7 @@ class Rig {
     this.phase = seed;
     this.v = this.w = 0;
     this.f = { graze: 0, alert: 0, curious: 0, happy: 0, fright: 0, run: 0, trot: 0, go: 0 };
-    this.look = { yaw: 0, pitch: 0, on: 0, ty: 0, tp: 0 };
+    this.look = { yaw: 0, pitch: 0, on: 0, ty: 0, tp: 0, vy: 0, vp: 0 };
     this.blink = 1 + seed * 3;
     this.shut = 0;
     this.flick = [2 * seed, 3 * seed + 1];
@@ -1035,6 +1039,7 @@ class Rig {
     this.bounce = { y: 0, v: 0 };
     this.jump = 0;
     this.lean = 0;
+    this.sink = 0;
     this.load(p);
   }
 
@@ -1115,7 +1120,7 @@ class Rig {
     this.freq = freq;
     const A = p.two ? GAITS.two : p.six ? GAITS.six : GAITS.walk, B = p.two ? GAITS.two : p.six ? GAITS.six : GAITS.trot, C = p.two ? GAITS.two : GAITS.run;
     // Long steps need bent knees.
-    this.sink = near(this.sink ?? 0, clamp(Math.hypot(L, v * duty / Math.max(freq, 0.25) * 0.5) - this.span, 0, L * 0.09) * f.go, dt, 8);
+    this.sink = near(this.sink, clamp(Math.hypot(L, v * duty / Math.max(freq, 0.25) * 0.5) - this.span, 0, L * 0.09) * f.go, dt, 8);
     const hold = duty / Math.max(freq, 0.25), moving = f.go > 0.25 && freq > 0.05, lift = L * mix(mix(0.085, 0.16, f.trot), 0.24, f.run) * (this.legs[0].pad ? 0.8 : 1);
     let up = 0;
     for (const l of this.legs) if (l.air) up++;
@@ -1162,7 +1167,6 @@ class Rig {
         }
       }
     }
-    if (moving) for (const l of this.legs) if (l.u === -1 && wrap(this.phase + 0) >= 0) l.u = l.air ? l.u : 1;
 
     // What it's looking at.
     const K = this.look;
@@ -1183,8 +1187,8 @@ class Rig {
     const sp = 5.5 * Math.min(1.4, quick ** 0.6) * (f.fright > 0.3 ? 2 : 1);
     K.ty = ty;
     // A head doesn't start or stop all at once.
-    K.vy = near(K.vy ?? 0, clamp((ty - K.yaw) * sp, -6, 6), dt, 12);
-    K.vp = near(K.vp ?? 0, clamp((tp - K.pitch) * sp, -5, 5), dt, 12);
+    K.vy = near(K.vy, clamp((ty - K.yaw) * sp, -6, 6), dt, 12);
+    K.vp = near(K.vp, clamp((tp - K.pitch) * sp, -5, 5), dt, 12);
     K.yaw += K.vy * dt;
     K.pitch += K.vp * dt;
     K.on = near(K.on, on, dt, 4);
@@ -1272,7 +1276,7 @@ class Rig {
       times(R[e], Rh, turn3(M1, clamp(K.vp * 0.03 + lookP * 0.12, -0.2, 0.2), clamp(K.vy * 0.05, -0.25, 0.25), 0));
       hang(l);
       this.hinge ??= Math.sign(dot(cross(E.along, E.out), E.up)) || 1;
-      times(R[l], Rh, about(M1, k > 0 ? E.along : [E.along[0], -E.along[1], -E.along[2]], -this.hinge * k * shut * 1.02));
+      times(R[l], Rh, about(M1, k > 0 ? E.along : [E.along[0], -E.along[1], -E.along[2]], -this.hinge * shut * 1.02));
     }
     if (p.ears) {
       const pin = Math.max(run * 0.75, scared * 0.35 * (this.jump > 0 ? 1 : 0)) - f.curious * 0.25 - f.alert * 0.22, big = p.recipe.head === 1;
@@ -1447,10 +1451,9 @@ export class Beast {
   set(recipe) {
     const r = cleanBeast(recipe);
     if (same(r, this.recipe)) return;
-    const was = this.recipe;
     this.recipe = r;
     this.making = null;
-    if (['size', 'legs', 'neck', 'head', 'coat'].every((k) => r[k] === was[k])) {
+    if (['size', 'legs', 'neck', 'head', 'coat'].every((k) => r[k] === this.p.recipe[k])) {
       this.p = { ...this.p, recipe: r };
       this.paint();
       this.k = Math.max(this.k, 0.35);
@@ -1658,9 +1661,8 @@ export class Herds {
 
   /** Let these out. Or none of them. */
   set(recipe) {
-    this.making = null;
     if (!recipe) {
-      this.recipe = null;
+      this.recipe = this.making = this.p = this.paces = null;
       this.clear();
       for (const m of this.meshes) m.visible = false;
       return;
@@ -1700,7 +1702,14 @@ export class Herds {
       m.userData = { at: crowd(g, n, layers), most: n, layers, tris: g.index.count / 3, n: 0 };
     });
     for (const m of [this.skin, this.fluff]) dress(m.userData.u, p);
-    for (const h of this.herds.values()) for (const a of h.list) this.fit(a);
+    for (const h of this.herds.values()) for (const a of h.list) {
+      this.fit(a);
+      if (a.row < 0) continue;
+      // The far ones aren't due a step yet, and the old bones won't fit.
+      a.rig.pose();
+      a.rig.write(this.tex.image.data, a.row);
+      this.tex.needsUpdate = true;
+    }
   }
 
   fit(a) {
@@ -1873,6 +1882,10 @@ export class Herds {
     h.fade = clamp(h.fade + (far > reach * 1.12 ? -dt : dt) / 0.7);
     if (far > reach * 1.12 && h.fade <= 0) {
       if (!h.folk) this.drop(h.key);
+      else for (const b of h.list) if (b.row >= 0) {
+        this.rows.push(b.row);
+        b.row = -1;
+      }
       return;
     }
     let cx = 1e9, cy = 0, cz = 0, cv = 0;
@@ -2116,11 +2129,11 @@ export class Herds {
     iL.array[i] = layer;
   }
 
-  /** Whoever's within reach: where to put your hand, and what happens if you do. */
+  /** Whichever animal's within reach: where to put your hand, and what happens if you do. The locals would rather be asked. */
   near(p, r = 3) {
     let best = null, d = r;
     if (!this.p || !this.g.visible) return null;
-    for (const h of this.herds.values()) for (const b of h.list) {
+    for (const h of this.herds.values()) if (!h.folk) for (const b of h.list) {
       if (b.row < 0 || !h.m) continue;
       const q = this.spot(b, 0.75, Q_).distanceTo(p) - this.p.H * b.size * 0.5;
       if (q < d) [d, best] = [q, b];

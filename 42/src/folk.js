@@ -173,11 +173,6 @@ export class Folk {
       const s = b.size, c = Math.cos(b.yaw), n = Math.sin(b.yaw);
       look = [(dx * c - dz * n) / s, (ey - b.y) / s, (dx * n + dz * c) / s];
       mood = b.talk > 0 ? (Math.sin(b.rig.t * 2.1 + b.i) > 0.55 ? 'happy' : 'curious') : 'curious';
-      if (away < 0.75 + long * 0.75) {
-        tx = b.x - dx;
-        tz = b.z - dz;
-        speed = W.walk * 0.6;
-      }
     } else if (q.path) {
       const p = q.path[(b.leg ??= b.i % q.path.length)];
       if (b.until < 0) {
@@ -205,9 +200,9 @@ export class Folk {
         gz += oz / d * k + (-ox / d) * -side * k * 0.7;
       };
       for (const o of b.herd.list) if (o !== b) shove(o.x, o.z, long * 0.4);
-      if (!chat) for (const t of this.game.top.things) if (Math.abs(t.x - b.x) < 9 && Math.abs(t.z - b.z) < 9) shove(t.x, t.z, t.r);
+      for (const t of this.game.top.things) if (Math.abs(t.x - b.x) < 9 && Math.abs(t.z - b.z) < 9) shove(t.x, t.z, t.r);
       shove(TARN.x, TARN.z, TARN.r - 0.5);
-      if (!near_ || b.talk <= 0) shove(ex, ez, 0.3);
+      shove(ex, ez, 0.3);
       face = [b.x + gx, b.z + gz];
     }
     if (face) {
@@ -217,7 +212,6 @@ export class Folk {
         b.turning = true;
       } else b.turning = false;
       speed *= clamp(1.25 - Math.abs(e) * 0.8, 0.1, 1);
-      if (tx !== null && chat) speed = -speed * 0; // it's polite to stay put
     }
     b.rig.step(dt, { speed: speed / b.size, turn, look, mood });
     b.yaw += b.rig.w * dt;
@@ -243,7 +237,7 @@ export class Folk {
     this.hired = herd.list;
     const p = h.p;
     for (const b of herd.list) {
-      const on = b.row >= 0 && !!herd.m && b.rig;
+      const on = b.row >= 0 && !!herd.m && b.rig && herd.fade > 0;
       for (const w of b.wear ?? []) w.g.visible = !!on;
       if (!on) continue;
       const m = herd.m, s = b.size, c = Math.cos(b.yaw) * s, n = Math.sin(b.yaw) * s, y = b.y + b.sx * (b.x - b.ax) + b.sz * (b.z - b.az) + b.fix;

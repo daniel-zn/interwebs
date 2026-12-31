@@ -9,6 +9,7 @@ import { makeMoon } from './planet.js';
 import { scan, shapes } from './scans.js';
 import { SIGNS } from './script.js';
 import { oddsShop } from './odds.js';
+import { SKIN } from './skins.js';
 import { DYES, HEIGHTS, MOONS, SHELLS } from './state.js';
 import { THINGS, things } from './things.js';
 
@@ -51,7 +52,7 @@ const lampOver = (k, x, y, z, drop = 1.2) => {
   k.cyl(0.015, drop, x, y, z, C.black, { seg: 5 });
   k.turn([[0.03, 0.34], [0.05, 0.3], [0.08, 0.22], [0.34, 0.02], [0.36, 0]], x, y - 0.28, z, C.dkmint, { rough: 0.3, seg: 28 });
   k.turn([[0.36, 0], [0.33, 0.02], [0.06, 0.2], [0.02, 0.21]], x, y - 0.28, z, C.white, { rough: 0.4, seg: 28, dark: 0.35, skin: 1 });
-  k.ball(0.055, x, y - 0.21, z, 0xffdcb0, { glow: 26, seg: 14 });
+  k.ball(0.055, x, y - 0.21, z, 0xffdcb0, { glow: 26, seg: 14, socket: true });
 };
 const crate = (k, x, z, w = 0.9, h = 0.7, turn = 0, color = C.wood) => k.at(x, 0, z, turn, () => {
   k.box(w - 0.06, h - 0.04, w * 0.8 - 0.06, 0, 0.02, 0, color, { rough: 0.85, shade: 0.3 });
@@ -91,8 +92,8 @@ const gauge = (k, x, y, z, r, o = {}) => {
 const bucket = (k, x, z, color = C.steel) => k.turn([[0, 0.01], [0.13, 0.01], [0.17, 0.3], [0.18, 0.3], [0.14, 0], [0, 0]], x, 0, z, color, { rough: 0.35, metal: 0.7, seg: 18 });
 /** A pot with some earth in it. What's in the earth is scanned, and turns up when the scans do. */
 const plant = (k, list, x, y, z, s, hue, seed = 1) => {
-  k.turn([[0, 0], [0.13, 0], [0.18, 0.26], [0.2, 0.26], [0.2, 0.3], [0.17, 0.3], [0.16, 0.25]].map(([a, b]) => [a * s, b * s]), x, y, z, 0x84604a, { rough: 0.9, seg: 28, skin: 'concrete' });
-  k.cyl(0.165 * s, 0.01, x, y + 0.25 * s, z, 0x1d150f, { rough: 1, seg: 20, skin: 'concrete' });
+  k.turn([[0, 0], [0.13, 0], [0.18, 0.26], [0.2, 0.26], [0.2, 0.3], [0.17, 0.3], [0.16, 0.25]].map(([a, b]) => [a * s, b * s]), x, y, z, 0x84604a, { rough: 0.9, seg: 28, skin: SKIN.concrete });
+  k.cyl(0.165 * s, 0.01, x, y + 0.25 * s, z, 0x1d150f, { rough: 1, seg: 20, skin: SKIN.concrete });
   list.push({ x, y: y + 0.25 * s, z, s, hue, seed });
 };
 /** Every plant in `list`, as one lot of each sort. `hue` is what it's been talked into being, or nothing if it's happy green. */
@@ -366,7 +367,7 @@ export class Gallery {
         k.bar([0, 3.45, 0], [0, 3.75, 0.9], 0.03, C.dkmint, { metal: 0.4 });
         k.turn([[0.03, 0.26], [0.1, 0.2], [0.34, 0.03], [0.36, 0]], 0, 3.48, 0.95, C.dkmint, { rough: 0.35, seg: 22 });
         k.turn([[0.36, 0], [0.32, 0.03], [0.05, 0.18], [0.02, 0.19]], 0, 3.48, 0.95, C.white, { rough: 0.4, seg: 22, dark: 0.35, skin: 1 });
-        k.ball(0.06, 0, 3.54, 0.95, 0xffdcb0, { glow: 24, seg: 12 });
+        k.ball(0.06, 0, 3.54, 0.95, 0xffdcb0, { glow: 24, seg: 12, socket: true });
       });
       const [lx, , lz] = polar(t, RI + 1.5);
       this.lamps.push({ p: new T.Vector3(lx, 3.2, lz), w: 0.8, c: new T.Color(0xffd0a0) });
@@ -948,14 +949,14 @@ export class Gallery {
       });
     }
     // Rubber stamps, for when there isn't time.
-    shelves(k, 5, d - 0.4, 4.4, 3.2, 4, Math.PI);
+    shelves(k, 5, d - 0.4, 4.4, 3.2, 4);
     ['FJORD', 'BAY', 'BIT OF A BAY', 'ISTHMUS', 'SPIT', 'DELTA', 'HEADLAND', 'OXBOW', 'ANOTHER BAY'].forEach((t, i) => {
       const x = 3.4 + (i % 3) * 1.55, y = 0.95 + Math.floor(i / 3) * 0.8;
       k.box(0.9, 0.16, 0.34, x, y, d - 0.55, C.dkwood, { rough: 0.5 }).cyl(0.07, 0.24, x, y + 0.16, d - 0.55, C.wood).ball(0.1, x, y + 0.46, d - 0.55, C.wood, { seg: 12 });
       k.panel(0.82, 0.13, x, y + 0.08, d - 0.73, 0xffffff, { mat: 'sign', uvs: this.sheet.enamel(t, 180, 30, { bg: '#ecdfbf', fg: '#22180c', border: '#ecdfbf', scale: 0.75 }), ry: Math.PI, rough: 0.6 });
     });
     for (const [x, z, l, t] of [[-5.9, 3, 2.6, 0.3], [-5.6, 3.7, 2.2, 0.5]]) {
-      k.at(x, 0.24, z, t, () => k.cyl(0.24, l * 0.7, 0, 0, -l * 0.35, C.wood, { lie: 'z', rough: 0.45, seg: 24 }).cyl(0.07, l, 0, 0, -l * 0.5, C.red, { lie: 'z', rough: 0.4 }));
+      k.at(x, 0.24, z, t, () => k.cyl(0.24, l * 0.7, 0, 0, 0, C.wood, { lie: 'z', rough: 0.45, seg: 24 }).cyl(0.07, l, 0, 0, 0, C.red, { lie: 'z', rough: 0.4 }));
       this.ground.block(p.th, x, z, 0.7, l, t);
     }
     for (const [x, z] of [[5.6, 3], [6.2, 3.5], [4.9, 3.6]]) bucket(k, x, z);
@@ -1031,7 +1032,7 @@ export class Gallery {
     }
     straw(0, 9.9, 7, 2.6);
     straw(-1.6, 1.5, 3, 2);
-    shelves(k, 0, d - 0.4, 6, 3, 4, Math.PI);
+    shelves(k, 0, d - 0.4, 6, 3, 4);
     ['LEGS', 'MORE LEGS', 'SPOTS', 'TAILS (L)', 'TAILS (R)', 'EYES, ASSTD', 'PURR', 'MANES', 'KNEES'].forEach((t, i) => {
       const x = -2.1 + (i % 3) * 2.1, y = 0.9 + Math.floor(i / 3) * 0.75;
       k.box(1.5, 0.42, 0.4, x, y, d - 0.5, [C.wood, 0x9a7448, C.dkmint][i % 3], { rough: 0.6 }).ball(0.035, x, y + 0.1, d - 0.72, C.brass, { seg: 8, metal: 0.9 });
@@ -1362,7 +1363,7 @@ export class Gallery {
     title();
     k.bar([0, 5, -0.2], [0, 5.2, -1.1], 0.03, C.dkmint);
     k.turn([[0.02, 0.24], [0.28, 0], [0.26, 0.01], [0.03, 0.2]], 0, 4.95, -1.15, C.dkmint, { rough: 0.35, seg: 16 });
-    k.ball(0.09, 0, 5, -1.15, 0xffc070, { glow: 6, seg: 10 });
+    k.ball(0.09, 0, 5, -1.15, 0xffc070, { glow: 6, seg: 10, socket: true });
     this.lamp(p, 0, 4.2, -1.7, 1.1);
     this.spot(p.id, p, 0, 1.5, -0.6);
     if (p.id === 'returns') {

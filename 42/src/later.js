@@ -37,6 +37,13 @@ export class Later {
     this.era = 0;
     this.t = -1;
     this.signed = false;
+    /** What happens once they've finished saying where to put it. */
+    this.stamp = () => {
+      const g = this.game;
+      this.signed = true;
+      g.sound.stamp();
+      g.wait(1.1, () => g.onSigned?.(form(this.world, this.folk.met.size)));
+    };
   }
 
   /** On the slope of the hill, or anywhere else round here: how high the ground is, by the landing place's reckoning. */
@@ -577,7 +584,6 @@ export class Later {
       const air = Math.exp(-this.out.at.alt / 9000), day = smooth(-0.12, 0.35, mu);
       for (const s of this.yard.userData.shade) s.value = 1 - 0.55 * air * day;
     }
-    this.folk.update();
     this.herald(dt);
   }
 
@@ -657,6 +663,7 @@ export class Later {
       const x = g.x + Math.sin(a / 16 * TAU) * d, z = g.z + Math.cos(a / 16 * TAU) * d;
       if (!g.tread.free(x, z)) continue;
       [g.x, g.z] = [x, z];
+      g.stood = undefined;
       return;
     }
   }
@@ -753,7 +760,7 @@ export class Later {
       d.set(...[0, 1, 2].map((i) => this.yardAt[i] - o.d[i] * r)).normalize();
       if (d.dot(d.clone().set(...g.frame.turn(f))) > 0.975) return 'slipone';
     }
-    const what = (id) => (id.startsWith('stone') || id === 'slab' ? 'stones' : id.startsWith('museum') || id === 'statue' || id === 'plaque' ? 'museum' : /^(cottage|hall|mill|hut|house|well|stall)/.test(id) ? 'roofs' : null);
+    const what = (id) => (id.startsWith('stone') || id === 'slab' ? 'stones' : id.startsWith('museum') || id === 'statue' || id === 'plaque' ? 'museum_you' : /^(cottage|hall|mill|hut|house|well|stall)/.test(id) ? 'roofs' : null);
     for (let s = 1.5; s < 900; s *= 1.05) {
       const x = eye.x + f.x * s, y = eye.y + f.y * s, z = eye.z + f.z * s;
       if (s < 100) {
@@ -783,12 +790,12 @@ export class Later {
   sign() {
     const g = this.game;
     if (this.signed) return g.show('Aftercare', 'Signed for. They’ve framed it already.');
+    if (g.lines.some((l) => l.then === this.stamp)) {
+      if (g.line) g.line.t = g.line.dur; // you're already signing it: get on with it
+      return;
+    }
     g.lines = [];
-    g.say([['folk', 'Just there. Where it says “sign here”. Anything you like.', 'Aftercare clerk'], ['companion', 'You sign. It’s mostly a squiggle. They’ll be studying it for years.']], () => {
-      this.signed = true;
-      g.sound.stamp();
-      g.wait(1.1, () => g.onSigned?.(form(this.world, this.folk.met.size)));
-    });
+    g.say([['folk', 'Just there. Where it says “sign here”. Anything you like.', 'Aftercare clerk'], ['companion', 'You sign. It’s mostly a squiggle. They’ll be studying it for years.']], this.stamp);
   }
 
   /** Which lamps are near enough to matter, and what they do to the grass. */

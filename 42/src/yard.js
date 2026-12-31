@@ -260,7 +260,7 @@ export class Yard {
               float n = texture(uNum, clamp(u, 0., 1.)).r;
               c = mix(c, vec3(.62, .57, .44) * (.6 + .5 * s), smoothstep(.35, .6, n) * (.72 + .28 * smoothstep(.3, .5, gn(vec3(q * .05, 9.)) * .5 + .5)));
               c *= (1. - .5 * line(q.x, 62.5, 1.2) - .4 * line(q.y, 61.4, 1.2)) * (1. - .22 * line(q.x, 7.8125, .15) - .22 * line(q.y, 7.675, .15));
-              float hz = smoothstep(-${(h / 2 - 46).toFixed(1)}, -${(h / 2 - 44).toFixed(1)}, -q.y * -1.);
+              float hz = smoothstep(-${(h / 2 - 44).toFixed(1)}, -${(h / 2 - 46).toFixed(1)}, q.y);
               c = mix(mix(vec3(.45, .28, .03), vec3(.02), step(.5, fract((q.x + q.y) / 44.))) * (.6 + .5 * s), c, hz);
               float light = .42 + .30 * smoothstep(-300., 400., vWorld.y);
               if (abs(vN.x) > .5) { c = vec3(.5, .55, .6) * uOpen; light = 1.; }

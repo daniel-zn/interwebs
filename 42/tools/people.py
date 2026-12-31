@@ -1729,13 +1729,13 @@ class Maker:
         if not hat and os.path.exists(f'{w.dir}/{w.name}_ao.png'):
             a = srgb(lin(a) * np.clip(load(f'{w.dir}/{w.name}_ao.png', S) * 0.85 + 0.15, 0, 1))
         if self.who.get('dye'):
-            return self.shared(f'dye-{w.name}.webp', lambda: a, 80), self.shared(f'{w.name}-n.webp', lambda: self.folds(load(f'{w.dir}/{w.name}_normal.png', S)), 82) if os.path.exists(f'{w.dir}/{w.name}_normal.png') else None, 0
+            return self.shared(f'dye-{w.name}.webp', lambda: a, 80), self.shared(f'{w.name}-n.webp', lambda: self.folds(load(f'{w.dir}/{w.name}_normal.png', 1024)), 82) if os.path.exists(f'{w.dir}/{w.name}_normal.png') else None, 0
         name = f'{id}-{p.name}.webp'
         n = webp(a, f'{self.out}/{name}', 78)
         bump = None
         f = f'{w.dir}/materials/fedora_normal.png' if hat else f'{w.dir}/{w.name}_normal.png'
         if os.path.exists(f):
-            bump = self.shared(f'{"fedora" if hat else w.name}-n.webp', lambda: load(f, S) if hat else self.folds(load(f, S)), 82)
+            bump = self.shared(f'{"fedora" if hat else w.name}-n.webp', lambda: load(f, S) if hat else self.folds(load(f, 1024)), 82)
         return name, bump, n
 
     def folds(self, n):
@@ -1763,9 +1763,8 @@ class Maker:
     def shared(self, name, get, q):
         if name not in self.sheets:
             path = f'{self.out}/{name}'
-            if not os.path.exists(path) or name in ('props.webp', 'strands.webp'):
-                webp(get(), path + f'.{os.getpid()}', q)
-                os.replace(path + f'.{os.getpid()}', path)
+            webp(get(), path + f'.{os.getpid()}', q)
+            os.replace(path + f'.{os.getpid()}', path)
             self.sheets[name] = os.path.getsize(path)
         return name
 

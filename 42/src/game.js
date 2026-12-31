@@ -160,6 +160,8 @@ export class Game {
     this.herds.set(null);
     this.birds.clear();
     this.ui.maker(null);
+    this.ui.tools(null);
+    this.busy = null; // the job somebody's just started off, until it's finished
     this.gallery.machines.moving.drop = -1;
     p.from = [...DOWN];
     this.away_ = [0, 0, 0];
@@ -344,7 +346,7 @@ export class Game {
     add(sp.clock, 2.6, () => walk() && S().is('clock'), () => 'Clock on', () => this.clockOn());
     for (const id of CURIOS) {
       if (['buns', 'accounts', 'odds'].includes(id)) continue;
-      add(sp[id], id === 'airnotice' || id === 'incident' ? 3.6 : 2.9, walk, () => (id === 'telescope' ? (this.zoomed ? 'Stop looking' : 'Look through it') : `Look: ${NOTES[id][0].toLowerCase()}`), () => (id === 'telescope' && this.zoomed ? (this.zoomed = false, this.closeNote()) : this.read(id)), { low: true });
+      add(sp[id], id === 'airnotice' || id === 'incident' ? 3.6 : 2.9, walk, () => (id === 'telescope' ? 'Look through it' : `Look: ${NOTES[id][0].toLowerCase()}`), () => this.read(id), { low: true });
     }
     add(sp.odds, 2.7, walk, () => (this.odds.busy ? 'Look: a brass plate' : 'Pull the lever'), () => this.odds.pull());
     add(sp.oddscard, 2.9, walk, () => `Look: ${NOTES.odds[0].toLowerCase()}`, () => this.read('odds'), { low: true });
@@ -419,7 +421,7 @@ export class Game {
     });
 
     // The machines.
-    const machine = (job, say, ready, act) => add(sp[job], 2.7, walk, () => (S().done(job) ? 'Look: a stamped machine' : S().is(job) && ready() ? say : 'Look: the chalk on it'), () => {
+    const machine = (job, say, ready, act) => add(sp[job], 2.7, () => walk() && this.busy !== job, () => (S().done(job) ? 'Look: a stamped machine' : S().is(job) && ready() ? say : 'Look: the chalk on it'), () => {
       if (S().done(job)) this.show('Passed', LATE);
       else if (!S().is(job)) this.show('Chalked on the side', EARLY);
       else if (!ready()) this.show('A label, tied on', { heights: 'CHOOSE A PATTERN FIRST. They’re on the bench.', seas: 'NO DYE, NO SEA. Tanks are in the shop.', growing: 'NOT LOADED. Shells are on Pipit’s bench.', moving: 'EMPTY. See the turntable. (Somebody’s added: PLEASE.)', moons: 'NOTHING ON THE HOOK. Choose one in the cellar.', launch: 'NOT UNTIL IT HAS A NAME. See the Niece.' }[job] ?? EARLY);
@@ -441,7 +443,7 @@ export class Game {
 
     // The car, both ways, and what's at the top.
     add(sp.dock, 3, () => walk() && this.docked, () => (S().is('snags') || S().is('byhand') || (S().done('byhand') && this.launchT < 0) ? 'Step in' : 'Look: the car over the side'), () => {
-      if (S().is('snags')) this.ascend();
+      if (S().is('snags') || S().is('byhand')) this.ascend();
       else if (S().done('byhand') && this.launchT < 0) this.ascend();
       else this.show('The surface car', S().done('byhand') ? 'It’s ticking as it cools. You can smell grass on it.' : 'CLOSED UNTIL THERE’S GRAVITY. (There was an incident. They came down eventually.)');
     });
@@ -512,6 +514,11 @@ export class Game {
     }
     if (this.phase === 'ride') {
       if (!this.handy) this.bell();
+      return;
+    }
+    if (this.zoomed) {
+      this.zoomed = false;
+      this.closeNote();
       return;
     }
     const h = this.reach();
@@ -621,6 +628,7 @@ export class Game {
     });
     this.wait(3.2, () => (this.want.plates = 1.08));
     this.wait(6.5, () => {
+      this.busy = null;
       this.finish('middles');
       this.say('middles_done');
     });
@@ -890,6 +898,7 @@ export class Game {
     if (!out || this.frame === HOME) return;
     const night = this.out.on ? this.out.mu < -0.12 : false;
     this.herds.update(dt, this.frame, eye, { car, hits: this.solid, onCall: (k, p, info) => night && k === 'call' ? 0 : this.sound.cry(k, { ...info.recipe, small: info.small }, ...this.heard(p)) });
+    if (this.out.on) this.out.later.folk.update(); // once they've moved, so that their hats go with them
     if (!night) this.birds.update(dt, this.frame, eye, { car, onCall: (k, p) => this.sound.bird(k, ...this.heard(p)) });
     else this.birds.g.visible = false;
   }
@@ -1039,6 +1048,7 @@ export class Game {
     this.wait(12, () => {
       this.sound.level(this.sound.motor, 0, 1);
       this.sound.ring(this.shift.world.moon);
+      this.busy = null;
       this.finish('moons');
       this.say('moons_done');
     });
@@ -1055,6 +1065,7 @@ export class Game {
       this.sound.tone({ f: 60, to: 24, a: 0.05, d: 1.8, g: 0.6, wet: 0.9 });
     });
     this.wait(3, () => {
+      this.busy = null;
       this.finish('gravity');
       this.say('gravity_done', () => {
         const [x, z] = out(place('dock').th, 4.6, -11.3);
@@ -1133,8 +1144,10 @@ export class Game {
   /** Walking far enough moves the spot that everything's measured from. */
   follow_() {
     const near_ = len(plus(this.frame.out(V3(this.x, this.y, this.z)), this.site.o, -1)) < 300;
-    if (near_ !== this.atSite) this.reframe(near_ ? this.site : this.patch());
-    else if (!this.atSite && Math.hypot(this.x, this.z) > 350) this.reframe(this.patch());
+    if (near_ !== this.atSite) {
+      this.reframe(near_ ? this.site : this.patch());
+      if (near_) this.frame.hold(this.top.g, this.site);
+    } else if (!this.atSite && Math.hypot(this.x, this.z) > 350) this.reframe(this.patch());
     this.top.g.visible = this.atSite;
   }
 
@@ -1589,8 +1602,8 @@ export class Game {
     u.uPlates.value += clamp(W.plates - u.uPlates.value, -dt * 0.13, dt * 0.13);
         u.uRock.value = clamp(u.uRock.value + W.rock * dt / 11);
     u.uRaise.value = near(u.uRaise.value, W.raise * smooth(0, 0.3, u.uRock.value), dt, 1.1);
-    if (W.sea > 0) {
-      const lvl = seaMetres(W.sea);
+    if (W.sea > 0 || u.uWet.value) {
+      const lvl = W.sea > 0 ? seaMetres(W.sea) : -4300; // turned right back off, it drains
       if (!u.uWet.value) u.uSea.value = -4300;
       u.uWet.value = 1;
       u.uSea.value += clamp(lvl - u.uSea.value, -dt * 420, dt * 640);
@@ -1753,7 +1766,7 @@ export class Game {
     this.ui.update(dt);
     if (playing && (this.clankIn -= dt) < 0) {
       this.clankIn = 3 + Math.random() * 8;
-      if (this.launchT < 0) this.sound.elsewhere();
+      if (this.phase === 'shift' && this.launchT < 0) this.sound.elsewhere();
     }
   }
 
@@ -1909,7 +1922,8 @@ export class Game {
     } else if (g) {
       this.ui.prompt(g.holds ? 'E' : 'E', touch ? g.say : g.holds ? 'Hold to pump' : g.say);
       aim = g.kind === 'gun' || g.kind === 'shape';
-    } else {
+    } else if (this.zoomed) this.ui.prompt('E', 'Stop looking');
+    else {
       const h = this.reach();
       this.aimed = h;
       const skip = this.line && (!h || h.who || h.local);
@@ -1919,7 +1933,7 @@ export class Game {
       else if (this.told) this.untell();
     }
     document.body.classList.toggle('aim', aim);
-    this.ui.set('help', book.hint(touch) || (g ? (touch && !g.holds && g.kind !== 'gun' ? g.help.replace('A and D', 'drag on the left') : g.help) : this.phase === 'ride' && this.flying ? this.hint(touch) : this.out.on && !touch ? this.out.help : ''));
+    this.ui.set('help', book.hint(touch) || (g ? (touch && !g.holds && g.kind !== 'gun' ? g.help.replace('A and D', 'drag on the left') : g.help) : this.phase === 'ride' && this.flying ? this.hint(touch) : this.out.on ? this.out.help : ''));
     // Which way to the next job.
     const j = this.shift.now;
     let text = '', way = '';
@@ -1989,6 +2003,8 @@ export class Game {
   skipTo(id) {
     const s = this.shift, W = this.want, w = s.world, n = JOBS.findIndex((j) => j.id === id);
     if (n < 0) return;
+    if (this.frame !== HOME || this.launchT >= 0 || this.out.on || this.grip) this.reset();
+    this.busy = null;
     this.odds.quit();
     this.phase = 'shift';
     this.fade = this.fadeTo = 1;

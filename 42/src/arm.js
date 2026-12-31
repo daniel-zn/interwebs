@@ -42,8 +42,8 @@ export class Arm {
     this.b = boom(4.4, 2, 14, C.red);
     const joint = (r, color) => {
       const k = new Kit();
-      k.cyl(r, r * 2.6, 0, 0, -r * 1.3, C.dkmint, { lie: 'z', rough: 0.4, metal: 0.6, seg: 30 });
-      k.cyl(r * 0.62, r * 3, 0, 0, -r * 1.5, color, { lie: 'z', rough: 0.3, metal: 0.9, seg: 24 });
+      k.cyl(r, r * 2.6, 0, 0, 0, C.dkmint, { lie: 'z', rough: 0.4, metal: 0.6, seg: 30 });
+      k.cyl(r * 0.62, r * 3, 0, 0, 0, color, { lie: 'z', rough: 0.3, metal: 0.9, seg: 24 });
       return k.build({ cast: false, receive: false, mats: FAR });
     };
     this.elbow = joint(8.5, C.brass);
@@ -66,9 +66,9 @@ export class Arm {
     // Whatever's on its way down.
     this.rock = new T.Group();
     const hot = lit({ uniforms: {}, fragment: 'void main() { vec3 v = normalize(cameraPosition - vWorld); float f = max(dot(vN, v), 0.); col = vec4(mix(vec3(6., 1.6, .3), vec3(14., 10., 6.), f * f), 1.); }' });
-    const tail = lit({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, fragment: 'void main() { vec3 v = normalize(cameraPosition - vWorld); col = vec4(vec3(7., 2.6, .7) * pow(abs(dot(vN, v)), 1.6) * pow(max(1. - vUv.y, 0.), 2.2), 1.); }' });
+    const tail = lit({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, vertex: 'p.xz *= mix(1., .12, uv.y);', fragment: 'void main() { vec3 v = normalize(cameraPosition - vWorld); col = vec4(vec3(7., 2.6, .7) * pow(abs(dot(vN, v)), 1.6) * pow(max(1. - vUv.y, 0.), 2.2), 1.); }' });
     this.ball = new T.Mesh(new T.IcosahedronGeometry(1, 3), hot);
-    this.tail = new T.Mesh(new T.CylinderGeometry(0.12, 1, 1, 24, 8, true), tail);
+    this.tail = new T.Mesh(new T.CylinderGeometry(1, 1, 1, 24, 8, true), tail);
     this.tail.position.y = 0.5;
     const t = new T.Group();
     t.add(this.tail);

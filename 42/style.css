@@ -42,13 +42,12 @@ button.quiet { background: transparent; padding-inline: 0.3em; box-shadow: none;
 .row { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; }
 
 /* Title: lettered low on the left, over the hall. */
-.title { position: absolute; left: max(6vw, env(safe-area-inset-left) + 1.2rem); bottom: calc(env(safe-area-inset-bottom) + 9vh); max-width: min(88vw, 34rem); text-shadow: 0 2px 24px #0009; transition: opacity 0.9s; }
+.title { position: absolute; left: max(6vw, env(safe-area-inset-left) + 1.2rem); bottom: calc(env(safe-area-inset-bottom) + 9vh); max-width: min(88vw, 34rem); text-shadow: 0 2px 24px #0009; visibility: visible; transition: opacity 0.9s; }
 .title h1 { font: 400 clamp(4rem, 15vmin, 9.5rem)/0.9 var(--sign); margin: 0.06em 0 0.12em -0.04em; }
 .title .firm { font-size: clamp(1rem, 2.6vmin, 1.4rem); }
 .title .blurb { font-size: clamp(1.1rem, 3vmin, 1.5rem); margin-bottom: 1.1em; }
 .title button { font-size: 1.35rem; text-shadow: none; }
-.title.gone { opacity: 0; pointer-events: none; }
-.title.gone button { pointer-events: none; }
+.title.gone { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.9s, visibility 0s 0.9s; }
 .loading .title button { visibility: hidden; }
 #wait { position: absolute; bottom: 0.7em; color: var(--lamp); visibility: hidden; }
 .loading #wait { visibility: visible; }
@@ -163,7 +162,7 @@ kbd { font: inherit; font-size: 0.95em; min-width: 1.75em; text-align: center; p
 @keyframes thunk { from { opacity: 0; transform: translateY(-50%) rotate(var(--tilt)) scale(2.6); } to { opacity: 0.86; transform: translateY(-50%) rotate(var(--tilt)) scale(1); } }
 
 /* Paper over everything: pause, naming, the certificate. */
-.sheet { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 30rem); max-height: 92dvh; overflow: auto; padding: 1.5rem 1.6rem; background: var(--paper); color: var(--type); box-shadow: 0 18px 90px #000c; touch-action: manipulation; }
+.sheet { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 30rem); max-height: 92dvh; overflow: auto; padding: 1.5rem 1.6rem; background: var(--paper); color: var(--type); box-shadow: 0 18px 90px #000c; touch-action: manipulation; }
 .sheet h2 { font: 400 clamp(1.8rem, 5vmin, 2.5rem)/1.05 var(--sign); margin-bottom: 0.7rem; text-wrap: balance; }
 .sheet .row { margin-top: 1.2rem; }
 .keys div { display: grid; grid-template-columns: 10.5rem 1fr; padding: 0.24rem 0; font: 1rem/1.35 var(--typed); }
@@ -180,7 +179,7 @@ input { width: 100%; font: 400 1.7rem/1.2 var(--sign); color: var(--type); backg
 
 .menu { position: absolute; top: calc(env(safe-area-inset-top) + 0.8rem); right: calc(env(safe-area-inset-right) + 0.8rem); width: 2.9rem; height: 2.9rem; padding: 0.7rem; background: #143b34d9; }
 .menu svg { display: block; width: 100%; height: 100%; }
-.sorry { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(86vw, 26rem); background: var(--paper); color: var(--type); padding: 1.2rem 1.4rem; font-family: var(--typed); }
+.sorry { position: absolute; z-index: 3; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(86vw, 26rem); background: var(--paper); color: var(--type); padding: 1.2rem 1.4rem; font-family: var(--typed); }
 
 #sun { display: none; position: absolute; right: calc(env(safe-area-inset-right) + 4.3rem); top: calc(env(safe-area-inset-top) + 0.8rem); min-height: 2.9rem; background: #143b34d9; touch-action: none; }
 #later { display: none; position: absolute; right: calc(env(safe-area-inset-right) + .8rem); top: calc(env(safe-area-inset-top) + 4.3rem); min-height: 2.9rem; background: #143b34d9; }
@@ -234,12 +233,13 @@ body:not(.abroad) .out, .abroad .in { display: none !important; }
 
 /* The other way down. */
 #stairs { position: absolute; right: calc(env(safe-area-inset-right) + 0.9rem); top: calc(env(safe-area-inset-top) + 0.8rem); display: flex; align-items: center; gap: 0.6em; min-height: 2.9rem; padding: 0.35em 0.85em; background: #143b34d9; font-size: 0.98rem; opacity: 0; visibility: hidden; transition: opacity 0.6s, visibility 0s 0.6s; }
-#stairs.on { opacity: 1; visibility: visible; transition: opacity 0.6s; }
+.playing #stairs.on { opacity: 1; visibility: visible; transition: opacity 0.6s; }
 @media (pointer: coarse) { #stairs { right: calc(env(safe-area-inset-right) + 4.3rem); } #stairs kbd { display: none; } }
 /* Held upright there isn't room for it all in one row, and the book's in the way of the words. */
 @media (pointer: coarse) and (orientation: portrait) {
   #caption { bottom: calc(env(safe-area-inset-bottom) + 10.4rem); width: 92vw; }
   #sun { right: calc(env(safe-area-inset-right) + .8rem); top: calc(env(safe-area-inset-top) + 4.3rem); }
+  #stairs { right: calc(env(safe-area-inset-right) + .8rem); top: calc(env(safe-area-inset-top) + 4.3rem); }
   #later { top: calc(env(safe-area-inset-top) + 7.8rem); }
-  .abroad:not(.lapsing) #dial { left: calc(env(safe-area-inset-left) + .95rem); transform: none; }
+  .arriving #dial, .abroad:not(.lapsing) #dial { left: calc(env(safe-area-inset-left) + .95rem); transform: none; }
 }

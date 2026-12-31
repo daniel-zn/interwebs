@@ -17,7 +17,7 @@ export class Surround {
     this.face = 0;
     this.age = 0;
     this.at = V(1e9, 0, 0);
-    this.aim = new T.PerspectiveCamera(-90, 1, 0.1, 10); // back to front, like three's own: it turns the pictures the right way round
+    this.aim = new T.PerspectiveCamera(90, 1, 0.1, 10);
     this.quats = SIDES.map(([to, up]) => {
       this.aim.up.copy(up);
       this.aim.lookAt(to);
@@ -30,6 +30,7 @@ export class Surround {
   stale() {
     this.at.x = 1e9;
     this.age = 1e9;
+    this.face = 0;
   }
 
   /** One side of it. `game` has the cameras and knows what's in front of them. */
@@ -39,8 +40,11 @@ export class Surround {
     all.forEach((c, i) => {
       c.quaternion.copy(this.quats[face]);
       if (i === 1) c.quaternion.premultiply(turn);
-      Object.assign(c, { fov: -90, aspect: 1 });
+      Object.assign(c, { fov: 90, aspect: 1 });
       c.updateProjectionMatrix();
+      // Back to front, like three's own, which turns the pictures the right way round. It's done here because a lens that's less than nothing upsets whoever asks how wide it is.
+      for (const k of [0, 5]) c.projectionMatrix.elements[k] *= -1;
+      c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
       c.updateMatrixWorld();
     });
     for (const o of hide) o.visible = false;

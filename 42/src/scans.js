@@ -55,7 +55,7 @@ export const stuff = async (file) => {
 };
 
 /** Settles when everything asked for so far has turned up, or `most` seconds later. */
-export const scansIn = (most = 12) => Promise.race([Promise.all([...going]), new Promise((ok) => setTimeout(ok, most * 1000))]);
+export const scansIn = (most = 12) => Promise.race([Promise.allSettled([...going]), new Promise((ok) => setTimeout(ok, most * 1000))]);
 
 /** A tall picture that's really `n` square ones, one above another, for a shader that wants to choose between them (a sampler2DArray). */
 export function scanStack(name, n, { flat = [128, 128, 128], srgb = false, slant = 4 } = {}) {

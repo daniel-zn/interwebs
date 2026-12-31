@@ -135,7 +135,7 @@ export class Cloud {
       const k = Math.min(1, this.rise / 9);
       this.v.lerp(to.set(Math.sin(this.t * 0.5) * 0.3, 0.35 + k * 5.5, -0.5 - k * 1.2), Math.min(1, dt * 1.5));
       this.g.scale.setScalar(1 + k * k * 9);
-      this.mat.uniforms.uShow.value = 1 - Math.max(0, (this.rise - 7) / 3.5);
+      this.mat.uniforms.uShow.value = Math.max(0, 1 - Math.max(0, (this.rise - 7) / 3.5));
       if (this.rise > 11) {
         this.mode = 'gone';
         this.g.visible = false;

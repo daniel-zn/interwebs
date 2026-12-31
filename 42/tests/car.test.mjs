@@ -130,3 +130,12 @@ test('distances and speeds are said the way you’d say them', () => {
 test('the landing itself is level enough to park on', () => {
   for (let a = 0; a < 6.3; a += 0.4) assert.ok(Math.abs(bumps(LANDING.x + Math.cos(a) * 1.7, LANDING.z + Math.sin(a) * 1.7) - bumps(LANDING.x, LANDING.z)) < 0.35);
 });
+
+/** A car that's just been put somewhere knows its height before it moves. */
+test('it knows how high it is as soon as it’s put somewhere', () => {
+  const c = new Car({ add() {} });
+  c.put(mul(DOWN, RAD + HANG));
+  assert.ok(Math.abs(c.high - HANG) < 100, `hanging: ${c.high}`);
+  c.put(on(DOWN), land);
+  assert.ok(Math.abs(c.high) < 1, `parked: ${c.high}`);
+});

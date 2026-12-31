@@ -204,11 +204,9 @@ def board(s, r, w, l, scale):
     sw, sl = max(8, int(w * scale)), int(l * scale)
     ox = r.integers(0, max(1, p.shape[1] - sw))
     # Longer than the scan: carry on from the far end, turned back on itself.
-    k = np.abs((np.arange(sl) + r.integers(0, p.shape[0])) % (2 * p.shape[0] - 2) - (p.shape[0] - 1))
-    q = p[k, ox:ox + sw]
-    flip = ((np.arange(sl)) % (2 * p.shape[0] - 2)) < 0
-    q = q.copy()
-    q[flip, :, 4] *= -1
+    u = (np.arange(sl) + r.integers(0, p.shape[0])) % (2 * p.shape[0] - 2) - (p.shape[0] - 1)
+    q = p[np.abs(u), ox:ox + sw].copy()
+    q[u < 0, :, 4] *= -1
     return np.stack([np.asarray(Image.fromarray(q[..., i]).resize((w, l), Image.LANCZOS)) for i in range(q.shape[-1])], -1)
 
 

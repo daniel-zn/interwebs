@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AFTER, ASIDES, ENTRIES, words } from '../src/entries.js';
+import { AFTER, ASIDES, ENTRIES, LATER, words } from '../src/entries.js';
 import { DRAW } from '../src/drawings.js';
 import { CURIOS, JOBS, Shift } from '../src/state.js';
 import { STAFF } from '../src/script.js';
@@ -44,4 +44,13 @@ test('it can say all of it at any point in the shift, and it fits on the glass',
       }
     }
   }
+});
+
+/** The works museum and the museum about you are two entries, and the birds can be got to. */
+test('no two entries share a name, and each can be looked up', () => {
+  assert.equal(ENTRIES.museum.name, 'The first one');
+  assert.equal(ENTRIES.museum_you.name, 'The Museum of You');
+  assert.ok(!LATER.museum && LATER.museum_you === 3, 'only the later one waits');
+  for (const k of Object.keys(LATER)) assert.ok(ENTRIES[k], k);
+  assert.ok(Object.values(ENTRIES).some((e) => e.see.includes('birds')), 'birds');
 });

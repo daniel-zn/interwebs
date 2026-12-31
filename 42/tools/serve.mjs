@@ -1,7 +1,7 @@
 // Tiny static server for local play: node tools/serve.mjs [port]
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { extname, join, normalize, sep } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '..');
 const TYPES = {
@@ -12,7 +12,7 @@ export function serve(port = 0) {
   const server = createServer(async (req, res) => {
     try {
       let file = normalize(join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
-      if (!file.startsWith(ROOT)) throw new Error('outside');
+      if (!file.startsWith(ROOT + sep)) throw new Error('outside');
       if (file.endsWith('/')) file += 'index.html';
       const body = await readFile(file);
       res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' }).end(body);

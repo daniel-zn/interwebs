@@ -328,7 +328,7 @@ export class Companion {
   /** Whether there's a hand free to hold it. */
   get can() {
     const g = this.game;
-    return ['shift', 'top', 'ride'].includes(g.phase) && !g.grip && !g.handy && !g.zoomed && !(g.phase === 'shift' && g.shift.is('clock'));
+    return ['shift', 'top', 'ride'].includes(g.phase) && g.launchT < 0 && !g.grip && !g.handy && !g.zoomed && !(g.phase === 'shift' && g.shift.is('clock'));
   }
 
   /** A new shift, or a new place: put it away, and forget what it was going on about. */
@@ -405,7 +405,7 @@ export class Companion {
   go() {
     if (!this.up) return;
     this.game.sound.tick(0.6);
-    if (this.held) {
+    if (this.game.line) {
       this.game.line.t = this.game.line.dur;
       return;
     }
@@ -416,7 +416,7 @@ export class Companion {
 
   /** The little wheel on the front, by whatever you've got that turns. */
   wheel_(by) {
-    if (!this.up || this.t_ > this.game.time - 0.22) return this.up;
+    if (!this.up || !by || this.t_ > this.game.time - 0.22) return this.up;
     this.t_ = this.game.time;
     if (by > 0) this.go();
     else {
@@ -459,7 +459,7 @@ export class Companion {
 
   /** What it'd do if you pressed the button. */
   prompt() {
-    if (this.held) return 'Go on';
+    if (this.game.line) return 'Go on';
     if (this.step < this.text.lines.length - 1) return 'Go on';
     const n = this.next_ ??= this.next(), s = this.subject();
     return n === s ? `Look up: ${words(n, this.game).name}` : `And another thing: ${words(n, this.game).name}`;
@@ -486,7 +486,7 @@ export class Companion {
   /** The entry for whatever's in front of you, or nothing. */
   subject() {
     const g = this.game, eye = g.camera.position, f = new T.Vector3(0, 0, -1).applyQuaternion(g.camera.quaternion), known = (k) => (ENTRIES[k] ? k : null);
-    if (g.phase === 'top') return this.outside(eye, f);
+    if (g.phase === 'top' || (g.phase === 'ride' && g.out.on)) return this.outside(eye, f);
     if (g.phase === 'ride') {
       if (g.docked || !g.flying) return 'dock';
       return f.y < -0.93 ? 'wire' : this.beyond(eye, f) ?? 'dock';
@@ -559,7 +559,7 @@ export class Companion {
     if (g.cloud.g.visible && along(g.cloud.g.position, 0.5)) return 'cloud';
     if (g.atSite && !g.out.on && g.shift.is('snags')) for (const [k, q] of Object.entries(g.top.snags ?? {})) if (!g.shift.snags.has(k) && q?.p && along(q.p, 0.8)) return 'snag';
     if (g.atSite && g.shift.is('byhand') && along(CROWN.clone().setY(CROWN.y + 1), 1.4)) return 'crown';
-    if (along(g.frame.in(g.car.p).add(new T.Vector3(0, 1.3, 0)), 1.6)) return 'dock';
+    if (g.phase === 'top' && along(g.frame.in(g.car.p).add(new T.Vector3(0, 1.3, 0)), 1.6)) return 'dock';
     if (g.atSite && g.top.odd?.seen(eye, f)) return 'oddity';
     // Down to whatever ground it is.
     const from = g.frame.out(eye), way = g.frame.turn(f), P = g.planet;
@@ -576,7 +576,7 @@ export class Companion {
     if (!g.out.on) return this.beyond(eye, f) ?? 'yard';
     const sky = g.out.sky.u, v = new T.Vector3(...way), up = sky.uUpAt.value, mu = g.out.mu ?? 0;
     if (v.dot(sky.uSunAt.value) > 0.985) return mu < 0.12 ? 'morning' : 'sun';
-    if (v.dot(sky.uMoonAt.value) > 0.994) return 'moon';
+    if (g.out.sky.moon && v.dot(sky.uMoonAt.value) > 0.994) return 'moon';
     if (v.dot(up) < 0.05) return mu > 0 && mu < 0.12 && v.dot(sky.uSunAt.value) > 0.8 ? 'morning' : 'horizon';
     return mu < -0.1 ? 'stars' : v.dot(up) > 0.75 ? 'sky' : 'yourworld';
   }
@@ -585,7 +585,7 @@ export class Companion {
 
   update(dt) {
     const g = this.game;
-    if (this.up && (!this.can || g.launchT >= 0)) this.shut();
+    if (this.up && !this.can) this.shut();
     if (!g.line && !g.lines.length && this.can) {
       this.nudge -= dt;
       if (this.ring > 0 && (this.ring -= dt) <= 0) {
@@ -597,19 +597,19 @@ export class Companion {
     if (!this.up && this.k < 0.004) this.k = 0;
     this.g.visible = this.k > 0;
     if (!this.k) return;
-    this.held = !!g.line;
+    const held = !!g.line;
     this.warm = Math.min(1, (this.warm ?? 0) + (this.up ? dt / 0.75 : 0));
-    if (this.up && !this.held && this.warm > 0.55) {
+    if (this.up && !held && this.warm > 0.55) {
       this.t += dt;
       const L = this.text.lines[this.step], dur = Math.max(2.6, 1.5 + L.length * 0.057);
-      if (this.saying !== this.step) this.speak(L, dur);
+      if (!this.over && this.saying !== this.step) this.speak(L, dur);
       const done = this.aloud ? this.spoken : this.t - this.began[this.step] > dur;
       if (done && this.step < this.text.lines.length - 1) this.on();
       else if (done && !this.over) {
         this.over = true;
         g.ui.caption('', '');
       }
-    } else if (this.held && this.saying != null) this.hush();
+    } else if (held && this.saying != null) this.hush();
     this.next_ = null;
     this.place(dt);
     this.lamp.emissiveIntensity = this.up ? (this.over ? 0.8 : 2.4 + 1.2 * Math.sin(this.t * 11)) / Math.max(0.3, g.eyes) : 0;

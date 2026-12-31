@@ -63,6 +63,7 @@ export class Sound {
       } catch { /* not supported */ }
       this.ctx = new Context({ latencyHint: 'balanced' });
       this.build();
+      if (this.hushed) this.ctx.suspend().catch(() => {});
     }
     if (this.ctx.state !== 'running' && !this.hushed) this.ctx.resume().catch(() => {});
   }
@@ -187,6 +188,7 @@ export class Sound {
     if (!c) return;
     const t = c.currentTime + at, s = c.createBufferSource(), b = c.createBiquadFilter(), e = c.createGain();
     s.buffer = from;
+    s.loop = true; // some of these go on longer than the noise does
     b.type = type;
     b.Q.value = q;
     b.frequency.setValueAtTime(f, t);
@@ -514,7 +516,12 @@ export class Sound {
         stop.push(s);
       }
     }
-    return { stop: () => all.gain.setTargetAtTime(0, c.currentTime, 0.06) };
+    return { stop: () => {
+      const now = c.currentTime, v = all.gain.value;
+      all.gain.cancelScheduledValues(now);
+      all.gain.setValueAtTime(v, now);
+      all.gain.setTargetAtTime(0, now, 0.06);
+    } };
   }
 
   /** Whoever's talking stops. */

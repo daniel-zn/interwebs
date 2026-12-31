@@ -565,7 +565,7 @@ function doors(o) {
     game.vx = game.vz = 0;
     game.yaw = d.turn + Math.PI;
     if (!game.out.on) return;
-    const sky = game.out.sky, up = sky.u.uUpAt.value, lit = () => up.dot(o.light.uKeyDir.value), wasUp = lit() > 0.05;
+    const sky = game.out.sky, up = sky.u.uUpAt.value, lit = () => up.dot(sky.u.uSunAt.value), wasUp = lit() > 0.05;
     for (let i = 0; i < 400; i++) {
       const a = lit();
       sky.t = (sky.t + 1 / 400) % 1;
@@ -798,8 +798,9 @@ export class Oddity {
   }
 
   update(dt, game) {
-    const e = game.camera.position;
-    this.away = Math.min(...this.hands.map((p) => Math.hypot(p.x - e.x, p.z - e.z)));
+    // The camera's only measured from here when you're here.
+    const e = game.camera.position, here = game.phase === 'top' && game.atSite;
+    this.away = here ? Math.min(...this.hands.map((p) => Math.hypot(p.x - e.x, p.z - e.z))) : 1e9;
     this.each?.(dt, game.time, game);
   }
 

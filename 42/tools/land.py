@@ -277,7 +277,9 @@ def leaf(size=2048):
         L = W * 0.52 * min(1, 0.42 + t * 2.6) * (1 - t ** 2.2 * 0.93)
         for s in (-1, 1):
             f = fronds[int(r.integers(0, 2))]
-            f = f[:, ::-1].copy() if r.random() < 0.5 else f
+            if r.random() < 0.5:
+                f = f[:, ::-1].copy()
+                f[..., 4] *= -1
             a = (66 - 34 * t + r.normal(0, 3.0)) * s
             k = L * r.uniform(0.92, 1.06) / f.shape[0]
             lay(big, turned(f, a, k, 1.55), W / 2, y + r.normal(0, 3), 0.80 + 0.32 * r.random())

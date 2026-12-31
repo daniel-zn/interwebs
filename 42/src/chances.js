@@ -192,7 +192,7 @@ function duck(o) {
       on.value = 1;
       if (G.surround.texture) scene.environment = G.surround.texture;
       this.said ??= 0;
-      if (t > 13 && !this.said) {
+      if (t > 13 && !this.said && back === undefined) {
         this.said = 1;
         o.sound.squeak?.(0.9, 0.05, 1.8);
       }
@@ -332,7 +332,7 @@ function globe(kind) {
         // Two practice strokes, and then not a practice one.
         const s = back !== undefined ? 1 : 0, T1 = 7.4, f = t < 3 ? 300 : t < T1 - 0.5 ? 60 + 38 * Math.sin((t - 3) * 2.6) + 40 * (1 - smooth(3, 4, t)) * 5 : t < T1 ? 90 - 90 * smooth(T1 - 0.28, T1, t) : -34 * smooth(T1, T1 + 0.25, t) + 420 * smooth(T1 + 1.2, T1 + 4, t);
         cue.position.copy(cue.dir).multiplyScalar(SIZE + f + s * 0).add(off);
-        if (t >= T1 && !hit) {
+        if (t >= T1 && !hit && back === undefined) {
           hit = true;
           o.sound.thump(0.8);
           o.sound.clang(900, 0.05, 0, 2.2, -0.5);
@@ -398,7 +398,7 @@ function ducks(o) {
       head.fill(-1);
       for (let i = 0; i < n; i++) {
         const a = i * 3, b = i * 4;
-        if (!on[i]) {
+        if (on[i] <= 0) {
           if (up || t < t0[i] || on[i] < 0) continue;
           place_(i);
         }
@@ -657,7 +657,7 @@ function falling(o) {
       });
       sheets.instanceMatrix.needsUpdate = true;
       const once = (i, when, fn) => {
-        if (done >= i || t < when) return;
+        if (done >= i || t < when || back !== undefined) return;
         done = i;
         fn();
       };
@@ -911,13 +911,15 @@ function snow(o) {
   // Something with a key in the back of it.
   const tune = [[0, 81], [1, 78], [2, 74], [3, 79], [4.5, 78], [5, 76], [6, 78], [7, 74], [8, 69], [9, 71], [11, 73], [12, 74], [13, 78], [14, 81], [15, 83], [16.5, 81], [17, 79], [18, 78], [19, 76], [20, 73], [21, 74], [24, 86], [25, 83], [26, 81], [27, 79], [28.5, 78], [29, 76], [30, 78], [31, 81], [32, 74], [33, 76], [35, 73], [36, 74]].map(([a, b2]) => [a, [b2 + 12], 1]);
   const low = [50, 47, 43, 45, 50, 55, 57, 50, 50, 47, 45, 45, 38].flatMap((b2, i) => [[i * 3, [b2 + 12], 0.6], [i * 3 + 1, [b2 + 19], 0.35], [i * 3 + 2, [b2 + 24], 0.35]]);
+  let settled = 0;
   const play = o.player([...tune, ...low], 104, (n2, v, slow) => o.sound.comb?.(n2, 0.055 * v * slow));
   return {
     secs: 28, back: 3, both: true, compile: [[m, G.scene, G.camera]],
     each(dt, t, k, back) {
       u.uFall.value += dt * (back === undefined ? 1.15 : -3.4);
       u.uK.value = back === undefined ? smooth(0, 5, t) : 1 - smooth(0.4, 2.8, back);
-      AIR.uSnowed.value = back === undefined ? smooth(3, 25, t) : AIR.uSnowed.value * (1 - smooth(0, 2.6, back));
+      if (back === undefined) settled = smooth(3, 25, t);
+      AIR.uSnowed.value = settled * (back === undefined ? 1 : 1 - smooth(0, 2.6, back));
       if (back === undefined) play(t * (1 - 0.10 * smooth(18, 26, t)));
       void k;
     },
@@ -955,7 +957,7 @@ function chord(o) {
     secs: 15, back: 0.6, compile: [], dim: true,
     each(dt, t, k, back) {
       const once = (i, when, fn) => {
-        if (stage >= i || t < when) return;
+        if (stage >= i || t < when || back !== undefined) return;
         stage = i;
         fn();
       };
@@ -992,7 +994,8 @@ function chord(o) {
       for (const q of kept) {
         q.p.talk = 0;
         q.p.with = null;
-        // Unless they've been called away since, in which case that's where they are.
+        // Unless they've been called away since, in which case that's where they are. They can still look round.
+        if (q.put && !q.p.walk) q.p.turns = q.turns;
         if (!q.put || q.p.free || q.p.walk || q.p.g.position.distanceTo(q.put) > 0.3) continue;
         q.p.stand(q.at.x, q.at.y, q.at.z, q.yaw);
         Object.assign(q.p, { turns: q.turns, gaze: q.gaze, walk: q.walk, hatWant: q.hat });
@@ -1153,7 +1156,7 @@ function buses(o) {
         const s = -92 + t * 8.2 - i * 11.4 - Math.sin(t * 0.5 + i) * 0.5, a = th + s / (RI - 7.2), sink = s > 70 ? (s - 70) ** 2 * 0.03 : 0, [x, , z] = polar(a, RI - 7.2), y = -1.75 + Math.sin(t * 0.8 + i * 1.7) * 0.10 - sink;
         M.compose(P.set(x, y, z), Q.setFromEuler(E.set(Math.sin(t * 0.9 + i) * 0.008, a + Math.PI / 2, Math.sin(t * 1.1 + i * 2) * 0.012, 'YXZ')), S.setScalar(1));
         for (const m of all) m.setMatrixAt(i, M);
-        if (rung === i && s > -9) {
+        if (rung === i && s > -9 && back === undefined) {
           rung++;
           for (const w of [0, 0.22]) o.sound.tone({ f: 1480 + i * 60, d: 0.5, g: 0.05, at: w, wet: 0.5 });
           o.sound.puff({ from: o.sound.brown, type: 'lowpass', f: 160, to: 420, a: 0.9, d: 2.0, g: 0.9, wet: 0.4, pan: 0 });

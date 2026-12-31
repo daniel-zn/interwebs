@@ -126,7 +126,9 @@ export class Line {
       const b = bright * Math.min(1, gap / Math.max(1, speed * 0.05)) * (off < gap * 60 ? 1 : 0), first = Math.round(mid / gap) - EACH / 2;
       for (let i = 0; i < EACH; i++) {
         const t = (first + i) * gap, inside = t > Math.max(40, from) && t < this.long - 30;
-        if (inside && b > 0.01) put(add(B, way, t), size, b * Math.min(1, (EACH / 2 - Math.abs(i - EACH / 2)) / 12));
+        if (!inside || b <= 0.01) continue;
+        const P = add(B, way, t);
+        if (seen(P)) put(P, size, b * Math.min(1, (EACH / 2 - Math.abs(i - EACH / 2)) / 12));
       }
     }
     for (let i = 1; i * HOOP.every < this.long - 2e4 && k < 16; i++) {

@@ -49,7 +49,7 @@ export class Car {
       const a = i / 24 * Math.PI * 2;
       c.bar([Math.cos(a) * rad, 0, Math.sin(a) * rad], [Math.cos(a) * rad, 0.5, Math.sin(a) * rad], 0.010, C.brass, { metal: 0.9, rough: 0.3, seg: 5 });
     }
-    c.turn([[0.1, 0.42], [0.3, 0.34], [rad * 0.8, 0.12], [rad + 0.14, 0], [rad + 0.1, -0.02], [rad * 0.75, 0.08], [0.1, 0.3]], 0, 2.42, 0, C.dkmint, { rough: 0.35, metal: 0.4, seg: 32 });
+    c.turn([[0.1, 0.3], [rad * 0.75, 0.08], [rad + 0.1, -0.02], [rad + 0.14, 0], [rad * 0.8, 0.12], [0.3, 0.34], [0.1, 0.42]], 0, 2.42, 0, C.dkmint, { rough: 0.35, metal: 0.4, seg: 32 });
     c.cyl(0.13, 0.05, 0, 2.63, 0, C.brass, { metal: 0.9, rough: 0.3, seg: 24 });
     c.ball(0.085, 0, 2.60, 0, 0xffc070, { glow: 5 });
     // What it stands on when it isn't going anywhere, and the pots that hold it up when it is.
@@ -82,10 +82,18 @@ export class Car {
     return len(this.p) - RAD;
   }
 
-  /** Put it down somewhere, stopped. */
-  put(p) {
+  /** Put it down somewhere, stopped. `land(d)` if there's any ground nearby. */
+  put(p, land = null) {
     this.p = [...p];
     this.stop();
+    this.high = this.over(land && this.alt < 60000 ? land(unit(this.p)) : 0);
+    this.work = 0;
+    this.lean?.set(0, 0, 0);
+  }
+
+  /** How high it is above ground that's `floor` high. From far enough up, that stops mattering. */
+  over(floor) {
+    return Math.max(0, this.alt - floor * clamp((60000 - this.alt) / 30000, 0, 1) - FLOOR);
   }
 
   stop() {
@@ -126,7 +134,7 @@ export class Car {
     }
     this.p = p;
     this.speed = len(add(p, was, -1)) / Math.max(dt, 1e-4);
-    this.high = Math.max(0, alt - (alt < 60000 ? (rough ? land(d) : lo - FLOOR) * clamp((60000 - alt) / 30000, 0, 1) : 0) - FLOOR);
+    this.high = this.over(alt < 60000 ? (rough ? land(d) : lo - FLOOR) : 0);
   }
 
   /**
