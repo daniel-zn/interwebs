@@ -1,6 +1,6 @@
 # The stuff
 
-Everything in this folder was cut out of [Poly Haven](https://polyhaven.com)'s scans of real things, which its makers
+Nearly everything in this folder was cut out of [Poly Haven](https://polyhaven.com)'s scans of real things, which its makers
 have put in the public domain (**CC0 1.0**, <https://creativecommons.org/publicdomain/zero/1.0/>). What's been made from
 them here is CC0 too. Credit isn't required. It's deserved, though.
 
@@ -19,3 +19,6 @@ The tiles, the lino and the plates were laid out by the tool and dirtied with th
 `fire_alarm`, `WetFloorSign_01` and `water_manhole_cover`.
 
 `../tools/land.py` makes everything called `land-*`; `LICENSE-land.md` says out of what.
+
+`hand.bin` and `hand-c.webp` are a hand, made by `../tools/hand.py` from MakeHuman's body and skins, which are CC0 as
+well; see `../people/LICENSE.md`.

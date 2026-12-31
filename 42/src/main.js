@@ -153,6 +153,7 @@ async function start() {
     }
     if (kind === 'touch') return;
     if (kind === 'wheel') {
+      if (!paused && game.companion.wheel_(-Math.sign(e))) return;
       if (!paused && !game.make('turn', Math.sign(e))) game.tool('wide', e * 0.07);
       return;
     }
@@ -166,6 +167,7 @@ async function start() {
       else if (e === 0 || e === 7) game.use();
       else if (e === 3 || e === 8) ui.toggleCard();
       else if (e === 2) game.companion.toggle();
+      else if (e === 14 || e === 15) game.companion.wheel_(e === 14 ? -1 : 1);
       return;
     }
     const button = e.target.tagName === 'BUTTON';

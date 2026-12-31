@@ -283,8 +283,10 @@ async function shift() {
   check((await get('g.yard.open')) === 1 && (await get('g.away_[2]')) > 1e6, 'the doors open and it goes');
   await pass(35);
   await get('L.draw()');
-  await pass(30);
+  await pass(10);
   await stamped('launch', 'the last job is stamped');
+  check(/^(Dotterel|The Niece)$/.test(await page.textContent('#who')), 'Dotterel’s found something out', await page.textContent('#said'));
+  await pass(36);
   check(await page.isVisible('#ending'), 'there’s a certificate');
   check((await page.textContent('#cert-name')) === 'Mum’s World 2', 'with its name on');
   const cert = await page.textContent('#cert');
@@ -529,6 +531,9 @@ async function book() {
   await page.keyboard.press('KeyE');
   await pass(0.2);
   check((await get(`${c}.step`)) === 1 && (await page.textContent('#prompt-text')) === 'Go on', 'E goes on to the next bit');
+  await page.mouse.wheel(0, -100);
+  await pass(0.3);
+  check((await get(`${c}.step`)) === 0, 'and the wheel goes back');
   await pass(40, '0');
   check((await get(`${c}.over`)) && (await page.textContent('#said')) === '', 'left alone, it gets to the end by itself');
   // It looks up whatever's in front of you.

@@ -412,6 +412,26 @@ export class Companion {
     this.press = 1;
   }
 
+  /** The little wheel on the front, by whatever you've got that turns. */
+  wheel_(by) {
+    if (!this.up || this.t_ > this.game.time - 0.22) return this.up;
+    this.t_ = this.game.time;
+    if (by > 0) this.go();
+    else {
+      this.game.sound.tick(0.6);
+      if (this.step) {
+        this.hush();
+        this.over = false;
+        this.began.length = this.step--;
+        this.began[this.step] = this.t;
+      } else if (this.last.length > 1) {
+        this.last.pop();
+        this.turn(this.last.pop());
+      }
+    }
+    return true;
+  }
+
   on() {
     this.hush();
     this.step++;

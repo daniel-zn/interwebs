@@ -17,6 +17,11 @@ A shift takes about fifteen minutes, with sound. There are twelve things along
 the gallery to stop and look at. The last six worlds you sent off hang on the
 wall by Growing Things (kept in this browser only).
 
+Dunnock lends you the Inspector's Companion: a book, in your left hand, that looks
+up whatever you're looking at, draws you a diagram and wanders off the subject.
+There are about ninety entries, and there's usually one more it would like to
+mention. It stops talking when somebody else starts.
+
 This is an original place with its own people and jokes. It's fond of comic
 science fiction about planets being made to order, but none of its characters,
 names, plot or words come from anybody's book.
@@ -31,6 +36,11 @@ names, plot or words come from anybody's book.
 
 In the car, forward is wherever you're looking. Nearer the ground is slower. E puts
 you down, or has it take you where the job is.
+
+G (X on a gamepad, the round button on a phone) gets the Companion out and puts it
+away. While it's out, E goes on to the next bit, or looks up what's in front of
+you, and the mouse wheel (or the cross) goes on and back. It mumbles; to have the browser read it aloud, there's a switch on the pause
+sheet.
 
 M mutes. Machines are turned with A and D (or the left stick, or a drag on the left).
 
@@ -72,6 +82,8 @@ standing, one side at a time, and used for the reflections.
 | `src/people.js`, `src/bodies.js`, `people/` | The staff: how they walk, talk and look at you; their skin, hair and cloth; and the bodies themselves |
 | `src/line.js` | The car's line, with a hoop every hundred kilometres so you can tell how fast you're going |
 | `src/cloud.js` | The small one that got out |
+| `src/companion.js` | The Companion: the thing itself, what it thinks you're looking at, and when it talks |
+| `src/entries.js`, `src/drawings.js`, `src/pen.js` | What it says, what it draws, and what it draws with |
 | `src/arm.js`, `src/hand.js` | The arm that shapes a world by hand, and the strokes it's made |
 | `src/beasts.js`, `src/birds.js` | Animals, made to order, and everything overhead |
 | `src/extras.js` | Everybody else on the deck |
@@ -85,7 +97,8 @@ standing, one side at a time, and used for the reflections.
 
 The staff were made ahead of time by `tools/people.py` from MakeHuman's body,
 clothes, hair and skins, which its makers have put in the public domain (CC0; see
-`people/LICENSE.md`). They're nobody in particular.
+`people/LICENSE.md`). They're nobody in particular. The hand holding the Companion
+is yours, and was made the same way by `tools/hand.py`.
 
 The surfaces were cut out of Poly Haven's scans by `tools/surfaces.py`, the
 rocks, ground and leaves by `tools/land.py`, and the odds and ends by
